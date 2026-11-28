@@ -1,0 +1,403 @@
+package judgments
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"forgetmenote/internal/catalog"
+)
+
+// setConsistency sets a notebook's consistency mode as user.
+func setConsistency(t *testing.T, app *Service, user, notebook, mode string) map[string]any {
+	t.Helper()
+	w := proxyCall(app, user, "POST", "/p/"+notebook+"/api/judgments/settings", `{"consistency":"`+mode+`"}`)
+	if w.Code != 200 {
+		t.Fatalf("set %s consistency to %s: %d %s", notebook, mode, w.Code, w.Body.String())
+	}
+	var value map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+// consistencyOf is a notebook's consistency mode as its settings route shows it.
+func consistencyOf(t *testing.T, app *Service, user, notebook string) map[string]any {
+	t.Helper()
+	w := proxyCall(app, user, "GET", "/p/"+notebook+"/api/judgments/settings", "")
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var value map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func modeOf(value map[string]any) any {
+	settings, _ := value["settings"].(map[string]any)
+	return settings["consistency"]
+}
+
+// previewConsistency is the number of comparisons a consistency check of the
+// default notebook would make.
+func previewConsistency(t *testing.T, app *Service) int {
+	t.Helper()
+	w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/preview", `{"kind":"consistency"}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var value struct {
+		Total *int `json:"total"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &value); err != nil || value.Total == nil {
+		t.Fatalf("preview without a total: %s", w.Body.String())
+	}
+	return *value.Total
+}
+
+func jobCount(t *testing.T, app *Service) int {
+	t.Helper()
+	ids, err := app.JobIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(ids)
+}
+
+func editNote(t *testing.T, app *Service, notebook, path, text string) {
+	t.Helper()
+	store, err := app.catalog.Access(catalog.Bootstrap, notebook, "edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store.Read(context.Background(), path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Save(context.Background(), doc.Path, []byte(text), doc.Revision, "alice"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A notebook checks nothing until it is given a mode: no start, preview,
+// automatic scan or caller reaches the judge.
+func TestConsistencyChecksStartOffInEveryNotebook(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	if err := app.catalog.Create(catalog.Bootstrap, "fresh", "Fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.catalog.Member(catalog.Bootstrap, "fresh", "alice", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	store, _ := app.catalog.Access("alice", "fresh", "edit")
+	for path, text := range map[string]string{"a.md": "# Workshop\nThe workshop opens at 09:00 on weekdays.", "b.md": "# Workshop\nThe workshop opens at 11:00 on weekdays."} {
+		if _, err := store.Save(context.Background(), path, []byte(text), "", "alice"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := consistencyOf(t, app, "alice", "fresh")
+	if modeOf(settings) != "off" || settings["canManage"] != true {
+		t.Fatalf("a new notebook's consistency settings: %v", settings)
+	}
+	for _, path := range []string{"/p/fresh/api/judgments/jobs", "/p/fresh/api/judgments/jobs/preview"} {
+		w := proxyCall(app, "alice", "POST", path, `{"kind":"consistency","operationId":"off"}`)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "consistency_off") {
+			t.Fatalf("POST %s with consistency off: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if _, err := app.CreateJob(context.Background(), "alice", "fresh", JobInput{Kind: "consistency", OperationID: "automatic-off"}, true, map[string]bool{"a.md": true}, nil); err == nil {
+		t.Fatal("an automatic check started in a notebook with consistency off")
+	}
+	editNote(t, app, "fresh", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
+	now := time.Now()
+	app.scanJudgmentAutomatic(context.Background(), now)
+	app.scanJudgmentAutomatic(context.Background(), now.Add(3*time.Minute))
+	if n := jobCount(t, app); n != 0 || calls.Load() != 0 {
+		t.Fatalf("consistency off made %d jobs and %d calls", n, calls.Load())
+	}
+	// Other reviews are not consistency checks.
+	if w := proxyCall(app, "alice", "POST", "/p/fresh/api/judgments/jobs/preview", `{"kind":"organization","sources":[{"path":"a.md"}]}`); w.Code != 200 {
+		t.Fatalf("an organization preview in a notebook with consistency off: %d %s", w.Code, w.Body.String())
+	}
+	if w := proxyCall(app, "bob", "POST", "/p/fresh/api/judgments/settings", `{"consistency":"manual"}`); w.Code == 200 {
+		t.Fatal("a reader set the consistency mode")
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/fresh/api/judgments/settings", `{"consistency":"sometimes"}`); w.Code != 400 {
+		t.Fatalf("an unknown mode: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// Manual checks run only when asked. The comparison count a person confirms
+// comes from the job's own preparation, buys nothing and records no usage,
+// and a run whose work no longer matches the confirmed count is refused.
+func TestManualConsistencyCountsComparisonsBeforeAnyPaidCall(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	if settings := setConsistency(t, app, "alice", "default", "manual"); modeOf(settings) != "manual" {
+		t.Fatalf("manual mode not saved: %v", settings)
+	}
+	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
+	now := time.Now()
+	app.scanJudgmentAutomatic(context.Background(), now)
+	app.scanJudgmentAutomatic(context.Background(), now.Add(3*time.Minute))
+	if n := jobCount(t, app); n != 0 || calls.Load() != 0 {
+		t.Fatalf("manual consistency checked a change by itself: %d jobs, %d calls", n, calls.Load())
+	}
+	total := previewConsistency(t, app)
+	records, err := usageLedger(t, app).Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total < 1 || calls.Load() != 0 || len(records) != 0 || jobCount(t, app) != 0 {
+		t.Fatalf("preview: total=%d calls=%d usage=%d jobs=%d", total, calls.Load(), len(records), jobCount(t, app))
+	}
+	w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs", fmt.Sprintf(`{"kind":"consistency","operationId":"stale","expectedWork":%d}`, total+1))
+	if w.Code != http.StatusConflict || jobCount(t, app) != 0 || calls.Load() != 0 {
+		t.Fatalf("a run that no longer matches its confirmed count: %d %s", w.Code, w.Body.String())
+	}
+	id := startReview(t, app, fmt.Sprintf(`{"kind":"consistency","operationId":"confirmed","expectedWork":%d}`, total))
+	job := waitReview(t, app, id)
+	if job["state"] != "completed" || job["total"] != float64(total) || calls.Load() != int32(total) {
+		t.Fatalf("confirmed run: %v with %d calls for %d comparisons", job, calls.Load(), total)
+	}
+}
+
+// Turning consistency off stops a check at its next comparison and refuses
+// Continue; what it found stays readable.
+func TestConsistencyOffRefusesContinueAndKeepsResults(t *testing.T) {
+	var calls atomic.Int32
+	var outage atomic.Bool
+	outage.Store(true)
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		raw, _ := io.ReadAll(r.Body)
+		// The provider fails the comparison of the later opening hours alone.
+		if outage.Load() && strings.Contains(string(raw), "11:00") && !strings.Contains(string(raw), "09:00") {
+			http.Error(w, "synthetic outage", http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		syntheticReviewAnswer(w, r)
+	})
+	setConsistency(t, app, "alice", "default", "manual")
+	id := startReview(t, app, `{"kind":"consistency","operationId":"interrupted"}`)
+	paused := waitReview(t, app, id)
+	examined, _ := paused["examined"].(float64)
+	if paused["state"] != "paused" || examined < 1 || examined >= paused["total"].(float64) {
+		t.Fatalf("the outage did not pause the check partway: %v", paused)
+	}
+	setConsistency(t, app, "alice", "default", "off")
+	before := calls.Load()
+	w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "consistency_off") {
+		t.Fatalf("Continue with consistency off: %d %s", w.Code, w.Body.String())
+	}
+	job := waitReview(t, app, id)
+	if calls.Load() != before || job["state"] != "paused" || len(job["results"].([]any)) != int(examined) {
+		t.Fatalf("the check with consistency off: %v after %d calls", job, calls.Load()-before)
+	}
+	setConsistency(t, app, "alice", "default", "manual")
+	outage.Store(false)
+	if w = proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if job = waitReview(t, app, id); job["state"] != "completed" {
+		t.Fatal(job)
+	}
+}
+
+// An automatic check queued before automatic checks were turned off never
+// runs again, even after they are turned on again with a new baseline.
+func TestAutomaticConsistencyQueuedBeforeItWasTurnedOffNeverRuns(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	setConsistency(t, app, "alice", "default", "automatic")
+	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
+	id, err := app.CreateJob(context.Background(), "alice", "default", JobInput{Kind: "consistency", OperationID: "automatic-earlier"}, true, map[string]bool{"a.md": true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"off", "manual", "automatic"} {
+		setConsistency(t, app, "alice", "default", mode)
+		app.launchNextJudgmentJob()
+		time.Sleep(200 * time.Millisecond)
+		stored, err := app.ReadJob(id)
+		if err != nil || stored["state"] != "queued" || calls.Load() != 0 {
+			t.Fatalf("with consistency %s the earlier automatic check is %v after %d calls: %v", mode, stored["state"], calls.Load(), err)
+		}
+		job := waitReview(t, app, id)
+		if job["state"] != "paused" || !strings.Contains(job["message"].(string), "does not run") {
+			t.Fatalf("with consistency %s the earlier automatic check shows %v", mode, job)
+		}
+		if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code != http.StatusConflict {
+			t.Fatalf("Continue with consistency %s: %d %s", mode, w.Code, w.Body.String())
+		}
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("the earlier automatic check made %d calls", calls.Load())
+	}
+}
+
+// Under the instance policy each notebook's mode is the Administration's,
+// Reviews is its ceiling, and automatic checks start from a baseline taken
+// when the policy turns them on.
+func TestInstancePolicySetsEachNotebookConsistencyMode(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	policy := func(reviews bool, modes map[string]string) {
+		t.Helper()
+		config, _ := app.catalog.AISettings()
+		config.Reviews, config.Consistency = reviews, modes
+		if _, err := app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy(true, nil)
+	settings := consistencyOf(t, app, "alice", "default")
+	if modeOf(settings) != "off" || settings["managed"] != true || settings["canManage"] != false {
+		t.Fatalf("a notebook the policy does not name: %v", settings)
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/preview", `{"kind":"consistency"}`); w.Code != http.StatusConflict {
+		t.Fatalf("preview with the policy's consistency off: %d %s", w.Code, w.Body.String())
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != http.StatusConflict {
+		t.Fatalf("an Owner overrode the instance policy: %d %s", w.Code, w.Body.String())
+	}
+	policy(true, map[string]string{"default": catalog.ConsistencyManual})
+	if modeOf(consistencyOf(t, app, "alice", "default")) != "manual" || previewConsistency(t, app) < 1 {
+		t.Fatal("the policy's manual mode does not admit a check")
+	}
+	now := time.Now()
+	app.scanJudgmentAutomatic(context.Background(), now)
+	if stored, _ := app.loadJudgmentNotebook("default"); stored.AutoChecks {
+		t.Fatal("manual mode recorded an automatic baseline")
+	}
+
+	policy(true, map[string]string{"default": catalog.ConsistencyAutomatic})
+	app.scanJudgmentAutomatic(context.Background(), now)
+	stored, err := app.loadJudgmentNotebook("default")
+	if err != nil || !stored.AutoChecks || stored.EnabledBy != catalog.Bootstrap || len(stored.Baseline) != 2 || calls.Load() != 0 {
+		t.Fatalf("the policy's automatic mode: %+v %v after %d calls", stored, err, calls.Load())
+	}
+	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
+	app.scanJudgmentAutomatic(context.Background(), now.Add(time.Minute))
+	app.scanJudgmentAutomatic(context.Background(), now.Add(4*time.Minute))
+	ids, err := app.JobIDs()
+	if err != nil || len(ids) != 1 {
+		t.Fatal(ids, err)
+	}
+	if job := waitReview(t, app, ids[0]); job["state"] != "completed" || calls.Load() == 0 {
+		t.Fatalf("automatic check under the policy: %v after %d calls", job, calls.Load())
+	}
+
+	// Reviews off turns every notebook off, whatever its mode.
+	policy(false, map[string]string{"default": catalog.ConsistencyAutomatic})
+	before := calls.Load()
+	if modeOf(consistencyOf(t, app, "alice", "default")) != "off" {
+		t.Fatal("consistency outlived notebook reviews")
+	}
+	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 12:00 on weekdays.")
+	app.scanJudgmentAutomatic(context.Background(), now.Add(10*time.Minute))
+	app.scanJudgmentAutomatic(context.Background(), now.Add(14*time.Minute))
+	if stored, _ = app.loadJudgmentNotebook("default"); stored.AutoChecks || calls.Load() != before || jobCount(t, app) != 1 {
+		t.Fatalf("with reviews off: %+v, %d calls, %d jobs", stored, calls.Load()-before, jobCount(t, app))
+	}
+}
+
+// An instance the earlier release's policy checked automatically checks no
+// notebook after the upgrade. Its queued automatic work is never picked up,
+// even once a notebook is set to Manual or Automatic again, and turning
+// automatic checks on again records a new baseline.
+func TestUpgradeTurnsOffEveryNotebookThePolicyChecked(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	policy := func(modes map[string]string) {
+		t.Helper()
+		config, _ := app.catalog.AISettings()
+		config.Reviews, config.Consistency = true, modes
+		if _, err := app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The earlier release: the policy reviewed every notebook automatically,
+	// and an automatic check of an import waits in the queue.
+	policy(map[string]string{"default": catalog.ConsistencyAutomatic})
+	app.scanJudgmentAutomatic(context.Background(), time.Now())
+	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
+	id, err := app.CreateJob(context.Background(), catalog.Bootstrap, "default", JobInput{Kind: "consistency", OperationID: "automatic-import"}, true, map[string]bool{"a.md": true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]any
+	if err = app.Records().Read(NotebookName("default"), &record); err != nil {
+		t.Fatal(err)
+	}
+	delete(record, "consistency")
+	delete(record, "enabledAt")
+	if err = app.Records().Write(NotebookName("default"), record); err != nil {
+		t.Fatal(err)
+	}
+	policy(nil)
+
+	// The upgraded release's scheduler passes.
+	now := time.Now()
+	for _, at := range []time.Time{now, now.Add(3 * time.Minute)} {
+		app.launchNextJudgmentJob()
+		app.scanJudgmentAutomatic(context.Background(), at)
+	}
+	time.Sleep(200 * time.Millisecond)
+	stored, err := app.loadJudgmentNotebook("default")
+	if err != nil || stored.AutoChecks || modeOf(consistencyOf(t, app, "alice", "default")) != "off" {
+		t.Fatalf("the notebook the policy checked: %+v %v", stored, err)
+	}
+	for _, modes := range []map[string]string{nil, {"default": catalog.ConsistencyManual}, {"default": catalog.ConsistencyAutomatic}} {
+		policy(modes)
+		app.scanJudgmentAutomatic(context.Background(), now.Add(5*time.Minute))
+		app.launchNextJudgmentJob()
+		time.Sleep(200 * time.Millisecond)
+		job, err := app.ReadJob(id)
+		if err != nil || job["state"] != "queued" || calls.Load() != 0 {
+			t.Fatalf("with modes %v the queued automatic check is %v after %d calls: %v", modes, job["state"], calls.Load(), err)
+		}
+		if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code == 200 {
+			t.Fatalf("Continue resumed the queued automatic check with modes %v", modes)
+		}
+	}
+	store, _ := app.catalog.Access(catalog.Bootstrap, "default", "read")
+	status, err := store.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored, err = app.loadJudgmentNotebook("default"); err != nil || !stored.AutoChecks || stored.BaselineRevision != status.Revision {
+		t.Fatalf("turning automatic checks on again kept the earlier baseline: %+v %v", stored, err)
+	}
+}
+
+// A notebook its Owner turned automatic checks on in before modes keeps them;
+// one the earlier instance policy turned on is off.
+func TestEarlierAutomaticChecksReadAsTheirMode(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	for _, earlier := range []struct{ enabledBy, mode string }{{"alice", "automatic"}, {catalog.Bootstrap, "off"}} {
+		account, err := app.catalog.Account(earlier.enabledBy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = app.Records().Write(NotebookName("default"), map[string]any{"version": 1, "notebook": "default", "autoChecks": true, "enabledBy": earlier.enabledBy, "accountId": account.ID, "baseline": map[string]string{}}); err != nil {
+			t.Fatal(err)
+		}
+		if mode := modeOf(consistencyOf(t, app, "alice", "default")); mode != earlier.mode {
+			t.Fatalf("automatic checks %s turned on read as %v", earlier.enabledBy, mode)
+		}
+	}
+}

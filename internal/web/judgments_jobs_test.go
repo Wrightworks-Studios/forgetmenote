@@ -59,6 +59,7 @@ func TestJudgmentConsistencyJobPublishesScopedFindingAndNotification(t *testing.
 		}
 	}
 	proxyCall(app, "alice", "POST", "/api/judgments/settings", `{"consent":true,"rerank":true,"citations":true}`)
+	proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`)
 	w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs", `{"kind":"consistency","operationId":"manual-1"}`)
 	if w.Code != 200 {
 		t.Fatalf("start review: %d %s", w.Code, w.Body.String())

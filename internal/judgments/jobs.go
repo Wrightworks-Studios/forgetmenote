@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"forgetmenote/internal/auth"
+	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
@@ -35,6 +36,9 @@ type JobInput struct {
 	Sources      []judgmentSourceSelection `json:"sources,omitempty"`
 	Destinations []string                  `json:"destinations,omitempty"`
 	Tags         []string                  `json:"tags,omitempty"`
+	// ExpectedWork, when set, is the comparison count the requester
+	// confirmed from a preview; a review whose work differs is refused.
+	ExpectedWork *int `json:"expectedWork,omitempty"`
 }
 type judgmentJobNote struct {
 	Path        string `json:"path"`
@@ -182,6 +186,7 @@ func (s *Service) checkpointJudgmentJob(job *judgmentJob) bool {
 
 func (s *Service) judgmentJobRoutes(project func(pattern, role string, handler http.HandlerFunc), global func(pattern string, handler func(http.ResponseWriter, *http.Request))) {
 	project("POST /api/judgments/jobs", "comment", s.judgmentJobCreate)
+	project("POST /api/judgments/jobs/preview", "comment", s.judgmentJobPreview)
 	project("GET /api/judgments/jobs", "read", s.judgmentJobList)
 	project("GET /api/judgments/jobs/{job}", "read", s.judgmentJobGet)
 	project("POST /api/judgments/jobs/{job}/continue", "comment", s.judgmentJobControl)
@@ -228,21 +233,7 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 	if input.Kind == "organize" {
 		return s.createOrganizationJob(ctx, user, project, input, automatic, changed)
 	}
-	if input.Organization != nil {
-		return empty, decision.ErrInvalid
-	}
-	if input.Kind != "consistency" && input.Kind != "audit" && input.Kind != "organization" || strings.TrimSpace(input.OperationID) == "" || len(input.OperationID) > 128 || len(input.Sources) > 100 || len(input.Destinations) > 100 || len(input.Tags) > 100 {
-		return empty, decision.ErrInvalid
-	}
-	judge, _ := s.hooks.Judge()
-	if err := s.hooks.Authorize(ctx, user, project, input.Kind, judge); err != nil {
-		return empty, err
-	}
-	store, err := s.catalog.Access(user, project, "comment")
-	if err != nil {
-		return empty, err
-	}
-	account, err := s.catalog.Account(user)
+	judge, store, account, err := s.admitJudgmentJob(ctx, user, project, input, automatic)
 	if err != nil {
 		return empty, err
 	}
@@ -270,6 +261,9 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 	job, err := buildJudgmentJob(ctx, store, input, changed, known)
 	if err != nil {
 		return empty, err
+	}
+	if input.ExpectedWork != nil && *input.ExpectedWork != len(job.Work) {
+		return empty, errConsistencyWorkChanged
 	}
 	job.Version = judgmentJobVersion
 	job.ID = id
@@ -314,13 +308,43 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 	return job, nil
 }
 
+// admitJudgmentJob checks a review request as user before its work is
+// prepared: its input, the shared judgment admission, the person's notebook
+// role and the notebook's consistency mode.
+func (s *Service) admitJudgmentJob(ctx context.Context, user, project string, input JobInput, automatic bool) (*decision.Service, *workspace.Store, catalog.Account, error) {
+	var none catalog.Account
+	if input.Organization != nil {
+		return nil, nil, none, decision.ErrInvalid
+	}
+	if input.Kind != "consistency" && input.Kind != "audit" && input.Kind != "organization" || strings.TrimSpace(input.OperationID) == "" || len(input.OperationID) > 128 || len(input.Sources) > 100 || len(input.Destinations) > 100 || len(input.Tags) > 100 || input.ExpectedWork != nil && *input.ExpectedWork < 0 {
+		return nil, nil, none, decision.ErrInvalid
+	}
+	judge, _ := s.hooks.Judge()
+	if err := s.hooks.Authorize(ctx, user, project, input.Kind, judge); err != nil {
+		return nil, nil, none, err
+	}
+	store, err := s.catalog.Access(user, project, "comment")
+	if err != nil {
+		return nil, nil, none, err
+	}
+	account, err := s.catalog.Account(user)
+	if err != nil {
+		return nil, nil, none, err
+	}
+	if err = s.admitConsistency(judgmentJob{Kind: input.Kind, Project: project, Owner: user, AccountID: account.ID, Automatic: automatic, CreatedAt: chat.Now()}); err != nil {
+		return nil, nil, none, err
+	}
+	return judge, store, account, nil
+}
+
 func publicJudgmentJob(job judgmentJob) map[string]any {
 	return map[string]any{"organization": job.Organization, "automatic": job.Automatic, "owner": job.Owner, "id": job.ID, "project": job.Project, "kind": job.Kind, "state": job.State, "examined": job.Examined, "total": job.Total, "remaining": job.Remaining, "updatedAt": job.UpdatedAt, "message": job.Message, "results": []judgmentJobResult{}}
 }
 
 // visibleJudgmentJob shows a job as stored to user; active reports that a runner
-// on this gateway holds it.
-func (s *Service) visibleJudgmentJob(ctx context.Context, user string, job judgmentJob, active bool) (judgmentJob, error) {
+// on this gateway holds it, and admit is admitConsistency.
+func (s *Service) visibleJudgmentJob(ctx context.Context, user string, job judgmentJob, active bool, admit func(judgmentJob) error) (judgmentJob, error) {
+	stored := job.State
 	if !s.catalog.Enabled(user) {
 		return job, workspace.ErrForbidden
 	}
@@ -373,6 +397,14 @@ func (s *Service) visibleJudgmentJob(ctx context.Context, user string, job judgm
 		job.State = "paused"
 		job.Message = "Review interrupted; continue its durable checkpoint."
 	}
+	// A check its notebook's mode no longer admits waits without running.
+	if !active && !job.Hidden && (stored == "queued" || stored == "running" || stored == "paused") {
+		var refusal webcore.Error
+		if err = admit(job); errors.As(err, &refusal) && refusal.Code == errConsistencyOff.Code {
+			job.State = "paused"
+			job.Message = refusal.Message + " Its results stay readable."
+		}
+	}
 	return job, nil
 }
 
@@ -387,7 +419,7 @@ func (s *Service) judgmentJobGet(w http.ResponseWriter, r *http.Request) {
 		webcore.Fail(w, chat.ErrNotFound)
 		return
 	}
-	job, err = s.visibleJudgmentJob(r.Context(), user, job, active)
+	job, err = s.visibleJudgmentJob(r.Context(), user, job, active, s.admitConsistency)
 	if err != nil {
 		webcore.Fail(w, err)
 		return
@@ -417,8 +449,9 @@ func (s *Service) judgmentJobList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := []map[string]any{}
+	admit := s.consistencyAdmission()
 	for _, job := range jobs {
-		job, err = s.visibleJudgmentJob(r.Context(), user, job, active[job.ID])
+		job, err = s.visibleJudgmentJob(r.Context(), user, job, active[job.ID], admit)
 		if err != nil {
 			webcore.Fail(w, err)
 			return
@@ -557,7 +590,12 @@ func (s *Service) launchNextJudgmentJob() {
 		slog.Warn("judgment queue not fully read", "invalid", invalid, "more", more, "error", err)
 	}
 	next := judgmentJob{}
+	admit := s.consistencyAdmission()
 	for _, job := range queued {
+		// A check its notebook's mode no longer admits is never picked up.
+		if admit(job) != nil {
+			continue
+		}
 		if next.ID == "" || judgmentJobTime(job).Before(judgmentJobTime(next)) {
 			next = job
 		}

@@ -61,8 +61,8 @@ func TestJudgmentsFormerJevPathsServeTheSameRoutes(t *testing.T) {
 
 	// Notebook settings and organization: readers read, only an Owner writes.
 	same("bob", "/p/default/api/judgments/settings")
-	both("bob", "POST", "/p/default/api/judgments/settings", `{"autoChecks":false}`, 403)
-	both("alice", "POST", "/p/default/api/judgments/settings", `{"autoChecks":false}`, 200)
+	both("bob", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`, 403)
+	both("alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`, 200)
 	same("bob", "/p/default/api/judgments/organization")
 	both("bob", "POST", "/p/default/api/judgments/organization", `{"enabled":false,"generation":0,"policy":{}}`, 403)
 

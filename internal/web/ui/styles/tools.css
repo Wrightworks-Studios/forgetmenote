@@ -111,10 +111,13 @@ body.writing-open #writing-open { display: none; }
 #instance-ai-form .form-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr); gap: 16px; }
 #instance-ai-form .form-columns label { display: grid; gap: 6px; margin-bottom: 12px; }
 .ai-notebook-status { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.ai-consistency { margin: 0 0 10px 28px; }
+.ai-consistency label { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 6px 0; overflow-wrap: anywhere; }
 #instance-ai-status { white-space: pre-wrap; }
 @media (max-width: 480px) {
   .chat-client-form .form-columns { grid-template-columns: minmax(0,1fr); gap: 0; }
   #instance-ai-form .form-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ai-consistency { margin-left: 0; }
   .settings-form fieldset { padding-inline: 12px; }
   .category-navigation { gap: 4px; }
   .category-navigation button { padding-inline: 10px; }

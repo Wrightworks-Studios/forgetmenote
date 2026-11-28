@@ -53,27 +53,30 @@ func (s *Service) StartScheduler(ctx context.Context) {
 	}()
 }
 
-// Only current committed active Notes participate. Finding commits do not alter
-// the inventory, and enabling does not launch an initial broad review. The
-// instance policy reviews only ordinary notebooks: memory, for one, rewrites
-// its whole file on every remember and reviews each new item itself.
+// Only notebooks whose consistency mode is automatic are scanned, and only
+// current committed active Notes participate. Finding commits do not alter
+// the inventory, and turning automatic checks on does not launch an initial
+// broad review. The instance policy checks only ordinary notebooks: memory,
+// for one, rewrites its whole file on every remember and reviews each new
+// item itself.
 func (s *Service) scanJudgmentAutomatic(ctx context.Context, now time.Time) {
 	s.scanOrganizationAutomatic(ctx, now)
 	judge, localOnly := s.hooks.Judge()
 	if judge == nil || localOnly || ctx.Err() != nil {
 		return
 	}
+	policy, managed := s.catalog.AISettings()
 	for _, project := range s.catalog.List(catalog.Bootstrap) {
-		if policy, managed := s.catalog.AISettings(); managed {
-			if !policy.Reviews || !project.Ordinary() {
+		if managed {
+			if !project.Ordinary() {
 				continue
 			}
-			if err := s.PrepareInstanceReview(ctx, project.ID); err != nil {
+			if err := s.SyncInstanceConsistency(ctx, project.ID); err != nil || policy.ConsistencyMode(project.ID) != catalog.ConsistencyAutomatic {
 				continue
 			}
 		}
-		settings, err := s.loadJudgmentNotebook(project.ID)
-		if err != nil || !settings.AutoChecks {
+		mode, settings, err := s.consistencyMode(project.ID)
+		if err != nil || !s.checksAutomatically(mode, settings) {
 			continue
 		}
 		account, err := s.catalog.Account(settings.EnabledBy)
@@ -148,7 +151,7 @@ func (s *Service) saveJudgmentAutoObservation(settings judgmentNotebookSettings)
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
 	_, err := s.judgmentState.updateNotebook(settings.Notebook, func(current *judgmentNotebookSettings, _ bool) error {
-		if !current.AutoChecks || current.AccountID != settings.AccountID || current.EnabledBy != settings.EnabledBy {
+		if !current.AutoChecks || current.mode() != catalog.ConsistencyAutomatic || current.AccountID != settings.AccountID || current.EnabledBy != settings.EnabledBy || current.EnabledAt != settings.EnabledAt {
 			return decision.ErrDisabled
 		}
 		current.Baseline, current.BaselineRevision = settings.Baseline, settings.BaselineRevision
@@ -209,45 +212,4 @@ func judgmentPassageChanges(ctx context.Context, store *workspace.Store, snapsho
 		}
 	}
 	return known, false, nil
-}
-
-// PrepareInstanceReview turns on automatic review of a notebook under the
-// instance AI policy, with its current notes as the baseline. A notebook the
-// policy already reviews is left as it is.
-func (s *Service) PrepareInstanceReview(ctx context.Context, project string) error {
-	settings, err := s.loadJudgmentNotebook(project)
-	if err != nil {
-		return err
-	}
-	if settings.AutoChecks && settings.EnabledBy == catalog.Bootstrap {
-		return nil
-	}
-	store, err := s.catalog.Access(catalog.Bootstrap, project, "owner")
-	if err != nil {
-		return err
-	}
-	snapshot, err := store.SnapshotScoped(ctx, "", judgmentActiveScope())
-	if err != nil {
-		return err
-	}
-	account, err := s.catalog.Account(catalog.Bootstrap)
-	if err != nil {
-		return err
-	}
-	s.judgmentState.mu.Lock()
-	defer s.judgmentState.mu.Unlock()
-	// Change the current record so concurrent organization updates survive.
-	_, err = s.judgmentState.updateNotebook(project, func(settings *judgmentNotebookSettings, _ bool) error {
-		if settings.AutoChecks && settings.EnabledBy == catalog.Bootstrap {
-			return nil
-		}
-		settings.AutoChecks, settings.EnabledBy, settings.AccountID = true, catalog.Bootstrap, account.ID
-		settings.Baseline, settings.BaselineRevision = map[string]string{}, snapshot.Revision
-		for _, file := range snapshot.Files {
-			settings.Baseline[file.Path] = file.Hash
-		}
-		settings.Observed, settings.ObservedAt = nil, ""
-		return nil
-	})
-	return err
 }
