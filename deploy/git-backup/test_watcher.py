@@ -1330,6 +1330,7 @@ class AllNotebooksTest(ExportTest):
         stored = self.team / 'objects' / blob[:2] / blob[2:]
         kept = stored.read_bytes()
         stored.unlink()
+        failed_at = time.monotonic()
         self.assertFalse(worker.tick(once=True))
         self.assertEqual(self.commits('notes'), [self.initial])
         self.assertEqual(self.commits('team'), [])
@@ -1341,10 +1342,12 @@ class AllNotebooksTest(ExportTest):
             self.assertEqual(overall['notebooks'][name]['status'], 'error', name)
             self.assertTrue(overall['notebooks'][name]['error'], name)
             self.assertEqual(self.status(name)['status'], 'error')
-        # Each is retried with the usual backoff, not on every tick.
-        self.assertGreater(worker.active['team'].retry_at, time.monotonic())
+        # Each is retried with the usual backoff, not on every tick. The first
+        # delay (retry_seconds, 0.2 s) counts from the failure, which a loaded
+        # host may already have passed by now, so compare with the time before it.
+        self.assertGreaterEqual(worker.active['team'].retry_at, failed_at + 0.2)
         self.assertEqual(worker.active['team'].retry_delay, 0.4)
-        self.assertGreater(worker.broken['broken'].retry_at, time.monotonic())
+        self.assertGreaterEqual(worker.broken['broken'].retry_at, failed_at + 0.2)
         self.assertEqual(worker.broken['broken'].delay, 0.4)
         stored.write_bytes(kept)
         self.publish(self.commit('notes revision'))
