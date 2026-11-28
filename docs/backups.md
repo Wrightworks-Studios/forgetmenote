@@ -190,6 +190,14 @@ tar -czf forgetmenote-instance.tar.gz data
 docker compose start forgetmenote
 ```
 
+`data/projects/` holds only what the application rebuilds from the database
+(each notebook's history catalog and note map, and files of earlier releases
+that the database now holds) and `data/cache/` a gateway's working space, so a
+stopped backup may leave both out, as a [live capture](#live-capture) does:
+`tar --exclude=data/projects --exclude=data/cache -czf forgetmenote-instance.tar.gz data`.
+Keep `data/repository-sources/`: with no `server.blobs`, it holds the sources'
+index generations and retained evidence.
+
 Backups taken before the storage v2 cutover hold the previous release's notebook
 repositories (`data/projects/*/workspace`), with every notebook's content and
 history as it was then, which no [purge](purge.md) reaches.
