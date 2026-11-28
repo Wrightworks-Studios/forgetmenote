@@ -40,6 +40,17 @@ PURGE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
 COMMIT = re.compile(r'[a-f0-9]{40}')
 
 
+def intervals(config):
+    """Debounce, maximum delay, reconciliation, retry, maximum retry and
+    transfer timeout, in seconds."""
+    values = (float(config.get('debounce_seconds', 10)), float(config.get('max_delay_seconds', 60)),
+              float(config.get('reconcile_seconds', 300)), float(config.get('retry_seconds', 30)),
+              float(config.get('retry_max_seconds', 300)), float(config.get('push_timeout_seconds', 120)))
+    if min(values) <= 0:
+        raise ValueError('Intervals must be positive')
+    return values
+
+
 class Backup:
     def __init__(self, config, *, managed=False):
         self.repo = Path(config['repository']).resolve(strict=True)
@@ -48,14 +59,7 @@ class Backup:
         self.state_dir = Path(config['state_dir']).resolve()
         if self.state_dir.is_relative_to(self.repo):
             raise ValueError('Backup state must be outside the notebook repository')
-        self.debounce = float(config.get('debounce_seconds', 10))
-        self.max_delay = float(config.get('max_delay_seconds', 60))
-        self.reconcile = float(config.get('reconcile_seconds', 300))
-        self.retry = float(config.get('retry_seconds', 30))
-        self.retry_max = float(config.get('retry_max_seconds', 300))
-        self.timeout = float(config.get('push_timeout_seconds', 120))
-        if min(self.debounce, self.max_delay, self.reconcile, self.retry, self.retry_max, self.timeout) <= 0:
-            raise ValueError('Intervals must be positive')
+        self.debounce, self.max_delay, self.reconcile, self.retry, self.retry_max, self.timeout = intervals(config)
         self.env = {'PATH': '/usr/bin:/bin', 'GIT_CONFIG_NOSYSTEM': '1',
                     'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_TERMINAL_PROMPT': '0',
                     'GIT_OPTIONAL_LOCKS': '0', 'GIT_NO_REPLACE_OBJECTS': '1'}
@@ -588,6 +592,11 @@ SEGMENT = r'[A-Za-z0-9_](?:[A-Za-z0-9_. -]{0,126}[A-Za-z0-9_])?'
 REMOTE_PATH = re.compile(f'(?:{SEGMENT}(?:/{SEGMENT}){{0,15}})?')
 MANIFEST_BYTES = 1024 * 1024
 DRIVES = {'gdrive': 'drive', 'dropbox': 'dropbox'}
+SNAPSHOT_RETENTION = dict(newest=24, daily=30, weekly=52)
+# ForgetMeNote's notebook IDs, the names of its exports (internal/gitexport).
+NOTEBOOK_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
+# A person's protected Inbox, and their personal assistant and memory notebooks.
+PRIVATE_NOTEBOOKS = ('inbox-', 'assistant-')
 Snapshot = namedtuple('Snapshot', 'name manifest time')
 
 
@@ -709,19 +718,25 @@ def valid_manifest(manifest):
 class Folder:
     """A snapshot destination in a local or mounted folder. The folder must
     exist: the worker never creates it, so an unmounted share fails instead of
-    filling the disk beneath its mount point."""
-    def __init__(self, path):
-        self.path = Path(path)
+    filling the disk beneath its mount point. With notebook, the snapshots go
+    to that notebook's own folder inside it, made by its first upload."""
+    def __init__(self, path, notebook=None):
+        self.base = Path(path)
+        self.path = self.base / notebook if notebook else self.base
 
     def __enter__(self):
-        if self.path.is_symlink() or not self.path.is_dir():
+        if self.base.is_symlink() or not self.base.is_dir():
             raise RuntimeError('Snapshot folder is missing; mount or create it first')
+        if self.path.is_symlink() or self.path.exists() and not self.path.is_dir():
+            raise RuntimeError("The notebook's snapshot folder is not a folder")
         return self
 
     def __exit__(self, *exc):
         return False
 
     def list(self):
+        if self.path != self.base and not self.path.exists():
+            return {}
         with os.scandir(self.path) as entries:
             return {e.name: e.stat(follow_symlinks=False).st_size for e in entries if e.is_file(follow_symlinks=False)}
 
@@ -741,6 +756,9 @@ class Folder:
                 output.write(source.read(limit))
 
     def upload(self, local, name, sha256):
+        if self.path != self.base:
+            with suppress(FileExistsError):
+                self.path.mkdir(mode=0o700)
         partial = self.path / (name + '.partial')
         with suppress(FileNotFoundError):
             partial.unlink()
@@ -916,9 +934,12 @@ def rclone_binary(config, outside=()):
     return binary
 
 
-def configured_destination(config, state_dir, timeout, outside):
+def configured_destination(config, state_dir, timeout, outside, notebook=None):
     """A factory for the operator's destination: an existing folder, or a
-    named rclone remote and a path inside it."""
+    named rclone remote and a path inside it. With notebook, that notebook's
+    own folder or path inside the destination."""
+    if notebook is not None and (not isinstance(notebook, str) or not NOTEBOOK_ID.fullmatch(notebook)):
+        raise ValueError('Only a notebook ID names a path at the destination')
     target = config['destination']
     if isinstance(target, dict) and set(target) == {'folder'}:
         folder = Path(target['folder'])
@@ -926,7 +947,7 @@ def configured_destination(config, state_dir, timeout, outside):
             raise ValueError('Snapshot folder must be an absolute path')
         if any(folder.resolve().is_relative_to(root) for root in [*outside, state_dir]):
             raise ValueError('Snapshot folder must be outside notebook data and worker state')
-        return lambda: Folder(folder)
+        return lambda: Folder(folder, notebook)
     if not isinstance(target, dict) or 'rclone' not in target or set(target) - {'rclone', 'path'}:
         raise ValueError('Destination takes "folder", or "rclone" and an optional "path"')
     binary = rclone_binary(config, outside)
@@ -935,9 +956,9 @@ def configured_destination(config, state_dir, timeout, outside):
         settings = Path(settings).resolve(strict=True)
         if any(settings.is_relative_to(root) for root in outside):
             raise ValueError('The rclone configuration must be outside notebook data')
-    Rclone(binary, target['rclone'], target.get('path', ''), state_dir=state_dir)  # validates the names
-    return lambda: Rclone(binary, target['rclone'], target.get('path', ''), state_dir=state_dir,
-                          config=settings, timeout=timeout)
+    path = '/'.join(part for part in [target.get('path', ''), notebook] if part)
+    Rclone(binary, target['rclone'], path, state_dir=state_dir)  # validates the names
+    return lambda: Rclone(binary, target['rclone'], path, state_dir=state_dir, config=settings, timeout=timeout)
 
 
 class Store:
@@ -1011,8 +1032,10 @@ class Store:
 
 class SnapshotBackup(Backup):
     """Operator snapshots of one notebook: verified Git bundles of its export
-    in a folder or an rclone remote, at most one per interval."""
-    def __init__(self, config, *, destination=True):
+    in a folder or an rclone remote, at most one per interval. With
+    subfolder, they go to the notebook's own folder or path inside the
+    destination."""
+    def __init__(self, config, *, destination=True, subfolder=False):
         super().__init__({**config, 'remote': None}, managed=True)
         self.notebook = config.get('notebook') or self.repo.name.removesuffix('.git')
         if not NAME_ID.fullmatch(self.notebook):
@@ -1020,10 +1043,11 @@ class SnapshotBackup(Backup):
         self.min_interval = float(config.get('min_interval_seconds', 3600))
         if self.min_interval < 0:
             raise ValueError('Intervals must be positive')
-        self.retention = retention_rules(config.get('retention'), newest=24, daily=30, weekly=52)
+        self.retention = retention_rules(config.get('retention'), **SNAPSHOT_RETENTION)
         self.staging = self.state_dir / 'staging'
-        self.destination = configured_destination(config, self.state_dir, self.timeout, [self.repo]) if destination else None
-        self.last_snapshot = self.last_snapshot_at = self.counts = self.result = None
+        self.destination = configured_destination(config, self.state_dir, self.timeout, [self.repo],
+                                                  self.notebook if subfolder else None) if destination else None
+        self.last_snapshot = self.last_snapshot_at = self.counts = self.result = self.current = None
         self.not_before = 0
         try:
             previous = json.loads((self.state_dir / 'status.json').read_text())
@@ -1034,11 +1058,14 @@ class SnapshotBackup(Backup):
             pass
 
     def status(self, status):
-        write_json(self.state_dir / 'status.json', dict(
-            status=status, observed_commit=self.observed, last_pushed_commit=self.last_pushed,
-            last_snapshot=self.last_snapshot, last_snapshot_at=self.last_snapshot_at,
-            last_success_at=self.last_success, last_attempt_at=self.last_attempt, error=self.error,
-            counts=self.counts, updated_at=datetime.now(timezone.utc).isoformat(), blocked=self.blocked))
+        self.current = status
+        write_json(self.state_dir / 'status.json', dict(self.summary(), updated_at=datetime.now(timezone.utc).isoformat()))
+
+    def summary(self):
+        return dict(status=self.current, observed_commit=self.observed, last_pushed_commit=self.last_pushed,
+                    last_snapshot=self.last_snapshot, last_snapshot_at=self.last_snapshot_at,
+                    last_success_at=self.last_success, last_attempt_at=self.last_attempt, error=self.error,
+                    counts=self.counts, blocked=self.blocked)
 
     def once(self):
         self.observe(force=True)
@@ -1083,7 +1110,7 @@ class SnapshotBackup(Backup):
             if self.pending_since is None:
                 self.pending_since = time.monotonic()
             self.status('error')
-            logging.error('Snapshot failed; earlier snapshots are unchanged: %s', self.error)
+            logging.error('Snapshot of %s failed; earlier snapshots are unchanged: %s', self.notebook, self.error)
             return False
         finally:
             shutil.rmtree(self.staging, ignore_errors=True)
@@ -1100,7 +1127,7 @@ class SnapshotBackup(Backup):
         self.retry_delay = self.retry
         self.error = None
         self.status('synced')
-        logging.info('Snapshot %s holds %s', result['name'], result['commit'])
+        logging.info('Snapshot %s of %s holds %s', result['name'], self.notebook, result['commit'])
         self.observe()
         return True
 
@@ -1141,23 +1168,23 @@ class SnapshotBackup(Backup):
             store = Store(transport, '.bundle', '[a-f0-9]{12}', self.accept)
             found = newest_snapshot(store, transport, Path(directory))
             if found is None:
-                logging.error('No snapshot at the destination')
+                logging.error('No snapshot of %s at the destination', self.notebook)
                 return False
             name, manifest = found
             bundle = Path(directory) / name
             transport.download(name, bundle)
             if bundle.stat().st_size != manifest['size'] or sha256_file(bundle) != manifest['sha256']:
-                logging.error('Snapshot %s does not match its manifest', name)
+                logging.error('Snapshot %s of %s does not match its manifest', name, self.notebook)
                 return False
             try:
                 commit = bundle_commit(directory, bundle, self.branch, self.env, self.timeout)
             except RuntimeError as error:
-                logging.error('Snapshot %s is not a complete bundle: %s', name, error)
+                logging.error('Snapshot %s of %s is not a complete bundle: %s', name, self.notebook, error)
                 return False
             if commit != manifest['commit']:
-                logging.error('Snapshot %s holds %s, not its manifest commit', name, commit)
+                logging.error('Snapshot %s of %s holds %s, not its manifest commit', name, self.notebook, commit)
                 return False
-        logging.info('Verified snapshot %s: commit %s', name, commit)
+        logging.info('Verified snapshot %s of %s: commit %s', name, self.notebook, commit)
         return True
 
 
@@ -1174,6 +1201,173 @@ def newest_snapshot(store, transport, directory):
         if valid_manifest(manifest) and store.accept(store.data.fullmatch(name)[1], manifest):
             return name, manifest
     return None
+
+
+Retry = namedtuple('Retry', 'retry_at delay error')
+
+
+class ExportSnapshots:
+    """Operator snapshots of every notebook export in one directory, from one
+    configuration. Each notebook is a SnapshotBackup of its own, with its own
+    path at the destination and its own state, so one that fails never stops
+    the others. A notebook whose export appears is picked up; one whose export
+    disappears is left alone, and so are its snapshots."""
+    def __init__(self, config):
+        if 'repository' in config or 'notebook' in config:
+            raise ValueError('Snapshots of every notebook take "exports", without "repository" or "notebook"')
+        exports = Path(config['exports'])
+        if not exports.is_absolute() or not exports.is_dir():
+            raise ValueError('"exports" must be the absolute path of the notebook exports directory')
+        self.exports = exports.resolve()
+        self.state_dir = Path(config['state_dir']).resolve()
+        if self.state_dir.is_relative_to(self.exports):
+            raise ValueError('Backup state must be outside the notebook exports')
+        self.private = config.get('include_private', False)
+        if not isinstance(self.private, bool):
+            raise ValueError('"include_private" takes true or false')
+        self.config = {k: v for k, v in config.items() if k not in ('exports', 'include_private')}
+        # What every notebook shares is checked once, before any notebook: the
+        # longest notebook ID must fit the destination, outside every export.
+        _, _, self.reconcile, self.retry, self.retry_max, timeout = intervals(config)
+        if float(config.get('min_interval_seconds', 3600)) < 0:
+            raise ValueError('Intervals must be positive')
+        retention_rules(config.get('retention'), **SNAPSHOT_RETENTION)
+        configured_destination(config, self.state_dir, timeout, [self.exports], 'n' * 64)
+        self.names, self.active, self.broken, self.noted = [], {}, {}, set()
+        self.reconcile_at, self.error, self.reported = 0, None, None
+
+    def note(self, key, message, *args):
+        if key not in self.noted:
+            self.noted.add(key)
+            logging.warning(message, *args)
+
+    def notebooks(self):
+        """The IDs of the notebooks to back up: each NAME.git directory, never
+        a symlink, whose NAME is a notebook ID, and private notebooks only
+        when the configuration includes them."""
+        names = []
+        with os.scandir(self.exports) as entries:
+            for entry in entries:
+                name = entry.name.removesuffix('.git')
+                if name == entry.name or entry.name.startswith('.'):
+                    continue  # the exporter's staging and anything else
+                if not NOTEBOOK_ID.fullmatch(name) or not entry.is_dir(follow_symlinks=False):
+                    self.note(entry.name, 'Skipping %r: not a notebook export', entry.name)
+                elif name.startswith(PRIVATE_NOTEBOOKS) and not self.private:
+                    self.note(name, 'Leaving out the private notebook %s; set "include_private" to back it up', name)
+                else:
+                    names.append(name)
+        return sorted(names)
+
+    def backup(self, name):
+        (self.state_dir / name).mkdir(mode=0o700, exist_ok=True)
+        return SnapshotBackup({**self.config, 'repository': str(self.exports / (name + '.git')),
+                               'state_dir': str(self.state_dir / name), 'notebook': name}, subfolder=True)
+
+    def tick(self, once=False):
+        """Observe every notebook and snapshot those due, or with once every
+        notebook now. Returns whether all of them are backed up."""
+        try:
+            names = self.notebooks()
+            self.error = None
+        except OSError as error:
+            # A listing that failed says nothing about which notebooks exist.
+            self.error = 'Cannot list the notebook exports: ' + (error.strerror or str(error))
+            logging.error('%s', self.error)
+            self.report()
+            return False
+        for name in [n for n in [*self.active, *self.broken] if n not in names]:
+            logging.info('The export of %s is gone; its snapshots stay at the destination', name)
+            self.active.pop(name, None)
+            self.broken.pop(name, None)
+        self.names = names
+        force = once or time.monotonic() >= self.reconcile_at
+        success = True
+        for name in names:
+            success = self.step(name, force, once) and success
+        if force:
+            self.reconcile_at = time.monotonic() + self.reconcile
+        self.report(refresh=force)
+        return success
+
+    def step(self, name, force, once):
+        backup, retry = self.active.get(name), self.broken.get(name)
+        if backup is None and retry is not None and not once and time.monotonic() < retry.retry_at:
+            return False
+        try:
+            if backup is not None and backup.identity() != backup.git_identity:
+                backup = None  # rebuilt, as after a purge: start again with the new export
+            if backup is None:
+                backup = self.active[name] = self.backup(name)
+                self.broken.pop(name, None)
+                force = True
+            backup.observe(force=force)
+            if backup.pending_since is not None and not backup.blocked:
+                due = max(min(backup.last_change + backup.debounce, backup.pending_since + backup.max_delay), backup.retry_at)
+                if once or time.monotonic() >= due:
+                    return backup.push(force=once)
+            return backup.error is None
+        except Exception as error:
+            # An export that cannot be read: a corrupt repository, or one the
+            # exporter is replacing. Retried with the same backoff as uploads.
+            self.active.pop(name, None)
+            message = str(error) or type(error).__name__
+            delay = retry.delay if retry else self.retry
+            self.broken[name] = Retry(time.monotonic() + delay, min(self.retry_max, delay * 2), message)
+            logging.error('Snapshot of %s failed; earlier snapshots are unchanged: %s', name, message)
+            path = self.state_dir / name / 'status.json'
+            with suppress(OSError, ValueError, TypeError):
+                previous = json.loads(path.read_text()) if path.exists() else {}
+                write_json(path, {**previous, 'status': 'error', 'error': message,
+                                  'updated_at': datetime.now(timezone.utc).isoformat()})
+            return False
+
+    def report(self, refresh=False):
+        """status.json of the whole worker: each notebook's status, written
+        when one changes and at every reconciliation."""
+        notebooks = {}
+        for name in self.names:
+            if name in self.broken:
+                notebooks[name] = dict(status='error', error=self.broken[name].error)
+            elif name in self.active:
+                notebooks[name] = self.active[name].summary()
+        states = {entry['status'] for entry in notebooks.values()}
+        status = ('error' if self.error or 'error' in states else
+                  'pending' if states - {'synced'} else 'synced')
+        report = dict(status=status, error=self.error, notebooks=notebooks)
+        if report != self.reported or refresh:
+            self.reported = report
+            write_json(self.state_dir / 'status.json', dict(report, updated_at=datetime.now(timezone.utc).isoformat()))
+
+    def once(self):
+        success = self.tick(once=True)
+        if not self.names and self.error is None:
+            logging.error('No notebook exports to snapshot in %s', self.exports)
+            return False
+        return success
+
+    def watch(self):
+        logging.info('Snapshots of every notebook export in %s', self.exports)
+        while True:
+            self.tick()
+            time.sleep(2)
+
+    def verify(self):
+        """Download and check the newest snapshot of every notebook; true only
+        when every one verifies."""
+        names = self.notebooks()
+        if not names:
+            logging.error('No notebook exports to verify in %s', self.exports)
+            return False
+        verified = True
+        for name in names:
+            try:
+                ok = self.backup(name).verify()
+            except Exception as error:
+                logging.error('Cannot verify the snapshots of %s: %s', name, str(error) or type(error).__name__)
+                ok = False
+            verified = ok and verified
+        return verified
 
 
 def validate_drive_lease(lease, binding, target):
@@ -1661,7 +1855,10 @@ def main():
         if config.get('mode') not in modes:
             raise ValueError('Unknown backup mode')
         managed = config.get('mode') == 'managed'
-        backup = modes[config.get('mode')](config)
+        mode = modes[config.get('mode')]
+        if mode is SnapshotBackup and 'exports' in config:
+            mode = ExportSnapshots
+        backup = mode(config)
         if args.resume:
             if managed:
                 raise ValueError('Resume managed backups through Notebook settings')

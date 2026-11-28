@@ -1,11 +1,12 @@
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import fcntl
 import json
 import io
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import tarfile
 import signal
@@ -1227,6 +1228,279 @@ class SnapshotTest(ExportTest):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class AllNotebooksTest(ExportTest):
+    """One snapshot configuration for every notebook export in a directory."""
+    INBOX, ASSISTANT = 'inbox-' + 'a' * 32, 'assistant-' + 'b' * 32
+
+    def setUp(self):
+        super().setUp()
+        self.exports = self.root / 'exports'
+        self.team = self.new_export('team')
+        self.team_head = self.commit('team revision')
+        self.publish(self.team_head, self.team)
+        self.new_export(self.INBOX)
+        self.new_export(self.ASSISTANT)
+        self.nas = self.root / 'nas'
+        self.nas.mkdir()
+        self.settings = dict(mode='snapshot', exports=str(self.exports), state_dir=str(self.root / 'state'),
+                             destination={'folder': str(self.nas)}, min_interval_seconds=0, push_timeout_seconds=30,
+                             retry_seconds=0.2, retry_max_seconds=0.8)
+        self.config = self.root / 'notebooks.json'
+        self.configure()
+
+    def configure(self, **changes):
+        self.settings.update(changes)
+        self.config.write_text(json.dumps(self.settings))
+
+    def run_worker(self, *flags):
+        return subprocess.run([sys.executable, str(SCRIPT), '--config', str(self.config), *flags],
+                              capture_output=True, text=True, timeout=120)
+
+    def worker(self):
+        worker = watcher.ExportSnapshots(self.settings)
+        worker.state_dir.mkdir(mode=0o700, exist_ok=True)
+        return worker
+
+    def snapshots(self, folder):
+        """Complete snapshots in folder, oldest first."""
+        if not folder.is_dir():
+            return []
+        names = [p.name for p in folder.glob('*.bundle') if p.with_suffix('.json').exists()]
+        return sorted(names, key=lambda name: (self.manifest(folder, name)['created'], name))
+
+    def manifest(self, folder, name):
+        return json.loads((folder / name).with_suffix('.json').read_text())
+
+    def commits(self, name):
+        return [self.manifest(self.nas / name, n)['commit'] for n in self.snapshots(self.nas / name)]
+
+    def status(self, notebook=None):
+        return json.loads((self.root / 'state' / (notebook or '') / 'status.json').read_text())
+
+    def test_one_configuration_snapshots_every_notebook_to_its_own_path(self):
+        # What the exporter leaves beside its exports, and what is no notebook export.
+        (self.exports / '.team.git.init-123').mkdir()
+        for odd in ['Upper.git', 'under_score.git', '-dash.git', 'x' * 65 + '.git']:
+            git(self.root, 'init', '--quiet', '--bare', str(self.exports / odd))
+        (self.exports / 'linked.git').symlink_to(self.export)
+        (self.exports / 'file.git').write_text('not a repository')
+        before = [self.tree(self.export), self.tree(self.team)]
+        result = self.run_worker('--once')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name for p in self.nas.iterdir()), ['notes', 'team'])
+        for name, commit, text in [('notes', self.initial, 'initial'), ('team', self.team_head, 'team revision')]:
+            snapshot, = self.snapshots(self.nas / name)
+            self.assertRegex(snapshot, r'^\d{8}T\d{6}Z-' + commit[:12] + r'\.bundle$')
+            manifest = self.manifest(self.nas / name, snapshot)
+            self.assertEqual((manifest['kind'], manifest['notebook'], manifest['commit']), ('notebook', name, commit))
+            clone = self.root / ('restored-' + name)
+            subprocess.run(['git', 'clone', '--quiet', str(self.nas / name / snapshot), str(clone)],
+                           check=True, capture_output=True)
+            self.assertEqual((clone / 'note.md').read_text(), text)
+            status = self.status(name)
+            self.assertEqual((status['status'], status['last_snapshot']['name'], status['last_pushed_commit']),
+                             ('synced', snapshot, commit))
+            self.assertFalse((self.root / 'state' / name / 'staging').exists())
+        self.assertEqual([self.tree(self.export), self.tree(self.team)], before, 'an export was written')
+        overall = self.status()
+        self.assertEqual((overall['status'], sorted(overall['notebooks'])), ('synced', ['notes', 'team']))
+        self.assertEqual(overall['notebooks']['team']['last_snapshot']['commit'], self.team_head)
+        self.assertIsNone(overall['notebooks']['team']['error'])
+        # Private notebooks wait for the configuration to include them.
+        self.assertIn('include_private', result.stderr)
+        listing = self.tree(self.nas)
+        self.configure(include_private=True)
+        result = self.run_worker('--once')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name for p in self.nas.iterdir()), sorted(['notes', 'team', self.INBOX, self.ASSISTANT]))
+        for name in [self.INBOX, self.ASSISTANT]:
+            self.assertEqual(self.commits(name), [self.team_head])
+        self.assertEqual({k: v for k, v in self.tree(self.nas).items() if k in listing}, listing,
+                         'unchanged notebooks were uploaded again')
+        self.assertEqual(sorted(self.status()['notebooks']), sorted(['notes', 'team', self.INBOX, self.ASSISTANT]))
+
+    def test_a_failing_notebook_never_stops_the_others(self):
+        self.configure(debounce_seconds=0.1, max_delay_seconds=0.2)
+        worker = self.worker()
+        # Not a repository at all, and an export missing an object its history needs.
+        broken = self.exports / 'broken.git'
+        broken.mkdir()
+        (broken / 'HEAD').write_text('garbage\n')
+        blob = git(self.team, 'rev-parse', 'HEAD:note.md').stdout.strip()
+        stored = self.team / 'objects' / blob[:2] / blob[2:]
+        kept = stored.read_bytes()
+        stored.unlink()
+        self.assertFalse(worker.tick(once=True))
+        self.assertEqual(self.commits('notes'), [self.initial])
+        self.assertEqual(self.commits('team'), [])
+        self.assertFalse((self.nas / 'broken').exists())
+        overall = self.status()
+        self.assertEqual(overall['status'], 'error')
+        self.assertEqual(overall['notebooks']['notes']['status'], 'synced')
+        for name in ['team', 'broken']:
+            self.assertEqual(overall['notebooks'][name]['status'], 'error', name)
+            self.assertTrue(overall['notebooks'][name]['error'], name)
+            self.assertEqual(self.status(name)['status'], 'error')
+        # Each is retried with the usual backoff, not on every tick.
+        self.assertGreater(worker.active['team'].retry_at, time.monotonic())
+        self.assertEqual(worker.active['team'].retry_delay, 0.4)
+        self.assertGreater(worker.broken['broken'].retry_at, time.monotonic())
+        self.assertEqual(worker.broken['broken'].delay, 0.4)
+        stored.write_bytes(kept)
+        self.publish(self.commit('notes revision'))
+        deadline = time.monotonic() + 20
+        while not (self.commits('team') and len(self.commits('notes')) == 2) and time.monotonic() < deadline:
+            worker.tick()
+            time.sleep(0.05)
+        self.assertEqual(self.commits('team'), [self.team_head])
+        self.assertEqual(len(self.commits('notes')), 2)
+        self.assertEqual(self.status()['notebooks']['team']['status'], 'synced')
+        self.assertEqual(self.status()['notebooks']['broken']['status'], 'error')
+        # A failed upload of one notebook leaves the others to upload.
+        shutil.rmtree(broken)
+        self.publish(self.commit('notes again'))
+        self.publish(self.commit('team again'), self.team)
+        real = watcher.Folder.upload
+        def notes_offline(folder, local, name, sha256):
+            if folder.path == self.nas / 'notes':
+                raise RuntimeError('destination full')
+            return real(folder, local, name, sha256)
+        with mock.patch.object(watcher.Folder, 'upload', notes_offline):
+            self.assertFalse(worker.tick(once=True))
+        self.assertEqual(len(self.commits('notes')), 2)
+        self.assertEqual(len(self.commits('team')), 2)
+        self.assertEqual(self.status()['notebooks']['notes']['error'], 'destination full')
+        self.assertNotIn('broken', self.status()['notebooks'])
+        self.assertTrue(worker.tick(once=True))
+        self.assertEqual(len(self.commits('notes')), 3)
+        self.assertEqual(self.status()['status'], 'synced')
+
+    def test_notebooks_that_appear_later_are_picked_up_and_vanished_ones_left_alone(self):
+        self.configure(debounce_seconds=0.2, max_delay_seconds=0.5)
+        log = (self.root / 'worker.log').open('w+')
+        self.addCleanup(log.close)
+        process = subprocess.Popen([sys.executable, str(SCRIPT), '--config', str(self.config)],
+                                   stdout=log, stderr=log, start_new_session=True)
+        def stop():
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+        self.addCleanup(stop)
+        def until(condition, timeout=30):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                with suppress(FileNotFoundError, ValueError, KeyError):
+                    if condition():
+                        return
+                self.assertIsNone(process.poll(), 'the worker stopped')
+                time.sleep(0.05)
+            log.seek(0)
+            self.fail('condition not reached; worker log:\n' + log.read())
+        until(lambda: self.commits('notes') and self.commits('team'))
+        later = self.new_export('later')
+        until(lambda: self.commits('later') == [self.team_head])
+        team = self.snapshots(self.nas / 'team')
+        shutil.rmtree(self.team)
+        until(lambda: 'team' not in self.status()['notebooks'])
+        self.assertEqual(self.snapshots(self.nas / 'team'), team, 'snapshots of a vanished export were touched')
+        revision = self.commit('later revision')
+        self.publish(revision, later)
+        until(lambda: self.commits('later') == [self.team_head, revision])
+        self.assertEqual(self.commits('notes'), [self.initial])
+        self.assertIsNone(process.poll())
+        os.killpg(process.pid, signal.SIGTERM)
+        self.assertEqual(process.wait(timeout=30), 0)
+
+    def test_verify_checks_every_notebook(self):
+        self.assertEqual(self.run_worker('--once').returncode, 0)
+        result = self.run_worker('--verify')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(re.findall('Verified snapshot', result.stderr)), 2, result.stderr)
+        bundle = self.nas / 'team' / self.snapshots(self.nas / 'team')[0]
+        original = bundle.read_bytes()
+        bundle.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+        result = self.run_worker('--verify')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('team', result.stderr)
+        self.assertIn('Verified snapshot', result.stderr, 'one bad notebook stopped verifying the others')
+        bundle.write_bytes(original)
+        self.assertEqual(self.run_worker('--verify').returncode, 0)
+        # A notebook without snapshots yet fails verification too.
+        self.new_export('later')
+        self.assertEqual(self.run_worker('--verify').returncode, 1)
+        self.assertFalse((self.nas / 'later').exists(), '--verify changed the destination')
+
+    def test_purges_and_retention_stay_within_each_notebook(self):
+        worker = self.worker()
+        self.assertTrue(worker.tick(once=True))
+        leaked = self.commit('the key is sk-live-0123')
+        self.publish(leaked)
+        self.publish(leaked, self.team)
+        self.assertTrue(worker.tick(once=True))
+        self.assertEqual(self.commits('notes'), [self.initial, leaked])
+        self.assertEqual(self.commits('team'), [self.team_head, leaked])
+        purged = self.rewrite(self.initial, 'the key is [purged]', 'p1')
+        self.publish(purged)
+        self.assertTrue(worker.tick(once=True))
+        self.assertEqual(self.commits('notes'), [purged])
+        self.assertEqual(self.commits('team'), [self.team_head, leaked])
+        self.configure(retention={'newest': 1, 'daily': 0, 'weekly': 0})
+        worker = self.worker()
+        self.publish(self.commit('team after'), self.team)
+        self.assertTrue(worker.tick(once=True))
+        self.assertEqual(len(self.commits('team')), 1)
+        self.assertEqual(self.commits('notes'), [purged])
+
+    def test_configuration_is_checked(self):
+        rclone = fake_rclone(self.root / 'fake')
+        for change in [dict(repository=str(self.export)), dict(exports=str(self.root / 'missing')),
+                       dict(exports='exports'), dict(state_dir=str(self.exports / 'state')),
+                       dict(include_private='yes'), dict(notebook='notes'),
+                       dict(destination={'folder': str(self.exports / 'out')}),
+                       dict(destination={'rclone': 'box:', 'path': '/'.join(['d'] * 16)}, rclone=str(rclone)),
+                       dict(destination={'rclone': 'box:', 'path': '../escape'}, rclone=str(rclone)),
+                       dict(retention={'monthly': 3}), dict(debounce_seconds=0)]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                watcher.ExportSnapshots({**self.settings, **change})
+        # Only a notebook ID ever becomes a path at the destination.
+        for name in ['../escape', 'a/b', '', 'Upper', 'x' * 65]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                watcher.configured_destination({'destination': {'folder': str(self.nas)}}, self.root / 'state',
+                                               30, [self.exports], notebook=name)
+        # An unmounted folder fails every notebook instead of being created.
+        self.configure(destination={'folder': str(self.root / 'unmounted')})
+        result = self.run_worker('--once')
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.root / 'unmounted').exists())
+        self.assertEqual(self.status()['notebooks']['notes']['status'], 'error')
+
+    def test_rclone_destination_gives_each_notebook_its_own_path(self):
+        fake = self.root / 'fake'
+        rclone = fake_rclone(fake)
+        settings = self.root / 'rclone.conf'
+        settings.write_text('[box]\ntype = dropbox\n')
+        self.configure(destination={'rclone': 'box:', 'path': 'ForgetMeNote'}, rclone=str(rclone),
+                       rclone_config=str(settings))
+        result = self.run_worker('--once')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        remote = fake / 'remotes/box/ForgetMeNote'
+        self.assertEqual(sorted(p.name for p in remote.iterdir()), ['notes', 'team'])
+        self.assertEqual([self.manifest(remote / 'team', n)['commit'] for n in self.snapshots(remote / 'team')],
+                         [self.team_head])
+        calls = rclone_calls(fake)
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertEqual(call['argv'][:3], ['--config', str(settings), '--ask-password=false'])
+            self.assertEqual(set(call['env']), {'PATH', 'HOME'})
+            self.assertIn(call['env']['HOME'], [str(self.root / 'state/notes'), str(self.root / 'state/team')])
+            notebook = Path(call['env']['HOME']).name
+            remotes = [a for a in call['argv'][3:] if a.startswith('box:')]
+            self.assertTrue(all(a == 'box:ForgetMeNote/' + notebook or a.startswith('box:ForgetMeNote/' + notebook + '/')
+                                for a in remotes), call['argv'])
+        result = self.run_worker('--verify')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class FakeGateway:
     """The app's worker API: bindings, leases, lease checks, receipts and drains."""
     TOKEN = 'private-worker-fixture-token-0123456789'
@@ -1619,6 +1893,73 @@ class RealRcloneTest(ExportTest):
                 rclone.confirm(local, 'snapshot.bin', watcher.sha256_file(local))
             rclone.delete('snapshot.bin')
             self.assertEqual(rclone.list(), {})
+
+    def test_every_notebook_reaches_one_crypt_remote_and_restores(self):
+        team = self.new_export('team')
+        team_head = self.commit('team revision')
+        self.publish(team_head, team)
+        inbox = 'inbox-' + 'c' * 32
+        self.new_export(inbox)
+        passphrase = 'synthetic crypt passphrase'
+        with watcher.Rclone(RCLONE, 'disk:', '', state_dir=self.state) as rclone:
+            obscured = rclone.obscure(passphrase)
+        plain = self.root / 'plain'
+        plain.mkdir()
+        conf = self.root / 'rclone.conf'
+        conf.write_text(f'[disk]\ntype = local\n\n[vault]\ntype = crypt\nremote = disk:{self.storage}\n'
+                        f'password = {obscured}\n\n[plain]\ntype = alias\nremote = {plain}\n')
+        settings = dict(mode='snapshot', exports=str(self.root / 'exports'), state_dir=str(self.state / 'notebooks'),
+                        destination={'rclone': 'vault:', 'path': 'ForgetMeNote/notebooks'}, rclone=RCLONE,
+                        rclone_config=str(conf), include_private=True, min_interval_seconds=0)
+        config = self.root / 'notebooks.json'
+        config.write_text(json.dumps(settings))
+        # rclone sees only the configured file: a wrong ambient password would
+        # make the snapshots unreadable below.
+        env = {**os.environ, 'RCLONE_CONFIG_VAULT_PASSWORD': obscured[::-1], 'RCLONE_CONFIG': '/nonexistent'}
+        def run(*flags):
+            return subprocess.run([sys.executable, str(SCRIPT), '--config', str(config), *flags],
+                                  capture_output=True, text=True, timeout=300, env=env)
+        once = run('--once')
+        self.assertEqual(once.returncode, 0, once.stderr)
+        stored = [p for p in self.storage.rglob('*') if p.is_file()]
+        self.assertEqual(len(stored), 6)
+        for path in self.storage.rglob('*'):
+            for word in ['ForgetMeNote', 'notes', 'team', 'inbox', 'bundle', 'json']:
+                self.assertNotIn(word, str(path.relative_to(self.storage)))
+        self.assertTrue(all(p.read_bytes().startswith(b'RCLONE\x00\x00') for p in stored))
+        # An independent rclone with the same configuration lists and restores them.
+        def rclone(*args):
+            return subprocess.run([RCLONE, '--config', str(conf), '--ask-password=false', *args], check=True,
+                                  capture_output=True, env={'PATH': '/usr/bin:/bin', 'HOME': str(self.root)}).stdout
+        listing = json.loads(rclone('lsjson', '--dirs-only', 'vault:ForgetMeNote/notebooks'))
+        self.assertEqual(sorted(e['Name'] for e in listing), sorted(['notes', 'team', inbox]))
+        names = [e['Name'] for e in json.loads(rclone('lsjson', 'vault:ForgetMeNote/notebooks/team'))]
+        bundle, = [n for n in names if n.endswith('.bundle')]
+        self.assertIn(bundle[:-len('.bundle')] + '.json', names)
+        rclone('copyto', 'vault:ForgetMeNote/notebooks/team/' + bundle, str(self.root / 'team.bundle'))
+        subprocess.run(['git', 'clone', '--quiet', str(self.root / 'team.bundle'), str(self.root / 'restored')],
+                       check=True, capture_output=True)
+        self.assertEqual((self.root / 'restored/note.md').read_text(), 'team revision')
+        result = run('--verify')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(re.findall('Verified snapshot', result.stderr)), 3, result.stderr)
+        before = sorted(str(p) for p in self.storage.rglob('*'))
+        self.assertEqual(run('--once').returncode, 0)
+        self.assertEqual(sorted(str(p) for p in self.storage.rglob('*')), before, 'unchanged notebooks were uploaded again')
+        texts = [once.stderr, result.stderr] + [p.read_text() for p in (self.state / 'notebooks').rglob('*.json')]
+        self.assertTrue(texts[2:])
+        for text in texts:
+            self.assertNotIn(passphrase, text)
+            self.assertNotIn(obscured, text)
+        # A plain remote takes the same layout, readable without rclone.
+        config.write_text(json.dumps({**settings, 'destination': {'rclone': 'plain:', 'path': 'ForgetMeNote'},
+                                      'state_dir': str(self.state / 'plain')}))
+        result = run('--once')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name for p in (plain / 'ForgetMeNote').iterdir()), sorted(['notes', 'team', inbox]))
+        bundle, = (plain / 'ForgetMeNote/notes').glob('*.bundle')
+        self.assertEqual(json.loads(bundle.with_suffix('.json').read_text())['commit'], self.initial)
+        self.assertEqual(run('--verify').returncode, 0)
 
     def test_instance_snapshots_reach_a_crypt_remote_and_refuse_a_plain_one(self):
         case = InstanceTest('test_capture_uploads_an_encrypted_archive_of_the_whole_instance')
