@@ -179,6 +179,9 @@ the application is stopped, or while it serves with a
 3. **The data directory**, preserving permissions: the recovery key
    (`admin.token`), `proxy.secret` and `custom.css`, the Git exports
    (`exports/*.git`) with any purge flag not yet pushed, and derived caches.
+   An instance that moved from the file-based release also keeps that
+   release's state files here, which the database now holds; reclaim them
+   with [`admin storage leftovers`](postgres.md#reclaiming-the-file-based-releases-files).
 
 ```sh
 docker compose stop forgetmenote

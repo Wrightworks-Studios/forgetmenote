@@ -47,6 +47,7 @@ For operators:
 ### Other changes
 
 - Recoverable content durability, explicit application startup and complete cleanup.
+- `forgetmenote admin storage leftovers` lists, and with `-apply` on a stopped instance removes, the file-based release's state files that `import-files` copied into the database (`catalog.json`, `knowledge.json`, `cache/semantic.bin`, `chat/`, `jev/` and the rest), with their locks, temporaries and catalog migration baselines. No release reads them, no capture copies them and no purge reaches them. It removes nothing unless the database keeps `catalog.json`'s newest receipt as the import wrote it, and keeps every file of an area the import would refuse today ([reclaiming the file-based release's files](docs/postgres.md#reclaiming-the-file-based-releases-files)).
 - Bounded live-edit notifications and append/replay/compaction; batched Git reads.
 - Isolated catalog clones, separate activity/logo storage and tested storage rollback.
 - Concrete shared request, source, Inbox, backup and data-operation owners.
