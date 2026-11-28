@@ -497,6 +497,12 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			outcomes = append(outcomes, map[string]any{"index": index, "error": e.Error()})
 			continue
 		}
+		// The notes are undone: their baseline first, so a result that cannot
+		// be recorded leaves no automatic run to undo the Undo.
+		if e = s.recordOrganizationBaseline(job.Project, &restored); e != nil {
+			webcore.Fail(w, e)
+			return
+		}
 		summary := organizationTrashSummary(restored.TrashLinks, "Links reverted in notes in the Trash", "Notes in the Trash left as they are")
 		if a, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult) error {
 			// The notes are undone: recorded as undone already, through
@@ -514,10 +520,6 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		}); e != nil {
-			webcore.Fail(w, e)
-			return
-		}
-		if e = s.recordOrganizationBaseline(job.Project, &restored); e != nil {
 			webcore.Fail(w, e)
 			return
 		}

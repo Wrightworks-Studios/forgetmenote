@@ -11,7 +11,6 @@ import (
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
 	"os"
-	"slices"
 	"strings"
 )
 
@@ -29,9 +28,8 @@ import (
 // reconciled organization action) runs under that lock and is refused when
 // the stored fence is no longer the one it read: before the purge it is
 // redacted with the job, after it it is refused. Every other change of a job
-// reads the job inside its transaction. A job whose records the purge cannot
-// all redact it deletes, with its plan and results, and one it cannot delete
-// either it records in the notebook's fence for deletePurgeLeftovers.
+// reads the job inside its transaction. A record the purge cannot redact is
+// left as it is and keeps what it quoted, as the receipt says.
 //
 // A job not yet stored when the purge lists the notebook's records is held
 // off by the notebook's own fence, purges/{digest}.json: preparing a job reads
@@ -59,14 +57,11 @@ const (
 func purgeFenceName(project string) string { return "purges/" + auth.Digest(project) + ".json" }
 
 // judgmentPurgeFence is a notebook's purge fence: the latest purge that
-// redacted the notebook's judgment records, and the records its purges could
-// neither redact nor delete, a job by its own name, which a later pass
-// deletes without reading them.
+// redacted the notebook's judgment records.
 type judgmentPurgeFence struct {
-	Version  int      `json:"version"`
-	Notebook string   `json:"notebook"`
-	Fence    string   `json:"fence"`
-	Pending  []string `json:"pending,omitempty"`
+	Version  int    `json:"version"`
+	Notebook string `json:"notebook"`
+	Fence    string `json:"fence"`
 }
 
 // purgeFence reads a notebook's purge fence: empty before its first purge.
@@ -101,100 +96,47 @@ func heldPurgeFence(tx decision.Tx, project string) (string, error) {
 // each job, its plan and its results, setting the job's fence and stopping it
 // (purgeStop), and the notebook's other records; a redacted result's
 // checksum is computed again, when it held before, so the job still
-// discloses it. What it could neither redact nor delete it records in the
-// notebook's fence, for deletePurgeLeftovers.
+// discloses it.
 func (s *Service) purgeJudgmentRecords(ctx context.Context, notebook string, redact func([]byte) ([]byte, bool, error)) (int, error) {
 	fence := auth.Token()
-	var record judgmentPurgeFence
-	if err := s.judgmentState.update(purgeFenceName(notebook), &record, func(bool) error {
-		record.Version, record.Notebook, record.Fence = 1, notebook, fence
-		return nil
-	}); err != nil {
+	if err := s.judgmentState.write(purgeFenceName(notebook), judgmentPurgeFence{Version: 1, Notebook: notebook, Fence: fence}); err != nil {
 		return 0, err
 	}
-	changed, left, err := s.judgmentState.records.PurgeNotebook(ctx, notebook, redact, purgeStop(fence, s.purgeSourcesOf(ctx, notebook)))
-	if len(left) > 0 {
-		if keepErr := s.keepPurgeLeftovers(notebook, left); keepErr != nil {
-			err = errors.Join(err, errors.New("the judgment records it could not delete could not be recorded for a later deletion either"), keepErr)
-		}
-	}
-	return changed, err
-}
-
-// keepPurgeLeftovers adds left to the records the notebook's fence names for
-// deletion.
-func (s *Service) keepPurgeLeftovers(notebook string, left []string) error {
-	var record judgmentPurgeFence
-	return s.judgmentState.update(purgeFenceName(notebook), &record, func(found bool) error {
-		if !found {
-			record.Version, record.Notebook = 1, notebook
-		}
-		for _, name := range left {
-			if !slices.Contains(record.Pending, name) {
-				record.Pending = append(record.Pending, name)
-			}
-		}
-		return nil
-	})
-}
-
-// deletePurgeLeftovers deletes, without reading them, the judgment records
-// purges named in their notebooks' fences because they could neither redact
-// nor delete them then, and returns how many it deleted.
-func (s *Service) deletePurgeLeftovers(ctx context.Context) (int, error) {
-	bodies, err := s.judgmentState.records.ListMatching("purges/", nil, judgmentJobLimit)
-	if err != nil {
-		return 0, err
-	}
-	deleted := 0
-	var errs []error
-	for _, body := range bodies {
-		var record judgmentPurgeFence
-		if body.Decode(&record) != nil || len(record.Pending) == 0 {
-			continue
-		}
-		still := s.judgmentState.records.DeleteUnredacted(ctx, record.Pending)
-		done := map[string]bool{}
-		for _, name := range record.Pending {
-			done[name] = !slices.Contains(still, name)
-		}
-		err := s.judgmentState.update(body.Name, &record, func(bool) error {
-			kept := record.Pending[:0]
-			for _, name := range record.Pending {
-				if !done[name] {
-					kept = append(kept, name)
-				} else {
-					deleted++
-				}
-			}
-			record.Pending = kept
-			return nil
-		})
-		if err != nil || len(still) > 0 {
-			errs = append(errs, errors.Join(err, fmt.Errorf("some judgment records a purge left are not deleted yet")))
-		}
-	}
-	return deleted, errors.Join(errs...)
+	return s.judgmentState.records.PurgeNotebook(ctx, notebook, redact, purgeStop(fence, s.purgeSourcesOf(ctx, notebook)))
 }
 
 // purgeSources is what a purge read of a live automatic job before it holds
 // the job: whether the notes the job reads are as the purge left them, and
-// the job's version then, which it must still have.
+// what decides those notes then, which the job must still have: the job it
+// is (created when, over which inventory) and the organization actions it
+// applied. A checkpoint changes none of them.
 type purgeSources struct {
 	left      bool
-	updatedAt string
+	createdAt string
+	inventory string
 	advances  int
 }
 
+// sourcesOf is what decides the notes job reads.
+func sourcesOf(job judgmentJob, left bool) purgeSources {
+	return purgeSources{left: left, createdAt: job.CreatedAt, inventory: job.Inventory, advances: len(job.Advances)}
+}
+
 // purgeSourcesOf reads, before the purge holds any of them, whether the notes
-// each live automatic job of notebook reads are as the purge left them: one
-// snapshot of the notebook for each owner, compared with each job's notes.
-// A job it cannot read is left out, so the purge fails it.
+// each queued or running automatic job of notebook reads are as the purge
+// left them: one snapshot of the notebook for each owner, compared with each
+// job's notes. A job it cannot read, a record that is no job included, is
+// left out, so the purge fails that job rather than run it on what it did
+// not check.
 func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[string]purgeSources {
 	sources := map[string]purgeSources{}
-	jobs, err := s.judgmentState.jobs(map[string]any{"project": notebook, "automatic": true})
-	if err != nil {
-		return sources
+	var live []judgmentJob
+	for _, state := range []string{"queued", "running"} {
+		jobs, _, _, err := s.judgmentState.listJobs(map[string]any{"project": notebook, "automatic": true, "state": state, "cancelled": false}, true)
+		if err != nil {
+			continue
+		}
+		live = append(live, jobs...)
 	}
 	type read struct {
 		store    *workspace.Store
@@ -202,10 +144,7 @@ func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[strin
 		err      error
 	}
 	reads := map[string]read{}
-	for _, job := range jobs {
-		if job.Cancelled || job.State != "queued" && job.State != "running" {
-			continue
-		}
+	for _, job := range live {
 		r, ok := reads[job.Owner]
 		if !ok {
 			r.store, r.err = s.catalog.Access(job.Owner, job.Project, "read")
@@ -217,7 +156,7 @@ func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[strin
 		if r.err != nil {
 			continue
 		}
-		sources[job.ID] = purgeSources{left: sourcesLeftIn(ctx, r.store, r.snapshot, job), updatedAt: job.UpdatedAt, advances: len(job.Advances)}
+		sources[job.ID] = sourcesOf(job, sourcesLeftIn(ctx, r.store, r.snapshot, job))
 	}
 	return sources
 }
@@ -261,7 +200,7 @@ func purgeStop(fence string, sources map[string]purgeSources) func(name string, 
 			}
 			job.Fence = fence
 			read, ok := sources[job.ID]
-			left := ok && read.left && read.updatedAt == job.UpdatedAt && read.advances == len(job.Advances)
+			left := ok && read.left && read == sourcesOf(job, true)
 			stopJudgmentJobForPurge(&job, left)
 			return json.Marshal(job)
 		case strings.HasPrefix(name, "results/") && !bytes.Equal(before, after):

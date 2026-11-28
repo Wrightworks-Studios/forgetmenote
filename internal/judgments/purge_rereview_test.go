@@ -11,6 +11,7 @@ import (
 
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
+	"forgetmenote/internal/workspace"
 )
 
 // appliedMove runs an applying organization run that moves a.md into dest
@@ -102,10 +103,11 @@ func TestOrganizerDismissalRecordsOnlyOverTheActionItRead(t *testing.T) {
 	}
 }
 
-// An automatic job that changed between the purge reading the notebook for
-// it and the purge stopping it is failed rather than queued to run on what
-// the purge read.
-func TestJudgmentPurgeFailsAnAutomaticJobThatChangedSinceItsNotesWereRead(t *testing.T) {
+// automaticReviewInFlight starts an automatic review of a changed a.md held
+// in its first paid comparison until the test ends, and returns the app and
+// the job.
+func automaticReviewInFlight(t *testing.T) (*Service, string, chan struct{}) {
+	t.Helper()
 	handler, entered, release := blockFirstCall(compatibleReviewAnswer)
 	app := reviewFixture(t, handler)
 	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 200 {
@@ -121,9 +123,20 @@ func TestJudgmentPurgeFailsAnAutomaticJobThatChangedSinceItsNotesWereRead(t *tes
 	app.scanJudgmentAutomatic(ctx, now)
 	app.scanJudgmentAutomatic(ctx, now.Add(3*time.Minute))
 	waitEntered(t, entered)
-	id := onlyJob(t, app)
+	// Released even when the test stops early, before the runner is waited for.
+	t.Cleanup(func() { close(release) })
+	return app, onlyJob(t, app), release
+}
+
+// An automatic job whose runner checkpoints between the purge reading the
+// notebook for it and the purge stopping it, moving on within the notes the
+// purge read, is queued to run again: a checkpoint changes nothing that
+// decides its notes.
+func TestJudgmentPurgeRequeuesAnAutomaticJobThatCheckpointedSince(t *testing.T) {
+	app, id, _ := automaticReviewInFlight(t)
+	ctx := context.Background()
 	// A record listed before the job, whose redaction stands for the moment
-	// the job changes: its runner checkpoints.
+	// the job's runner checkpoints, one comparison on.
 	if err := app.judgmentState.records.Write("citations/"+strings.Repeat("0", 64)+".json", map[string]any{"project": "default"}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +148,8 @@ func TestJudgmentPurgeFailsAnAutomaticJobThatChangedSinceItsNotesWereRead(t *tes
 				t.Error(err)
 				return
 			}
-			job.UpdatedAt = "2026-01-02T03:04:05Z"
+			job.Work[job.Cursor].Verdict = "compatible"
+			job.Cursor++
 			if err = app.saveJudgmentJob(&job); err != nil {
 				t.Error(err)
 			}
@@ -145,71 +159,91 @@ func TestJudgmentPurgeFailsAnAutomaticJobThatChangedSinceItsNotesWereRead(t *tes
 	if _, err := app.RedactRecords(ctx, "default", redact, true); err != nil {
 		t.Fatal(err)
 	}
-	close(release)
-	stoppedOn(t, app, id)
-	if job, err := app.judgmentState.readJobState(id); err != nil || job.State != "failed" {
-		t.Fatal("an automatic job that changed meanwhile:", job.State, job.Message, err)
+	if job, err := app.judgmentState.readJobState(id); err != nil || job.State != "queued" || job.Cursor != 1 {
+		t.Fatal("an automatic job that checkpointed meanwhile:", job.State, job.Cursor, job.Message, err)
 	}
 }
 
-// A job a purge could neither redact nor delete, as when the database
-// refuses every change of its records, is recorded in the notebook's fence,
-// and a later pass, after the gateway restarts, deletes it unread.
-func TestJudgmentPurgeDeletesWhatItLeftOnALaterPass(t *testing.T) {
-	app := reviewFixture(t, compatibleReviewAnswer)
-	saveWithPurgedText(t, app)
+// A record that is no job, among the notebook's, keeps no live automatic job
+// whose notes the purge left as they were from being queued to run again.
+func TestJudgmentPurgeRequeuesAnAutomaticJobBesideAnInvalidRecord(t *testing.T) {
+	app, id, _ := automaticReviewInFlight(t)
+	if err := app.judgmentState.records.Write("jobs/"+strings.Repeat("f", 64)+".json", map[string]any{"version": 3, "project": "default", "automatic": true, "state": "queued", "cancelled": false}); err != nil {
+		t.Fatal(err)
+	}
+	app.RedactRecords(context.Background(), "default", purgeRedaction, true)
+	if job, err := app.judgmentState.readJobState(id); err != nil || job.State != "queued" {
+		t.Fatal("the automatic job beside an invalid record:", job.State, job.Message, err)
+	}
+}
+
+// Undo records the notes' organization baseline as soon as it has undone
+// them, so a result it then cannot record leaves no automatic run to apply
+// the action again.
+func TestOrganizerUndoRecordsTheBaselineBeforeItsResult(t *testing.T) {
+	app := reviewFixture(t, organizerChoiceAnswer)
 	ctx := context.Background()
-	id := startReview(t, app, `{"kind":"consistency","operationId":"left-later"}`)
-	if job := waitReview(t, app, id); job["state"] != "completed" {
-		t.Fatal(job["state"], job["message"])
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/organization", `{"enabled":true,"generation":0,"policy":{"tags":true,"vocabulary":["workshop"]}}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
 	}
-	trigger := "fail_left_" + strings.ReplaceAll(app.db.Org, "-", "_")
-	for _, statement := range []string{
-		"CREATE FUNCTION " + trigger + "() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$",
-		"CREATE TRIGGER " + trigger + " BEFORE INSERT OR UPDATE ON jev_records FOR EACH ROW WHEN (NEW.org = '" + app.db.Org + "' AND strpos(NEW.name, '" + id + "') > 0) EXECUTE FUNCTION " + trigger + "()",
-		"CREATE TRIGGER " + trigger + "_delete BEFORE DELETE ON jev_records FOR EACH ROW WHEN (OLD.org = '" + app.db.Org + "' AND strpos(OLD.name, '" + id + "') > 0) EXECUTE FUNCTION " + trigger + "()",
-	} {
-		if _, err := app.db.Pool.Exec(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
+	id := appliedMove(t, app, "undo-baseline")
+	job, err := app.judgmentState.readJob(id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	restore := func() {
-		app.db.Pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS "+trigger+" ON jev_records; DROP TRIGGER IF EXISTS "+trigger+"_delete ON jev_records; DROP FUNCTION IF EXISTS "+trigger+"()")
+	// An earlier Undo recorded the intent; the result cannot be written now.
+	account, _ := app.catalog.Account("alice")
+	if _, err = app.markOrganizationResult(job, 0, func(a *organizationAction, _ *judgmentJobResult) error {
+		a.Undo = &workspace.OrganizationUndo{ID: job.ID + ":0", Action: *a.Request, Actor: job.AccountID, Executor: account.ID, Revision: a.Result.Revision}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(restore)
-	if _, err := app.RedactRecords(ctx, "default", purgeRedaction, true); err == nil || !strings.Contains(err.Error(), "deleted later") {
-		t.Fatal("what the purge left is not reported:", err)
+	failJudgmentRecordWrites(t, app, "NEW.name LIKE 'results/%'")
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/organization/undo", `{}`); w.Code == 200 {
+		t.Fatal("an Undo whose result could not be recorded answered", w.Code, w.Body.String())
 	}
-	restore()
-	reopened := reopen(t, app)
-	if deleted, err := reopened.deletePurgeLeftovers(ctx); err != nil || deleted == 0 {
-		t.Fatal("the later pass deleted", deleted, err)
+	store, _ := app.catalog.Access("alice", "default", "read")
+	doc, err := store.Read(ctx, "a.md", "")
+	if err != nil {
+		t.Fatal("the Undo did not move the note back:", err)
 	}
-	if names := unpurgedRecords(t, reopened); len(names) != 0 {
-		t.Fatal("the erased text is still in", names)
-	}
-	var fence judgmentPurgeFence
-	if err := reopened.judgmentState.read(purgeFenceName("default"), &fence); err != nil || len(fence.Pending) != 0 {
-		t.Fatal("the fence still names", fence.Pending, err)
+	settings, err := app.loadJudgmentNotebook("default")
+	if err != nil || settings.Organization == nil || settings.Organization.Baseline["a.md"] != workspace.ContentHash(doc.Content) {
+		t.Fatal("the undone note's baseline was not recorded", err)
 	}
 }
 
 // The purge stops a job from what it read of the notebook before, so it
 // reads none while it holds the job: it decides from the job alone, and
-// fails a live automatic job it read nothing for.
+// fails a live automatic job it read nothing for, or one whose organization
+// actions applied more since.
 func TestJudgmentPurgeStopsAJobWithoutReadingTheNotebook(t *testing.T) {
-	read := strings.Repeat("a", 64)
-	stop := purgeStop("fence", map[string]purgeSources{read: {left: true, updatedAt: "then"}})
-	for id, want := range map[string]string{read: "queued", strings.Repeat("b", 64): "failed"} {
-		job := judgmentJob{Version: 2, ID: id, Automatic: true, State: "running", UpdatedAt: "then", Notes: []judgmentJobNote{}, Work: []judgmentJobWork{{Kind: "consistency"}}}
-		raw, err := json.Marshal(job)
+	read, unread, advanced := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	sources := map[string]purgeSources{}
+	jobs := map[string]judgmentJob{}
+	for _, id := range []string{read, unread, advanced} {
+		jobs[id] = judgmentJob{Version: 2, ID: id, Automatic: true, State: "running", CreatedAt: "then", Inventory: "inventory", UpdatedAt: "then", Notes: []judgmentJobNote{}, Work: []judgmentJobWork{{Kind: "consistency"}}}
+	}
+	sources[read] = sourcesOf(jobs[read], true)
+	sources[advanced] = sourcesOf(jobs[advanced], true)
+	later := jobs[read]
+	later.UpdatedAt = "now"
+	jobs[read] = later
+	moved := jobs[advanced]
+	moved.Organization = &organizationRun{Paths: map[string]string{}}
+	moved.Advances = []organizationAdvance{{Kind: "move"}}
+	jobs[advanced] = moved
+	stop := purgeStop("fence", sources)
+	for id, want := range map[string]string{read: "queued", unread: "failed", advanced: "failed"} {
+		raw, err := json.Marshal(jobs[id])
 		if err != nil {
 			t.Fatal(err)
 		}
 		out, err := stop(jobName(id), raw, raw)
 		var got judgmentJob
 		if err != nil || !decision.DecodeRecord(out, &got) || got.State != want || got.Fence != "fence" {
-			t.Fatalf("job %s: %s %v", id, out, err)
+			t.Fatalf("job %s: %s %v", id[:1], out, err)
 		}
 	}
 }

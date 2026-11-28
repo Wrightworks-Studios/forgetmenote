@@ -251,9 +251,9 @@ func TestAnOwnerIsToldWithoutANumberThatRecordsCouldNotBeRedacted(t *testing.T) 
 	told("the Admin, of judgment records", app.purge.ReceiptFor("admin", judgments).Warnings, "1 judgment records cannot be redacted", "perhaps")
 }
 
-// What a purge says of judgment records it could not redact, deleted
-// instead or left to delete, names how many only to an instance Admin.
-func TestAnOwnerIsToldWithoutANumberOfJudgmentRecordsAPurgeDeleted(t *testing.T) {
+// What a purge says of judgment records it could not redact, which keep what
+// they quoted, names how many only to an instance Admin.
+func TestAnOwnerIsToldWithoutANumberOfJudgmentRecordsAPurgeCouldNotRedact(t *testing.T) {
 	app, _ := fixture(t)
 	ctx := context.Background()
 	if err := app.catalog.SetUser(catalog.Bootstrap, catalog.User{ID: "admin", Admin: true}); err != nil {
@@ -293,7 +293,7 @@ func TestAnOwnerIsToldWithoutANumberOfJudgmentRecordsAPurgeDeleted(t *testing.T)
 			}
 		}
 	}
-	if admin := strings.Join(app.purge.ReceiptFor("admin", receipt).Warnings, "\n"); !strings.Contains(admin, "1 judgment records") {
+	if admin := strings.Join(app.purge.ReceiptFor("admin", receipt).Warnings, "\n"); !strings.Contains(admin, "1 judgment records could not be redacted and keep what they quoted") {
 		t.Fatalf("the Admin is not told how many: %q", admin)
 	}
 }

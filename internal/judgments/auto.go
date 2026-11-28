@@ -7,14 +7,12 @@ import (
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
-	"log/slog"
 	"reflect"
 	"time"
 )
 
 // StartScheduler starts the one gateway duty that launches queued and
-// automatic reviews, deletes the judgment records purges could neither
-// redact nor delete, and applies retention, until Close.
+// automatic reviews and applies retention, until Close.
 func (s *Service) StartScheduler(ctx context.Context) {
 	s.judgmentState.mu.Lock()
 	if s.judgmentState.closed {
@@ -49,9 +47,6 @@ func (s *Service) StartScheduler(ctx context.Context) {
 					}
 					s.launchNextJudgmentJob()
 					s.scanJudgmentAutomatic(ctx, now)
-					if deleted, err := s.deletePurgeLeftovers(ctx); err != nil || deleted > 0 {
-						slog.Info("judgment records purges left", "deleted", deleted, "error", err)
-					}
 				}
 			}
 		})

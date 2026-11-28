@@ -207,10 +207,8 @@ One purge, holding the notebook's write lock:
    that a purge meets either does nothing and asks you to reload the run, or
    is recorded as done; an Undo never changes notes a purge rewrote after it
    read them. A judgment record a purge cannot redact, for example while the
-   database fails, it deletes instead, a review with its results; one it
-   cannot delete either is deleted unread once the database lets it, by
-   whichever gateway runs the judgment scheduler, after a restart too. The
-   receipt says so; only an Admin is told how many. The bundles the gateway that runs the
+   database fails, or does not reach before its deadline, keeps what it
+   quoted; the receipt says so, and only an Admin is told how many. The bundles the gateway that runs the
    purge is preparing or sending, for browser backup downloads and bundle
    exports, are deleted from its disk; another gateway's are deleted when
    its request ends, and a stopped gateway's when it next starts. A backup
@@ -400,11 +398,12 @@ not do. Then:
   data directory: `data/projects/NOTEBOOK/workspace` (the working tree and its
   `.git`), `collaboration/`, `captures/` and `write-journal.json`. Re-take or
   delete every complete backup of the data directory that included them.
-- If the receipt warns that chat transcripts or Knowledge proposals could
-  not all be cleaned, run the same text purge again as an Admin: a plan that
-  finds the text only in those records redacts them. Judgment records a
-  purge could not redact it deletes, now or once the database lets it, and
-  needs no second purge.
+- If the receipt warns that records outside the notebook could not all be
+  cleaned, those records keep what they quoted. The notebook no longer holds
+  the content, so an Owner's plan cannot find them again, and a note or
+  versions purge cannot be planned again; an instance Admin who still has
+  the erased text can find them with a text purge of it, as an Admin's plan
+  searches those records for the text itself.
 - With several gateways, the purge rebuilds the export itself only when the
   gateway that runs it also runs the notebooks' Git export; otherwise its
   receipt says the export was not rebuilt, and the gateway that runs the
