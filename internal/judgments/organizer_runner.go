@@ -415,42 +415,23 @@ func (s *Service) selectOrganizationAction(job *judgmentJob, a *organizationActi
 }
 func (s *Service) advanceOrganization(ctx context.Context, job *judgmentJob, a *organizationAction) error {
 	// Consume the exact committed output, never refresh a stale judgment from HEAD.
+	advance := organizationAdvance{Kind: a.Kind, Path: a.Path, Revision: a.Result.Revision, Notes: []organizationNoteChange{}}
+	if a.Kind == "move" {
+		advance.From, advance.Target = a.Request.Path, a.Request.Target
+	}
 	for _, f := range a.Result.Files {
 		if !strings.HasSuffix(f.Path, ".md") || workspace.IsTrash(f.Path) || strings.HasPrefix(f.Path, "comments/") {
 			continue
 		}
-		found := -1
-		for i := range job.Notes {
-			if job.Notes[i].Path == f.Path {
-				found = i
-				break
-			}
+		change := organizationNoteChange{Path: f.Path, Removed: f.After == nil}
+		if f.After != nil {
+			change.Hash = workspace.ContentHash([]byte(*f.After))
 		}
-		if f.After == nil {
-			if found >= 0 {
-				job.Notes = append(job.Notes[:found], job.Notes[found+1:]...)
-			}
-			continue
-		}
-		hash := workspace.ContentHash([]byte(*f.After))
-		note := judgmentJobNote{Path: f.Path, Revision: a.Result.Revision, Hash: hash, CurrentHash: hash}
-		if found >= 0 {
-			job.Notes[found] = note
-		} else {
-			job.Notes = append(job.Notes, note)
-		}
+		advance.Notes = append(advance.Notes, change)
 	}
-	if a.Kind == "move" {
-		job.Organization.Paths[a.Path] = a.Request.Target
-		for i, p := range job.Organization.Allowed {
-			if p == a.Request.Path {
-				job.Organization.Allowed[i] = a.Request.Target
-			}
-		}
-	}
-	if a.Kind == "duplicate" {
-		job.Organization.Paths[a.Path] = ""
-	}
+	advanceJob(job, advance)
+	// The job's record keeps the advance; its plan keeps the notes as planned.
+	job.Advances = append(job.Advances, advance)
 	return s.recordOrganizationBaseline(job.Project, a.Result)
 }
 

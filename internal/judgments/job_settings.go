@@ -3,6 +3,7 @@ package judgments
 import (
 	"errors"
 	"forgetmenote/internal/auth"
+	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
 	"os"
 )
@@ -11,6 +12,19 @@ import (
 func NotebookName(project string) string { return "notebooks/" + auth.Digest(project) + ".json" }
 
 func validJudgmentNotebook(project string, settings judgmentNotebookSettings) bool {
+	switch settings.Consistency {
+	case "":
+	case catalog.ConsistencyAutomatic:
+		if !settings.AutoChecks {
+			return false
+		}
+	case catalog.ConsistencyOff, catalog.ConsistencyManual:
+		if settings.AutoChecks {
+			return false
+		}
+	default:
+		return false
+	}
 	return settings.Version == 1 && settings.Notebook == project && !(settings.AutoChecks && (settings.EnabledBy == "" || settings.AccountID == "" || settings.Baseline == nil))
 }
 

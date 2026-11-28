@@ -255,3 +255,28 @@ func TestJudgmentReportComparesNumbersExactly(t *testing.T) {
 		t.Error("a number no record holds was compared")
 	}
 }
+
+// A job's plan, which releases after the file-based one write beside the
+// job, exports with it and imports again.
+func TestJudgmentExportKeepsJobPlans(t *testing.T) {
+	db := pgtest.Org(t)
+	records, err := OpenRecords(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := "plans/" + fixtureJob + ".json"
+	if err = records.Write(plan, map[string]any{"version": 1, "job": fixtureJob, "notes": []any{}, "work": []any{}}); err != nil {
+		t.Fatal(err)
+	}
+	exported, dir := exportFiles(t, db)
+	if _, err = os.Stat(filepath.Join(dir, jevDir, plan)); err != nil || exported.Files != 1 {
+		t.Fatalf("the plan did not export: %+v %v", exported, err)
+	}
+	again := pgtest.Org(t)
+	if imported, err := importFiles(t, again, dir); err != nil || imported != exported {
+		t.Fatalf("the export did not import again: %+v %v", imported, err)
+	}
+	if names, err := (&Records{db: again}).List("plans/", 10); err != nil || len(names) != 1 || names[0] != plan {
+		t.Fatal("the plan did not import", names, err)
+	}
+}

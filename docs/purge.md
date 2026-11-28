@@ -261,7 +261,12 @@ before the purge cannot be saved back.
   tree and repository (`data/projects/NOTEBOOK/workspace` with its `.git`),
   its `collaboration/` and `captures/` and any `write-journal.json` stay in
   the data directory with the content from before the cutover. No purge
-  changes them; while they are there, the plan and the receipt say so.
+  changes them; while they are there, the plan and the receipt say so. The
+  same holds for the state files of the release before the instance
+  database (a notebook's `knowledge.json` and `cache/semantic.bin`, `chat/`,
+  `jev/` and the rest), which the plan does not list:
+  [`admin storage leftovers -apply`](postgres.md#reclaiming-the-file-based-releases-files)
+  removes them.
 - **Change who made a commit.** Rewritten commits, including the
   force-pushed GitHub copy, keep their author and committer names and e-mail
   addresses; the plan says how many commits have the text in their

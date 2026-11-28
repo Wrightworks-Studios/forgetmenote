@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// reviewFixture serves judgments with handler as its model, for an instance where
+// alice owns the default notebook with two notes, has consented, and checks
+// its consistency manually.
 func reviewFixture(t *testing.T, handler http.HandlerFunc) *Server {
 	app := chatFixture(t)
 	if err := app.catalog.Member(catalog.Bootstrap, "default", "alice", "owner"); err != nil {
@@ -26,6 +29,9 @@ func reviewFixture(t *testing.T, handler http.HandlerFunc) *Server {
 		}
 	}
 	if w := proxyCall(app, "alice", "POST", "/api/judgments/settings", `{"consent":true,"rerank":true,"citations":true}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	return app

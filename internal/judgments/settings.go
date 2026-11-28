@@ -1,13 +1,12 @@
 package judgments
 
 import (
-	"errors"
 	"forgetmenote/internal/auth"
+	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
 	"net/http"
-	"os"
 	"strings"
 )
 
@@ -107,7 +106,13 @@ func (s *Service) judgmentSettings(w http.ResponseWriter, r *http.Request) {
 	webcore.JSON(w, map[string]any{"available": judge != nil && !localOnly, "localOnly": localOnly, "managed": managed, "reviews": reviews, "settings": preferences})
 }
 
+// judgmentNotebookSettings reads a notebook's consistency mode and, before the
+// instance policy is adopted, lets its Owner set it.
 func (s *Service) judgmentNotebookSettings(w http.ResponseWriter, r *http.Request) {
+	if _, managed := s.catalog.AISettings(); r.Method == "POST" && managed {
+		webcore.Fail(w, errConsistencyManaged)
+		return
+	}
 	if r.Method == "POST" && s.hooks.RejectNotebookAI(w) {
 		return
 	}
@@ -119,14 +124,10 @@ func (s *Service) judgmentNotebookSettings(w http.ResponseWriter, r *http.Reques
 	project := webcore.NotebookID(r.Context())
 	_, ownerErr := s.catalog.Access(user, project, "owner")
 	judge, localOnly := s.hooks.Judge()
-	if policy, managed := s.catalog.AISettings(); managed {
-		webcore.JSON(w, map[string]any{"available": judge != nil && !localOnly, "canManage": false, "managed": true, "settings": map[string]any{"autoChecks": policy.Reviews}})
-		return
-	}
-	var input struct {
-		AutoChecks bool `json:"autoChecks"`
-	}
 	if r.Method == "POST" {
+		var input struct {
+			Consistency string `json:"consistency"`
+		}
 		if ownerErr != nil {
 			webcore.Fail(w, ownerErr)
 			return
@@ -134,10 +135,21 @@ func (s *Service) judgmentNotebookSettings(w http.ResponseWriter, r *http.Reques
 		if !webcore.Decode(w, r, &input) {
 			return
 		}
-	}
-	s.judgmentState.mu.Lock()
-	defer s.judgmentState.mu.Unlock()
-	if r.Method == "POST" {
+		switch input.Consistency {
+		case catalog.ConsistencyOff, catalog.ConsistencyManual:
+		case catalog.ConsistencyAutomatic:
+			if judge == nil || localOnly {
+				webcore.Fail(w, decision.ErrDisabled)
+				return
+			}
+			if err := s.hooks.ProtectedInboxAIAllowed(user, project); err != nil {
+				webcore.Fail(w, err)
+				return
+			}
+		default:
+			webcore.Fail(w, webcore.Invalid("Consistency checks are off, manual or automatic."))
+			return
+		}
 		if s.hooks.RejectNotebookAI(w) {
 			return
 		}
@@ -149,74 +161,20 @@ func (s *Service) judgmentNotebookSettings(w http.ResponseWriter, r *http.Reques
 			webcore.Fail(w, e)
 			return
 		}
+		if _, err = s.setConsistency(r.Context(), project, user, input.Consistency); err != nil {
+			webcore.Fail(w, err)
+			return
+		}
 	}
-	var record judgmentNotebookSettings
-	err = s.judgmentState.read(NotebookName(project), &record)
-	if errors.Is(err, os.ErrNotExist) {
-		record = judgmentNotebookSettings{Version: 1, Notebook: project}
-	} else if err != nil || record.Version != 1 || record.Notebook != project {
-		webcore.Fail(w, decision.ErrStorage)
+	mode, record, err := s.consistencyMode(project)
+	if err != nil {
+		webcore.Fail(w, err)
 		return
 	}
-	if r.Method == "POST" {
-		if ownerErr != nil {
-			webcore.Fail(w, ownerErr)
-			return
-		}
-		if input.AutoChecks && (judge == nil || localOnly) {
-			webcore.Fail(w, decision.ErrDisabled)
-			return
-		}
-		if input.AutoChecks {
-			if err := s.hooks.ProtectedInboxAIAllowed(user, project); err != nil {
-				webcore.Fail(w, err)
-				return
-			}
-		}
-		account, err := s.catalog.Account(user)
-		if err != nil {
-			webcore.Fail(w, err)
-			return
-		}
-		// The baseline is read before the record is held, so the notebook's
-		// snapshot holds no database connection.
-		var baseline map[string]string
-		baselineRevision := ""
-		if input.AutoChecks && !record.AutoChecks {
-			store, err := s.catalog.Access(user, project, "owner")
-			if err != nil {
-				webcore.Fail(w, err)
-				return
-			}
-			snapshot, err := store.SnapshotScoped(r.Context(), "", judgmentActiveScope())
-			if err != nil {
-				webcore.Fail(w, err)
-				return
-			}
-			baseline, baselineRevision = map[string]string{}, snapshot.Revision
-			for _, file := range snapshot.Files {
-				baseline[file.Path] = file.Hash
-			}
-		}
-		record, err = s.judgmentState.updateNotebook(project, func(record *judgmentNotebookSettings, _ bool) error {
-			if input.AutoChecks && !record.AutoChecks {
-				// Another gateway turned checks off after the read above.
-				if baseline == nil {
-					return workspace.ErrConflict
-				}
-				record.Baseline, record.BaselineRevision = baseline, baselineRevision
-				record.Observed = nil
-				record.ObservedAt = ""
-			}
-			record.AutoChecks = input.AutoChecks
-			record.EnabledBy = user
-			record.AccountID = account.ID
-			return nil
-		})
-		if err != nil {
-			webcore.Fail(w, err)
-			return
-		}
+	_, managed := s.catalog.AISettings()
+	settings := map[string]any{"consistency": mode}
+	if !managed {
+		settings["enabledBy"] = record.EnabledBy
 	}
-	webcore.JSON(w, map[string]any{"available": judge != nil && !localOnly, "canManage": ownerErr == nil, "settings": map[string]any{"autoChecks": record.AutoChecks, "enabledBy": record.EnabledBy}})
+	webcore.JSON(w, map[string]any{"available": judge != nil && !localOnly, "canManage": ownerErr == nil && !managed, "managed": managed, "settings": settings})
 }

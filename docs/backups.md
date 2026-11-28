@@ -125,9 +125,11 @@ Instead of pushing to a Git remote, the [backup worker](../deploy/git-backup/REA
 can keep versioned snapshots. The application never uploads them; the worker does.
 
 - **Notebook snapshots** ([snapshot destinations](../deploy/git-backup/README.md#snapshot-destinations)):
-  verified Git bundles of one notebook's export in a folder or an
+  verified Git bundles of a notebook's export in a folder or an
   [rclone](../deploy/git-backup/README.md#rclone) remote, at most one per interval,
-  with daily and weekly retention. Each one restores with `git clone` or
+  with daily and weekly retention. One configuration covers one notebook or
+  [every notebook](../deploy/git-backup/README.md#every-notebook), including those
+  created later. Each one restores with `git clone` or
   **Import notebook** ([restoring snapshots](../deploy/git-backup/README.md#restoring-snapshots)).
 - **Drive snapshots** that people connect in Notebook settings run in the
   [managed worker](../deploy/git-backup/README.md#managed-drive-snapshots), with a
@@ -141,7 +143,8 @@ can keep versioned snapshots. The application never uploads them; the worker doe
 
 After a [purge](purge.md#what-a-purge-cannot-do), the worker deletes the snapshots
 taken before it once a newer one verifies. Snapshots of `inbox-*` and
-`assistant-*` notebooks send a person's private history off the machine.
+`assistant-*` notebooks send a person's private history off the machine; a
+configuration for every notebook leaves them out unless it sets `include_private`.
 
 ## Notebook export and import
 
@@ -179,6 +182,9 @@ the application is stopped, or while it serves with a
 3. **The data directory**, preserving permissions: the recovery key
    (`admin.token`), `proxy.secret` and `custom.css`, the Git exports
    (`exports/*.git`) with any purge flag not yet pushed, and derived caches.
+   An instance that moved from the file-based release also keeps that
+   release's state files here, which the database now holds; reclaim them
+   with [`admin storage leftovers`](postgres.md#reclaiming-the-file-based-releases-files).
 
 ```sh
 docker compose stop forgetmenote
@@ -186,6 +192,14 @@ docker compose exec -T postgres pg_dump -U forgetmenote forgetmenote > forgetmen
 tar -czf forgetmenote-instance.tar.gz data
 docker compose start forgetmenote
 ```
+
+`data/projects/` holds only what the application rebuilds from the database
+(each notebook's history catalog and note map, and files of earlier releases
+that the database now holds) and `data/cache/` a gateway's working space, so a
+stopped backup may leave both out, as a [live capture](#live-capture) does:
+`tar --exclude=data/projects --exclude=data/cache -czf forgetmenote-instance.tar.gz data`.
+Keep `data/repository-sources/`: with no `server.blobs`, it holds the sources'
+index generations and retained evidence.
 
 Backups taken before the storage v2 cutover hold the previous release's notebook
 repositories (`data/projects/*/workspace`), with every notebook's content and

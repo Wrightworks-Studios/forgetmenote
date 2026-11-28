@@ -17,7 +17,6 @@ import (
 	"forgetmenote/internal/judgments"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/reposource"
-	"forgetmenote/internal/workspace"
 )
 
 func TestInstanceAIControlsExistingAndFutureNotebooks(t *testing.T) {
@@ -235,18 +234,72 @@ func TestInstanceAIAdministrationRequiresAdminAndManagementConsent(t *testing.T)
 	}
 }
 
-func TestInstanceAIAutomaticReviewStartsFromBaselineAndStopsWhenDisabled(t *testing.T) {
+// Notebook reviews under the instance policy check no notebook's consistency
+// until Administration gives it a mode. A saved mode applies at once: automatic
+// takes a baseline and buys nothing until notes change, and any other mode
+// stops automatic checks.
+func TestInstanceAIConsistencyModesStartOffAndAreSetPerNotebook(t *testing.T) {
 	var calls atomic.Int32
 	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
-	config, _ := app.catalog.AISettings()
-	config.Reviews = true
-	if _, err := app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
-		t.Fatal(err)
+	cookie := recoverySession(t, app)
+	action := func(name string, body any, code int) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		w := localRequest(app, "/api/organization/action/"+name, string(raw), cookie)
+		if w.Code != code {
+			t.Fatalf("%s: HTTP %d, want %d: %s", name, w.Code, code, w.Body.String())
+		}
+		var out map[string]any
+		if code == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return out
 	}
-	app.syncInstanceAI(context.Background())
+	notebook := func(status map[string]any, id string) map[string]any {
+		t.Helper()
+		for _, row := range status["notebooks"].([]any) {
+			if row := row.(map[string]any); row["id"] == id {
+				return row
+			}
+		}
+		t.Fatalf("no status for %s: %v", id, status["notebooks"])
+		return nil
+	}
+	save := func(status map[string]any, change func(config map[string]any), code int) map[string]any {
+		t.Helper()
+		config := status["config"].(map[string]any)
+		change(config)
+		return action("set_ai_settings", map[string]any{"config": config}, code)
+	}
+	status := action("ai_settings", map[string]any{}, 200)
+	status = save(status, func(config map[string]any) { config["reviews"] = true }, 200)
+	if row := notebook(status, "default"); row["consistency"] != "off" || row["ordinary"] != true {
+		t.Fatalf("default notebook under notebook reviews: %v", row)
+	}
+	if settings, err := storedJudgmentSettings(app, "default"); err != nil || settings.AutoChecks {
+		t.Fatalf("notebook reviews alone turned on automatic checks: %+v %v", settings, err)
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs", `{"kind":"consistency","operationId":"policy-off"}`); w.Code != http.StatusConflict {
+		t.Fatalf("a check in a notebook the policy leaves off: %d %s", w.Code, w.Body.String())
+	}
+
+	status = save(status, func(config map[string]any) { config["consistency"] = map[string]any{"default": "automatic"} }, 200)
+	if row := notebook(status, "default"); row["consistency"] != "automatic" {
+		t.Fatalf("saved automatic mode: %v", row)
+	}
 	settings, err := storedJudgmentSettings(app, "default")
-	if err != nil || !settings.AutoChecks || settings.EnabledBy != catalog.Bootstrap || len(settings.Baseline) != 2 {
-		t.Fatalf("missing instance baseline: %+v: %v", settings, err)
+	if err != nil || !settings.AutoChecks || settings.EnabledBy != catalog.Bootstrap || len(settings.Baseline) != 2 || calls.Load() != 0 {
+		t.Fatalf("automatic mode baseline: %+v %v after %d calls", settings, err, calls.Load())
+	}
+	for _, mode := range []string{"off", "manual", "automatic"} {
+		if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"`+mode+`"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "consistency_managed") {
+			t.Fatalf("an Owner's %s under the policy: %d %s", mode, w.Code, w.Body.String())
+		}
+	}
+	if after, err := storedJudgmentSettings(app, "default"); err != nil || !after.AutoChecks || after.EnabledBy != catalog.Bootstrap || len(after.Baseline) != 2 {
+		t.Fatalf("an Owner changed the notebook the policy armed: %+v %v", after, err)
 	}
 	store, _ := app.catalog.Access("alice", "default", "edit")
 	doc, err := store.Read(context.Background(), "a.md", "")
@@ -266,20 +319,80 @@ func TestInstanceAIAutomaticReviewStartsFromBaselineAndStopsWhenDisabled(t *test
 	if err != nil || len(ids) != 1 {
 		t.Fatal(ids, err)
 	}
-	if job := waitReview(t, app, ids[0]); job["state"] != "completed" {
-		t.Fatal(job)
+	if job := waitReview(t, app, ids[0]); job["state"] != "completed" || calls.Load() != 2 {
+		t.Fatalf("automatic check: %v after %d calls", job, calls.Load())
 	}
-	if calls.Load() != 2 {
-		t.Fatalf("expected two bounded decisions, got %d", calls.Load())
-	}
-	config, _ = app.catalog.AISettings()
-	config.Reviews = false
-	if _, err = app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+
+	if _, err = app.catalog.Account("bob"); err != nil {
 		t.Fatal(err)
 	}
-	app.judgments.ScanAutomatic(context.Background(), now.Add(10*time.Minute))
+	inbox, err := app.catalog.EnsureInbox("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, modes := range []map[string]any{{inbox.ID: "automatic"}, {"default": "sometimes"}} {
+		save(status, func(config map[string]any) { config["consistency"] = modes }, 400)
+	}
+	stale := status
+	status = save(status, func(config map[string]any) { config["consistency"] = map[string]any{"default": "manual"} }, 200)
+	save(stale, func(config map[string]any) { config["consistency"] = map[string]any{"default": "automatic"} }, 409)
+	if settings, err = storedJudgmentSettings(app, "default"); err != nil || settings.AutoChecks {
+		t.Fatalf("manual mode kept automatic checks: %+v %v", settings, err)
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/preview", `{"kind":"consistency"}`); w.Code != 200 {
+		t.Fatalf("preview in manual mode: %d %s", w.Code, w.Body.String())
+	}
+	status = save(status, func(config map[string]any) { config["reviews"] = false }, 200)
+	if row := notebook(status, "default"); row["consistency"] != "manual" {
+		t.Fatalf("turning reviews off forgot the notebook's mode: %v", row)
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/preview", `{"kind":"consistency"}`); w.Code < 400 {
+		t.Fatalf("preview with reviews off: %d %s", w.Code, w.Body.String())
+	}
 	if calls.Load() != 2 {
-		t.Fatal("disabled reviews sent more content")
+		t.Fatalf("%d more calls", calls.Load()-2)
+	}
+}
+
+// A set_ai_settings call that leaves out the consistency modes, as a client of
+// the release before them does, keeps each notebook's mode; an empty set turns
+// every notebook off.
+func TestInstanceAISaveWithoutConsistencyKeepsEachNotebookMode(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	cookie := recoverySession(t, app)
+	save := func(config map[string]any) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"config": config})
+		w := localRequest(app, "/api/organization/action/set_ai_settings", string(raw), cookie)
+		if w.Code != 200 {
+			t.Fatalf("set_ai_settings: HTTP %d: %s", w.Code, w.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out["config"].(map[string]any)
+	}
+	w := localRequest(app, "/api/organization/action/ai_settings", `{}`, cookie)
+	var status map[string]any
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &status) != nil {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	config := status["config"].(map[string]any)
+	config["reviews"], config["consistency"] = true, map[string]any{"default": "manual"}
+	config = save(config)
+	delete(config, "consistency")
+	config["citations"] = true
+	config = save(config)
+	if modes, _ := config["consistency"].(map[string]any); modes["default"] != "manual" || config["citations"] != true {
+		t.Fatalf("a save without modes: %v", config)
+	}
+	config["consistency"] = map[string]any{}
+	if config = save(config); config["consistency"] != nil {
+		t.Fatalf("an empty set of modes kept %v", config["consistency"])
+	}
+	if settings, _ := app.catalog.AISettings(); settings.ConsistencyMode("default") != catalog.ConsistencyOff {
+		t.Fatalf("an empty set of modes left default %s", settings.ConsistencyMode("default"))
 	}
 }
 
@@ -317,6 +430,14 @@ func TestInstanceAIAutomaticReviewLeavesPrivateMemoryAlone(t *testing.T) {
 	}
 	config, _ := app.catalog.AISettings()
 	config.Reviews = true
+	config.Consistency = map[string]string{"default": catalog.ConsistencyAutomatic}
+	for _, private := range []string{core.Notebook, project.Notebook} {
+		config.Consistency[private] = catalog.ConsistencyAutomatic
+		if _, err = app.catalog.SetAISettings(catalog.Bootstrap, config); !errors.Is(err, catalog.ErrLocalInput) {
+			t.Fatalf("the policy turned on automatic checks of private memory: %v", err)
+		}
+		config.Consistency[private] = catalog.ConsistencyManual
+	}
 	if _, err = app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +489,8 @@ func TestInstanceAIAutomaticReviewLeavesPrivateMemoryAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := calls.Load()
-	if _, err = app.judgments.CreateJob(t.Context(), catalog.Bootstrap, core.Notebook, judgments.JobInput{Kind: "consistency", OperationID: "automatic-earlier"}, true, map[string]bool{"memory.md": true}, nil); !errors.Is(err, workspace.ErrForbidden) {
-		t.Fatalf("a retained setting started a memory review: %v", err)
+	if _, err = app.judgments.CreateJob(t.Context(), catalog.Bootstrap, core.Notebook, judgments.JobInput{Kind: "consistency", OperationID: "automatic-earlier"}, true, map[string]bool{"memory.md": true}, nil); err == nil {
+		t.Fatal("a retained setting started a memory review")
 	}
 	if calls.Load() != before {
 		t.Fatal("memory reached the judge through a retained setting")

@@ -470,7 +470,7 @@ func (r *Indexes) coldUnchanged(ctx context.Context, slot *indexSlot) bool {
 		return false
 	}
 	policy, managed := r.catalog.AISettings()
-	if policy != checkpoint.policy || managed != checkpoint.managed || r.catalog.BackgroundIndexAllowed(slot.store) != checkpoint.allowed || r.permitted(r.Endpoint()) != checkpoint.endpoint {
+	if !reflect.DeepEqual(policy, checkpoint.policy) || managed != checkpoint.managed || r.catalog.BackgroundIndexAllowed(slot.store) != checkpoint.allowed || r.permitted(r.Endpoint()) != checkpoint.endpoint {
 		return false
 	}
 	return checkpoint.knowledge.Unchanged(ctx, slot.store) && checkpoint.generation == slot.generation.Load()

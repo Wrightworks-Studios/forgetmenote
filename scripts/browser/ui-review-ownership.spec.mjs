@@ -113,8 +113,10 @@ async function checksFixture(page) {
         path === '/api/judgments/settings'
           ? {available: true, settings: {consent: true}}
           : path.endsWith('/settings')
-            ? {canManage: true, settings: {autoChecks: false}}
-            : {jobs: []}
+            ? {canManage: true, settings: {consistency: 'manual'}}
+            : path.endsWith('/jobs/preview')
+              ? {kind: 'consistency', total: 3, notes: 2}
+              : {jobs: []}
     });
   });
 }
@@ -353,7 +355,8 @@ test('late Notebook checks action failure does not enter Findings', async ({page
   await page.goto(app.origin + '/?project=default&folder=');
   await openChecks(page);
   try {
-    await page.locator('#review-checks').getByRole('button', {name: 'Check now', exact: true}).click();
+    await page.locator('#review-checks').getByRole('button', {name: 'Check consistency', exact: true}).click();
+    await page.locator('#review-checks').getByRole('button', {name: 'Start check', exact: true}).click();
     await held.promise;
     await page.locator('[data-review-section=findings]').click();
     await expect(page.locator('#knowledge-body')).toContainText('No findings');

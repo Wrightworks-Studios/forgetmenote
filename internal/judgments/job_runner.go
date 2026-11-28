@@ -37,24 +37,18 @@ func (s *Service) checkJudgmentJob(ctx context.Context, job judgmentJob, judge *
 	if err != nil {
 		return err
 	}
-	if job.Automatic {
-		// A review an earlier policy started on a private notebook stops here.
-		if _, managed := s.catalog.AISettings(); managed && !s.catalog.OrdinaryNotebook(job.Project) {
-			return workspace.ErrForbidden
-		}
-		settings, err := s.loadJudgmentNotebook(job.Project)
-		if err != nil {
-			return err
-		}
-		if !settings.AutoChecks || settings.AccountID != job.AccountID || settings.EnabledBy != job.Owner {
-			return workspace.ErrForbidden
-		}
+	// A review an earlier policy started on a private notebook stops here.
+	if _, managed := s.catalog.AISettings(); job.Automatic && managed && !s.catalog.OrdinaryNotebook(job.Project) {
+		return workspace.ErrForbidden
+	}
+	if err = s.admitConsistency(job); err != nil {
+		return err
 	}
 	if err = validateJudgmentSources(ctx, store, job); err != nil {
 		return err
 	}
 	s.judgmentState.mu.Lock()
-	current, err := s.judgmentState.readJob(job.ID)
+	current, err := s.judgmentState.readJobState(job.ID)
 	s.judgmentState.mu.Unlock()
 	if err == nil && current.Cancelled {
 		return context.Canceled

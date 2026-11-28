@@ -155,8 +155,19 @@ def main():
             }.items():
                 documents[path] = alice.request('/p/default/api/note', {'path': path, 'content': content, 'revision': ''})
             alice.request('/api/judgments/settings', {'consent': True, 'rerank': True, 'citations': True})
-            assert not alice.request('/p/default/api/judgments/settings')['settings']['autoChecks']
-            submission = {'kind': 'consistency', 'operationId': 'smoke-review-1'}
+            # Consistency checks start off; Manual checks only what is asked
+            # for, after a count that buys nothing.
+            assert alice.request('/p/default/api/judgments/settings')['settings']['consistency'] == 'off'
+            try:
+                alice.request('/p/default/api/judgments/jobs', {'kind': 'consistency', 'operationId': 'smoke-review-off'})
+            except urllib.error.HTTPError as error:
+                assert error.code == 409, 'Unexpected refusal with consistency off'
+            else:
+                raise AssertionError('A consistency check ran with consistency off')
+            alice.request('/p/default/api/judgments/settings', {'consistency': 'manual'})
+            comparisons = alice.request('/p/default/api/judgments/jobs/preview', {'kind': 'consistency'})['total']
+            assert comparisons > 0 and control.request('/control')['calls'] == 0, 'Counting comparisons invoked remote inference'
+            submission = {'kind': 'consistency', 'operationId': 'smoke-review-1', 'expectedWork': comparisons}
             job = alice.request('/p/default/api/judgments/jobs', submission)
             job_path = '/p/default/api/judgments/jobs/' + job['id']
             completed = finished(alice, job_path)
@@ -200,7 +211,7 @@ def main():
                 assert not any(o.get('error') for o in undo['outcomes'])
                 auto = alice.request('/p/default/api/judgments/organization', {'enabled': True, 'generation': 0,
                                      'policy': {'tags': True, 'vocabulary': ['automatic']}})
-                assert not alice.request('/p/default/api/judgments/settings')['settings']['autoChecks']
+                assert alice.request('/p/default/api/judgments/settings')['settings']['consistency'] == 'manual'
                 auto_calls = control.request('/control')['calls']
                 time.sleep(2)
                 assert control.request('/control')['calls'] == auto_calls, 'Enablement backfilled Notes'

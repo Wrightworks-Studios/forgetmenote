@@ -7,8 +7,8 @@ import (
 )
 
 // Retention removes finished jobs older than 30 days and all but the newest
-// 500 finished ones, with their results, and keeps every job that can still
-// run however old it is.
+// 500 finished ones, with their plans and results, and keeps every job that
+// can still run however old it is.
 func TestJudgmentRetentionKeepsLiveJobsAndRecentFinishedHistory(t *testing.T) {
 	app := chatFixture(t)
 	now := time.Now()
@@ -23,6 +23,9 @@ func TestJudgmentRetentionKeepsLiveJobsAndRecentFinishedHistory(t *testing.T) {
 	}
 	for _, id := range []string{old[0], recent[0], live[0]} {
 		if err := app.judgmentState.records.Write(resultName(id, 0), map[string]string{"job": id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.judgmentState.records.Write(planName(id), map[string]string{"job": id}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,6 +51,9 @@ func TestJudgmentRetentionKeepsLiveJobsAndRecentFinishedHistory(t *testing.T) {
 	}
 	if stored[resultName(old[0], 0)] || !stored[resultName(recent[0], 0)] || !stored[resultName(live[0], 0)] {
 		t.Fatal("results did not follow their jobs", stored[resultName(old[0], 0)], stored[resultName(recent[0], 0)], stored[resultName(live[0], 0)])
+	}
+	if stored[planName(old[0])] || !stored[planName(recent[0])] || !stored[planName(live[0])] {
+		t.Fatal("plans did not follow their jobs", stored[planName(old[0])], stored[planName(recent[0])], stored[planName(live[0])])
 	}
 	if removed, err = app.pruneJudgmentJobs(now); err != nil || removed != 0 {
 		t.Fatalf("a second pass removed %d: %v", removed, err)

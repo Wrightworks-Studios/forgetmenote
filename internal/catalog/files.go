@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"strings"
 
 	"forgetmenote/internal/filestate"
@@ -157,6 +158,45 @@ func ImportFiles(ctx context.Context, db *pg.DB, tx pgx.Tx, src *filestate.Sourc
 		tally.Add(activityFile, canonical)
 	}
 	return tally.Sum(), nil
+}
+
+// ImportedFrom shows that db's catalog came from the catalog files that
+// scratch holds: an org that ImportFiles just filled from a data directory in
+// tx, which the caller rolls back. Both must keep the newest receipt of those
+// files alike. A receipt never changes once written, and the database keeps
+// the newest 10,000, so only an import of these files leaves it so: an
+// instance that started without importing them, or a file-based release that
+// changed the catalog after the import, wrote another receipt under that
+// number. It returns the receipt.
+func ImportedFrom(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB) (Activity, error) {
+	var file Activity
+	err := tx.QueryRow(ctx, `SELECT entry FROM catalog_activity WHERE org = $1 ORDER BY id DESC LIMIT 1`, scratch.Org).Scan(&file)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Activity{}, errors.New("catalog.json records no receipt, so nothing shows that this database imported it")
+	}
+	if err != nil {
+		return Activity{}, err
+	}
+	var stored Activity
+	err = tx.QueryRow(ctx, `SELECT entry FROM catalog_activity WHERE org = $1 AND id = $2`, db.Org, int64(file.ID)).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var oldest int64
+		if err = tx.QueryRow(ctx, `SELECT coalesce(min(id), 0) FROM catalog_activity WHERE org = $1`, db.Org).Scan(&oldest); err != nil {
+			return Activity{}, err
+		}
+		if oldest > int64(file.ID) {
+			return Activity{}, fmt.Errorf("the database no longer keeps receipt %d, the newest of catalog.json (it keeps the newest %d), so it cannot show that it imported these files", file.ID, 2*activityLimit)
+		}
+		return Activity{}, fmt.Errorf("the database has no receipt %d, the newest of catalog.json, so it did not import these files", file.ID)
+	}
+	if err != nil {
+		return Activity{}, err
+	}
+	if stored.ID != file.ID || !stored.Time.Equal(file.Time) || stored.Actor != file.Actor || stored.Action != file.Action ||
+		stored.Target != file.Target || stored.Outcome != file.Outcome || !maps.Equal(stored.Details, file.Details) {
+		return Activity{}, fmt.Errorf("the database's receipt %d differs from the one catalog.json ends with: this database did not import these files, or a file-based release changed the catalog after the import", file.ID)
+	}
+	return stored, nil
 }
 
 // ExportFiles writes the catalog document as a version 10 catalog.json with the
@@ -372,4 +412,36 @@ func canonicalActivity(raw []byte) ([]byte, error) {
 		lines = append(lines, canonical)
 	}
 	return bytes.Join(lines, []byte("\n")), nil
+}
+
+// HeldFiles reports which of the catalog files that an import into scratch
+// read in tx the database holds exactly as they have it: catalog.json while
+// the catalog document, its receipts and its logo are as the import wrote
+// them, activity.jsonl while every receipt is, and a logo file while its
+// logo is.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	documents, err := filestate.Held(ctx, tx, "documents", db, scratch, []string{"kind", "id"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	receipts, err := filestate.Held(ctx, tx, "catalog_activity", db, scratch, []string{"id"}, []string{"entry"})
+	if err != nil {
+		return nil, err
+	}
+	logos, err := filestate.Held(ctx, tx, "catalog_logos", db, scratch, []string{"hash"}, []string{"image"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		switch hash, logo := strings.CutPrefix(strings.TrimSuffix(rel, ".bin"), "catalog-logo-"); {
+		case rel == catalogFile:
+			held[rel] = documents[catalogKind+"/"+catalogID] && filestate.AllHeld(receipts, "") && filestate.AllHeld(logos, "")
+		case rel == activityFile:
+			held[rel] = filestate.AllHeld(receipts, "")
+		case logo:
+			held[rel] = logos[hash]
+		}
+	}
+	return held, nil
 }

@@ -136,6 +136,10 @@ func (s *Store) HistoryNotes(ctx context.Context, revision string, offset int, k
 	return s.backend.HistoryNotes(ctx, revision, offset, known)
 }
 
+func (s *Store) HistoryContents(ctx context.Context, blobs []string, limit int) (map[string]SnapshotFile, error) {
+	return s.backend.HistoryContents(ctx, blobs, limit)
+}
+
 func (s *Store) HistoryRevisions(ctx context.Context, target, after string) ([]HistoryRevision, error) {
 	return s.backend.HistoryRevisions(ctx, target, after)
 }

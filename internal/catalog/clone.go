@@ -80,6 +80,7 @@ func cloneCatalog(in catalogData) catalogData {
 	}
 	if in.AI != nil {
 		value := *in.AI
+		value.Consistency = maps.Clone(value.Consistency)
 		out.AI = &value
 	}
 	if in.AssistantPolicy != nil {

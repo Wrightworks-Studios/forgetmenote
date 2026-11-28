@@ -20,7 +20,8 @@ import (
 // The file-based release kept judgment state under jev/: the paid-call ledger in
 // usage.json beside usage.lock, which holds no state, and each named record at
 // jev/<kind>/<name>.json. A file with a temporary prefix is a write that
-// release never renamed into place and never reads.
+// release never renamed into place and never reads. Plans, which later
+// releases write beside version-3 jobs, are records of one more kind.
 const (
 	jevDir        = "jev"
 	usageFile     = "usage.json"
@@ -31,7 +32,7 @@ const (
 	ledgerRecords = 20000
 )
 
-var recordKinds = []string{"citations", "jobs", "notebooks", "notifications", "results", "users"}
+var recordKinds = []string{"citations", "jobs", "notebooks", "notifications", "plans", "results", "users"}
 
 var errLedgerFile = errors.New("invalid judgments usage ledger")
 
@@ -279,4 +280,28 @@ func exactDecimal(n json.Number) (json.Number, error) {
 		scaled.Mul(scaled, big.NewRat(10, 1))
 	}
 	return json.Number(r.FloatString(places)), nil
+}
+
+// HeldFiles reports which of the judgment files that an import into scratch
+// read in tx the database holds exactly as they have it: the ledger while
+// every attempt it lists is as the import wrote it (an attempt moved into
+// the daily totals is not), and each record while its row is.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	usage, err := filestate.Held(ctx, tx, "jev_usage", db, scratch, []string{"id"}, []string{"record"})
+	if err != nil {
+		return nil, err
+	}
+	records, err := filestate.Held(ctx, tx, "jev_records", db, scratch, []string{"name"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		if rel == jevDir+"/"+usageFile {
+			held[rel] = filestate.AllHeld(usage, "")
+		} else if name, ok := strings.CutPrefix(rel, jevDir+"/"); ok {
+			held[rel] = records[name]
+		}
+	}
+	return held, nil
 }

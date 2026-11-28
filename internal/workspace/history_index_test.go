@@ -2,7 +2,10 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -171,5 +174,57 @@ func TestCommittedHistoryDoesNotHoldNotebookWriteLock(t *testing.T) {
 	r := <-readDone
 	if r.err != nil || len(r.history) != 2 || r.history[0].Revision != second.Revision || r.history[1].Revision != first.Revision {
 		t.Fatal("read did not preserve its captured revision", r.history, r.err)
+	}
+}
+
+// A history catalog that keeps only blob IDs reads its versions' text back
+// through HistoryContents, which serves only content the notebook held:
+// file versions are kept once per org, so another notebook's blob ID never
+// reads its text.
+func TestHistoryContentsReadsOnlyTheNotebooksOwnVersions(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	first, err := s.Save(ctx, "idea.md", []byte("---\ntags: [early]\n---\n# Idea\nFirst wording.\n"), "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Save(ctx, "idea.md", []byte("# Idea\nSecond wording.\n"), first.Revision, "test"); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := s.HistoryNotes(ctx, first.Revision, 0, nil)
+	if err != nil || len(batch.Files) != 1 {
+		t.Fatal(batch, err)
+	}
+	old := batch.Files[0]
+	contents, err := s.HistoryContents(ctx, []string{old.Blob}, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := contents[old.Blob]; got.Content != old.Content || got.Hash != old.Hash || len(got.Metadata.Tags) != 1 {
+		t.Fatalf("historical version %+v, want %+v", got, old.SnapshotFile)
+	}
+	if _, err = s.HistoryContents(ctx, []string{old.Blob}, 8); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("text past the budget was read: %v", err)
+	}
+
+	env := testEnv(t, s)
+	other, err := CreateDB(ctx, openTestNotes(t, env), "other", filepath.Join(t.TempDir(), "projects", "other"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err = other.Save(ctx, "secret.md", []byte("# Secret\nAnother notebook's text.\n"), "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := other.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := other.HistoryNotes(ctx, status.Revision, 0, nil)
+	if err != nil || len(theirs.Files) != 1 {
+		t.Fatal(theirs, err)
+	}
+	if got, err := s.HistoryContents(ctx, []string{old.Blob, theirs.Files[0].Blob}, 1<<20); !errors.Is(err, fs.ErrNotExist) || len(got) != 0 {
+		t.Fatalf("another notebook's version was read: %+v %v", got, err)
 	}
 }

@@ -37,7 +37,7 @@ Opening a historical result shows a read-only dialog with Copy passage/Markdown,
 
 History starts indexing on the first historical search or indexing request. Initial requests scan bounded batches and report partial coverage; the existing worker continues in the background, including when embeddings are disabled. A persisted within-commit cursor resumes large imports after restart. Later commits scan only new reachable history, while existing blobs and compatible passage vectors are reused. A rewritten/nonancestor HEAD invalidates the old catalogue before results are served. History scanning does not commit, reset, merge or change notebook content.
 
-The derived `cache/history.json` catalogue is separate from durable configuration. It is safe to remove while the service is stopped; the next history request rebuilds it from the notebook's history. `FMN_LIMIT_HISTORY_BYTES` (64 MiB by default) bounds unique note text and derives metadata scan/occurrence budgets. Reaching a bound or encountering an oversized/invalid historical note reports incomplete results without breaking current search. Embeddings share the configurable index budget. Result provenance reports `occurrenceCount`; at most 256 occurrence records are returned, with `occurrencesTruncated` identifying a shortened list.
+The derived `cache/history.json` catalogue is separate from durable configuration. It records which version of which path each scanned revision changed, by blob ID, and the scan's cursor; the versions' text stays in the notes store, which an engine reads it from when it opens the catalogue, while the notebook's other searches go on; a catalogue that a purge removed or replaced during that read is not used: that search answers with a conflict to retry, and the next one builds the catalogue again. So the file is a small fraction of the history it indexes: measured on a synthetic notebook of 40 notes and 136 revisions, 44 KB for 2.1 MB of historical note text (2.2 MB when it copied the text), and with 200 notes and 2,000 revisions 0.55 MB for 30.5 MB (31.9 MB before). A scan checkpoints the catalogue at most every 30 seconds and once it completes or stops, and a later commit rewrites only that small file: the 2,000-revision scan wrote 0.74 MB of checkpoints (2.0 GB when every 16 commits rewrote the whole catalogue) and took 3.4 s (8.0 s). It is safe to remove while the service is stopped; the next history request rebuilds it from the notebook's history, and a catalogue an earlier release wrote is rebuilt once. `FMN_LIMIT_HISTORY_BYTES` (64 MiB by default) bounds unique note text and derives metadata scan/occurrence budgets. Reaching a bound or encountering an oversized/invalid historical note reports incomplete results without breaking current search. Embeddings share the configurable index budget. Result provenance reports `occurrenceCount`; at most 256 occurrence records are returned, with `occurrencesTruncated` identifying a shortened list.
 
 The embedding worker starts with batches of up to 32 distinct passages. When an endpoint rejects or times out a multi-passage batch, the worker halves that batch size and retries the still-pending passages, retaining the smaller size across engine eviction for the instance processing lifetime. Single-passage failures remain visible and retry periodically; they are never silently marked indexed. This lets slower local models make progress without increasing request timeouts or changing the embedding model.
 
@@ -237,8 +237,8 @@ and Drafts **Include**, with explicit per-search overrides in Search options.
 Lower priority is a strict tier before branch/candidate/evidence limits, not a
 score multiplier. History applies each committed version's own classification;
 excluded versions cannot supply snippets, facets or provenance through an identical
-passage hash. The derived history cache format is version 3 and reparses validated
-content for classification. Existing vector hashes/model configuration are unchanged.
+passage hash. The derived history cache format is version 4: it keeps blob IDs, and
+classification parses each version's text as it is read from the notes store. Existing vector hashes/model configuration are unchanged.
 A bounded partial scan remains partial even with no eligible results; use the
 structured hybrid result for its history coverage. See [collections](containers.md)
 for settings, bindings, browser scope and limits.
@@ -296,6 +296,20 @@ vectors another stored or writes a set without them. A rebuild keeps the set row
 with an empty configuration, so the version never restarts. The same
 model/splitter/configuration identity, content reuse, ranking and citations
 remain authoritative.
+
+The set keeps the vectors of passages that no current note holds any more:
+they are the [history](#searching-history) index, which history search by
+meaning uses and which the history worker would otherwise embed again, and an
+earlier wording that comes back reuses its vector. Only the index budget
+(`FMN_LIMIT_INDEX_BYTES`, 512 MiB by default, about 43,000 vectors of 768
+dimensions per notebook) drops them, in no particular order, to make room for
+current passages; a rebuild or a purge drops them too. Measured on a synthetic
+notebook of 60 notes of eight sections, edited one section of six notes at a
+time over 30 rounds and then five notes emptied from the Trash
+(`BenchmarkVectorRetention`): 720 vectors for 495 current passages, 164 of
+earlier wordings that history search reaches, and 61 of the emptied notes'
+versions, which no search returns but which the history index still counts
+and embeds.
 
 A stored vector that fails validation fails closed for this notebook's retrieval
 and is retained for diagnosis. Ordinary notebook reads and other notebooks

@@ -89,6 +89,9 @@ func TestJudgmentReviewHTTPExcludesContainersAndUncommittedLiveText(t *testing.T
 	if w := proxyCall(app, "alice", "POST", "/api/judgments/settings", `{"consent":true,"rerank":true,"citations":true}`); w.Code != 200 {
 		t.Fatalf("consent: %d %s", w.Code, w.Body.String())
 	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`); w.Code != 200 {
+		t.Fatalf("consistency mode: %d %s", w.Code, w.Body.String())
+	}
 	for _, path := range []string{"archive.md", "draft.md", trashed.Entries[0].Path} {
 		body, _ := json.Marshal(map[string]any{"kind": "consistency", "operationId": "excluded-" + path, "sources": []map[string]string{{"path": path}}})
 		w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs", string(body))

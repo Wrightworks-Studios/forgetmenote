@@ -132,3 +132,18 @@ func ExportFiles(ctx context.Context, db *pg.DB, q pg.Querier, out *filestate.Ta
 	}
 	return tally.Sum(), nil
 }
+
+// HeldFiles reports which of bindings.json and drives.json, read by an
+// import into scratch in tx, the database holds exactly as they have them:
+// both while the backups document is as the import wrote it.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	documents, err := filestate.Held(ctx, tx, "documents", db, scratch, []string{"kind", "id"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		held[rel] = (rel == bindingsFile || rel == drivesFile) && documents[stateKind+"/"+stateID]
+	}
+	return held, nil
+}

@@ -29,6 +29,17 @@ export function initAISettings({post,getUser,getActive}) {
   }
   $('instance-ai-model').value=config.model||'';$('instance-ai-dimensions').value=config.dimensions||1536;
   $('instance-ai-rebuild').checked=false;
+  // Each notebook's consistency mode. Automatic covers shared notebooks only.
+  const modes=$('instance-ai-consistency-notebooks');modes.replaceChildren();
+  for(const item of data.notebooks) {
+   const row=document.createElement('label'),name=document.createElement('span'),select=document.createElement('select');
+   name.textContent=item.name;select.dataset.notebook=item.id;select.setAttribute('aria-label','Consistency checks in '+item.name);
+   for(const [value,label] of [['off','Off'],['manual','Manual'],['automatic','Automatic']]) {
+    if(value==='automatic'&&!item.ordinary)continue;
+    const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);
+   }
+   select.value=item.consistency||'off';row.append(name,select);modes.append(row);
+  }
   const notebooks=$('instance-ai-notebooks');notebooks.replaceChildren();
   for(const item of data.notebooks) {
    const row=document.createElement('div');row.className='ai-notebook-status';
@@ -45,6 +56,8 @@ export function initAISettings({post,getUser,getActive}) {
   const enabled=$('instance-ai-embeddings').checked;
   for(const id of ['model','dimensions']) { $('instance-ai-'+id).disabled=!enabled;$('instance-ai-'+id).required=enabled; }
   $('instance-ai-embedding-options').hidden=!enabled;
+  // Notebook reviews are the ceiling: with them off no notebook is checked.
+  for(const select of $('instance-ai-consistency-notebooks').querySelectorAll('select'))select.disabled=!$('instance-ai-reviews').checked;
  }
  form.addEventListener('change',update);
  async function open() {
@@ -59,6 +72,12 @@ export function initAISettings({post,getUser,getActive}) {
   const request=++version,saved=text=>feedback(status,text,{level:'success'});saved('Saving…');
   const config={revision:state.config.revision,model:$('instance-ai-model').value.trim(),dimensions:Number($('instance-ai-dimensions').value)};
   for(const feature of features)config[feature]=$('instance-ai-'+feature).checked;
+  // Notebooks this list does not show keep their saved modes.
+  config.consistency={...state.config.consistency};
+  for(const select of $('instance-ai-consistency-notebooks').querySelectorAll('select')) {
+   if(select.value==='manual'||select.value==='automatic')config.consistency[select.dataset.notebook]=select.value;
+   else delete config.consistency[select.dataset.notebook];
+  }
   return busy(form,async()=>{const data=await post('/api/organization/action/set_ai_settings',{config,rebuild:$('instance-ai-rebuild').checked});if(request!==version||!getUser()?.admin)return;render(data);saved('AI settings saved for all notebooks.');},
    {controls:event.submitter,report:status,current:()=>request===version});
  };
