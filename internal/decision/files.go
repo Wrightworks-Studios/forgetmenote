@@ -20,7 +20,8 @@ import (
 // The file-based release kept judgment state under jev/: the paid-call ledger in
 // usage.json beside usage.lock, which holds no state, and each named record at
 // jev/<kind>/<name>.json. A file with a temporary prefix is a write that
-// release never renamed into place and never reads.
+// release never renamed into place and never reads. Plans, which later
+// releases write beside version-3 jobs, are records of one more kind.
 const (
 	jevDir        = "jev"
 	usageFile     = "usage.json"
@@ -31,7 +32,7 @@ const (
 	ledgerRecords = 20000
 )
 
-var recordKinds = []string{"citations", "jobs", "notebooks", "notifications", "results", "users"}
+var recordKinds = []string{"citations", "jobs", "notebooks", "notifications", "plans", "results", "users"}
 
 var errLedgerFile = errors.New("invalid judgments usage ledger")
 

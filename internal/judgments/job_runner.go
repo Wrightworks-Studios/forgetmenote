@@ -54,7 +54,7 @@ func (s *Service) checkJudgmentJob(ctx context.Context, job judgmentJob, judge *
 		return err
 	}
 	s.judgmentState.mu.Lock()
-	current, err := s.judgmentState.readJob(job.ID)
+	current, err := s.judgmentState.readJobState(job.ID)
 	s.judgmentState.mu.Unlock()
 	if err == nil && current.Cancelled {
 		return context.Canceled

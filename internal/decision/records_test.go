@@ -198,3 +198,87 @@ func TestRecordRemoveTakesOwnedRecords(t *testing.T) {
 		t.Fatalf("a plain removal took more than its record: %v", names)
 	}
 }
+
+// A change writes the records it writes together under the named record's
+// lock, reading what the transaction wrote; a change that fails writes none
+// of them and returns its own error.
+func TestRecordChangeWritesRecordsTogether(t *testing.T) {
+	db := pgtest.Org(t)
+	records, err := OpenRecords(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("refused")
+	err = records.Change("jobs/a.json", func(tx Tx) error {
+		if err := tx.Write("plans/a.json", listed{N: 1}); err != nil {
+			return err
+		}
+		if err := tx.Write("jobs/a.json", listed{N: 2}); err != nil {
+			return err
+		}
+		return refused
+	})
+	if !errors.Is(err, refused) {
+		t.Fatal("the change's error was not returned", err)
+	}
+	if names, _ := records.List("", 10); len(names) != 0 {
+		t.Fatalf("a failed change wrote %v", names)
+	}
+	err = records.Change("jobs/a.json", func(tx Tx) error {
+		var value listed
+		if err := tx.Read("plans/a.json", &value); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("a missing record read as %v", err)
+		}
+		if err := tx.Write("plans/a.json", listed{N: 1}); err != nil {
+			return err
+		}
+		if err := tx.Read("plans/a.json", &value); err != nil || value.N != 1 {
+			return fmt.Errorf("the transaction did not read its own write: %+v %v", value, err)
+		}
+		return tx.Write("jobs/a.json", listed{N: 2})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan, job listed
+	if records.Read("plans/a.json", &plan) != nil || records.Read("jobs/a.json", &job) != nil || plan.N != 1 || job.N != 2 {
+		t.Fatalf("the change did not write both records: %+v %+v", plan, job)
+	}
+	records.Bytes = 8
+	if err = records.Change("jobs/a.json", func(tx Tx) error { return tx.Write("plans/a.json", listed{State: "too long"}) }); !errors.Is(err, ErrStorage) {
+		t.Fatal("a record past the limit was written", err)
+	}
+}
+
+// Listing with companions reads each record's companion, the record of the
+// same name under the given kind, in the same query; a record without one
+// lists without it.
+func TestRecordListWithReadsCompanions(t *testing.T) {
+	db := pgtest.Org(t)
+	records, err := OpenRecords(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]listed{"jobs/a.json": {State: "queued"}, "jobs/b.json": {State: "paused"}, "plans/a.json": {N: 7}, "plans/c.json": {N: 8}} {
+		if err = records.Write(name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bodies, err := records.ListWith("jobs/", "plans", nil, 10)
+	if err != nil || len(bodies) != 2 {
+		t.Fatalf("listed %+v %v", bodies, err)
+	}
+	var plan listed
+	if bodies[0].Name != "jobs/a.json" || bodies[0].Companion == nil || bodies[0].Companion.Name != "plans/a.json" || bodies[0].Companion.Decode(&plan) != nil || plan.N != 7 {
+		t.Fatalf("the companion of %s is %+v", bodies[0].Name, bodies[0].Companion)
+	}
+	if bodies[1].Name != "jobs/b.json" || bodies[1].Companion != nil {
+		t.Fatalf("a record without a companion listed with %+v", bodies[1].Companion)
+	}
+	if queued, err := records.ListWith("jobs/", "plans", map[string]any{"state": "queued"}, 10); err != nil || len(queued) != 1 || queued[0].Companion == nil {
+		t.Fatalf("matching with companions listed %+v %v", queued, err)
+	}
+	if one, err := records.ListWith("jobs/a.json", "plans", nil, 1); err != nil || len(one) != 1 || one[0].Companion == nil {
+		t.Fatalf("one record with its companion: %+v %v", one, err)
+	}
+}

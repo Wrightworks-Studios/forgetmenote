@@ -271,15 +271,36 @@ buying the same judgment again. Restart leaves an interrupted in-flight review
 available for explicit continuation; already queued work is picked up by the
 scheduler. Model changes require a fresh review instead of mixing model versions.
 
-The judgment orchestration records live by name in the `jev_records` table. The job
-record `jobs/{id}.json` is a version-2 metadata record with stable identity,
-source hashes/classifications, inventory fingerprint, ordered work, cursor,
-verdicts, and the current mutation intent. It contains no accumulated result
-excerpts. Each completed comparison first writes a version-1 checksummed
-`results/{id}-{index}.json` record, then advances the metadata cursor. Both have a 4 MiB per-record resource bound. Lost or malformed result records fail disclosure instead of
-inventing successful output. Result storage survives restart and belongs in a
-database restore. The shared usage ledger remains independently authoritative
-for attempted remote calls, including unknown costs.
+The judgment orchestration records live by name in the `jev_records` table. A job
+is two records, so a checkpoint rewrites only what a run changes. Its plan
+`plans/{id}.json`, written once in the transaction that creates the job, holds
+what runs never change: the notes the job reads with their hashes and
+classifications, the ordered work as planned and, for an organization run, its
+selected notes, targets, scope and paths as planned. The job record
+`jobs/{id}.json`, version 3,
+holds the rest: stable identity, inventory fingerprint, state, counts and
+cursor, the work at the cursor as it stands (its attempt, verdict and current
+mutation intent) and, for an organization run, what each applied action changed
+in its notes and paths since the plan. Neither contains accumulated result
+excerpts; a completed comparison's verdict lives in its result. Each completed
+comparison first writes a version-1 checksummed `results/{id}-{index}.json`
+record, then advances the cursor in the job record. A review's checkpoint so
+writes about a kilobyte however much work the job plans, where the whole job,
+about 200 bytes per planned comparison, was rewritten before; an organization
+run's also carries the changes of its applied actions. The job record and its
+plan are read together in one query and written only under the job record's
+lock, and a list of jobs reads each with its plan in its single query. Every
+record has a 4 MiB resource bound. Lost or malformed result records fail disclosure instead of
+inventing successful output. A version-2 job record from an earlier release,
+which holds the whole job, reads, lists, pages and continues as it is; its first
+change (a checkpoint, Continue or cancellation) writes its notes and work as
+its plan and the rest as a version-3 record, in one transaction. Earlier
+releases cannot read version-3 jobs, and their job lists and notifications fail
+on one: do not downgrade against this data. Job retention and notebook purge
+treat a plan as part of its job; a purge redacts both under the job record's
+lock, so a version-2 job converting meanwhile is redacted whichever runs first. Plans and results survive restart and belong
+in a database restore. The shared usage ledger remains independently
+authoritative for attempted remote calls, including unknown costs.
 
 Job list responses contain summaries. Job detail accepts `offset` and `limit`
 (default 50, maximum 100) and returns `results`, `resultOffset`, `resultTotal`, and

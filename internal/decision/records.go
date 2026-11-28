@@ -113,6 +113,60 @@ func (j *Records) Update(name string, value any, change func(found bool) error) 
 	return err
 }
 
+// Tx reads and writes records in the transaction Change holds.
+type Tx struct {
+	records *Records
+	ctx     context.Context
+	tx      pgx.Tx
+}
+
+// Change runs change in one transaction that holds the named record's lock,
+// so the records change writes, such as a job and the plan only its writers
+// write, are committed together or not at all. Nothing is written when change
+// fails, whose error Change returns as it is.
+func (j *Records) Change(name string, change func(Tx) error) error {
+	if !recordName(name) {
+		return ErrStorage
+	}
+	var refused error
+	err := j.locked(name, func(ctx context.Context, tx pgx.Tx) error {
+		refused = change(Tx{records: j, ctx: ctx, tx: tx})
+		return refused
+	})
+	if refused != nil {
+		return refused
+	}
+	return err
+}
+
+// Read is Records.Read in the transaction, which sees what it wrote.
+func (t Tx) Read(name string, value any) error {
+	if !recordName(name) {
+		return ErrStorage
+	}
+	raw, err := t.records.read(t.ctx, t.tx, name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return os.ErrNotExist
+	}
+	if err != nil || int64(len(raw)) > t.records.limit() || !DecodeRecord(raw, value) {
+		return ErrStorage
+	}
+	return nil
+}
+
+// Write is Records.Write in the transaction. Only the record Change named is
+// locked: write another only where every writer of it holds that lock.
+func (t Tx) Write(name string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil || int64(len(raw)) > t.records.limit() || !recordName(name) {
+		return ErrStorage
+	}
+	if t.records.put(t.ctx, t.tx, name, raw) != nil {
+		return ErrStorage
+	}
+	return nil
+}
+
 // Remove deletes the named record and, in the same transaction, every record
 // whose name starts with one of owned, so what a record owns, such as a job's
 // results, never outlives it. Only the named record's lock is taken.
@@ -147,6 +201,9 @@ func (j *Records) List(prefix string, limit int) ([]string, error) {
 type Body struct {
 	Name string
 	raw  []byte
+	// Companion is the record ListWith read with this one, or nil when there
+	// is none.
+	Companion *Body
 }
 
 // Decode decodes the body as Read decodes a record.
@@ -168,6 +225,13 @@ func (j *Records) ListBodies(prefix string, limit int) ([]Body, error) {
 // fields, as JSON containment (@>) defines it, so a caller looking for a few
 // records does not read every one.
 func (j *Records) ListMatching(prefix string, fields map[string]any, limit int) ([]Body, error) {
+	return j.ListWith(prefix, "", fields, limit)
+}
+
+// ListWith is ListMatching that also reads, in the same query, each record's
+// companion: the record of the same name under kind instead of its own, as
+// plans/{id}.json accompanies jobs/{id}.json. An empty kind reads none.
+func (j *Records) ListWith(prefix, kind string, fields map[string]any, limit int) ([]Body, error) {
 	var match *string
 	if fields != nil {
 		raw, err := json.Marshal(fields)
@@ -179,16 +243,26 @@ func (j *Records) ListMatching(prefix string, fields map[string]any, limit int) 
 	}
 	ctx, cancel := recordContext()
 	defer cancel()
-	rows, err := j.db.Pool.Query(ctx, `SELECT name, body::text FROM jev_records WHERE org = $1 AND starts_with(name, $2) AND ($3::jsonb IS NULL OR body @> $3::jsonb) ORDER BY name LIMIT $4`, j.db.Org, prefix, match, limit+1)
+	rows, err := j.db.Pool.Query(ctx, `SELECT r.name, r.body::text, c.name, c.body::text FROM jev_records r
+		LEFT JOIN jev_records c ON $5 <> '' AND c.org = r.org AND c.name = $5 || substr(r.name, strpos(r.name, '/'))
+		WHERE r.org = $1 AND starts_with(r.name, $2) AND ($3::jsonb IS NULL OR r.body @> $3::jsonb) ORDER BY r.name LIMIT $4`, j.db.Org, prefix, match, limit+1, kind)
 	if err != nil {
 		return nil, ErrStorage
 	}
 	bodies, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Body, error) {
 		var body Body
-		err := row.Scan(&body.Name, &body.raw)
+		var companion *string
+		var companionRaw []byte
+		err := row.Scan(&body.Name, &body.raw, &companion, &companionRaw)
 		// A body past the limit is listed but, as Read does, refuses to decode.
 		if int64(len(body.raw)) > j.limit() {
 			body.raw = nil
+		}
+		if companion != nil {
+			body.Companion = &Body{Name: *companion, raw: companionRaw}
+			if int64(len(companionRaw)) > j.limit() {
+				body.Companion.raw = nil
+			}
 		}
 		return body, err
 	})

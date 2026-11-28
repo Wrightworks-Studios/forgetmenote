@@ -10,7 +10,7 @@ import (
 )
 
 // Judgments keep every job that can still run and a bounded history of finished
-// ones: retention removes a finished job, with its results, once it is
+// ones: retention removes a finished job, with its plan and results, once it is
 // judgmentJobRetention old or judgmentKeptJobs newer finished jobs exist.
 const (
 	judgmentKeptJobs     = 500
@@ -46,7 +46,7 @@ func (s *Service) pruneJudgmentJobs(now time.Time) (int, error) {
 			if i < judgmentKeptJobs && !judgmentJobTime(job).Before(cutoff) {
 				continue
 			}
-			if err := s.judgmentState.records.Remove(jobName(job.ID), jobResultsPrefix(job.ID)); err != nil {
+			if err := s.judgmentState.records.Remove(jobName(job.ID), planName(job.ID), jobResultsPrefix(job.ID)); err != nil {
 				return removed, err
 			}
 			removed++
