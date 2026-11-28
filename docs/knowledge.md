@@ -297,6 +297,20 @@ with an empty configuration, so the version never restarts. The same
 model/splitter/configuration identity, content reuse, ranking and citations
 remain authoritative.
 
+The set keeps the vectors of passages that no current note holds any more:
+they are the [history](#searching-history) index, which history search by
+meaning uses and which the history worker would otherwise embed again, and an
+earlier wording that comes back reuses its vector. Only the index budget
+(`FMN_LIMIT_INDEX_BYTES`, 512 MiB by default, about 43,000 vectors of 768
+dimensions per notebook) drops them, in no particular order, to make room for
+current passages; a rebuild or a purge drops them too. Measured on a synthetic
+notebook of 60 notes of eight sections, edited one section of six notes at a
+time over 30 rounds and then five notes emptied from the Trash
+(`BenchmarkVectorRetention`): 720 vectors for 495 current passages, 164 of
+earlier wordings that history search reaches, and 61 of the emptied notes'
+versions, which no search returns but which the history index still counts
+and embeds.
+
 A stored vector that fails validation fails closed for this notebook's retrieval
 and is retained for diagnosis. Ordinary notebook reads and other notebooks
 remain available. Restore the database from a backup, or rebuild the index to
