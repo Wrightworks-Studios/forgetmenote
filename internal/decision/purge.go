@@ -17,19 +17,25 @@ import (
 // notebook purge cleans what quoted the purged content outside it: a record
 // that names the notebook as a project or notebook anywhere in its body, such
 // as its jobs, settings and citation checks, and the plans and results of its
-// jobs. fn returns the record's new body and whether it changed. With write, each
-// changed record is written back under its lock, after fn runs again on the
-// body the lock found; otherwise nothing changes. A job's plan and results are
-// written only under the job's lock, so they are redacted in the job's
-// transaction, read there whether or not they existed when the records were
-// listed. It returns how many records fn changed. A record fn refuses is left
-// as it was; the others are still redacted, and the error says how many were
-// refused. No record's content is returned or logged.
+// jobs. fn returns the record's new body and whether it changed. With write,
+// each changed record is written back under its lock, after fn runs again on
+// the body the lock found; otherwise nothing changes. A job's plan and results
+// are written only under the job's lock: the job and its plan are redacted in
+// one transaction under it, then its results, read then whether or not they
+// existed when the records were listed, in batches of redactBatch, each a
+// transaction under it too. When the job's own transaction fails, its results
+// are left for a later run, as the job's runners could still write. It
+// returns how many records fn changed. A record fn refuses is left as it was;
+// the others are still redacted, and the error says how many were refused.
+// Failed transactions are reported and the others still run, but after
+// redactFailures in a row, or once ctx ends, it stops and says how many
+// records it did not reach; running it again redacts them. No record's
+// content is returned or logged.
 func (j *Records) RedactNotebook(ctx context.Context, notebook string, fn func([]byte) ([]byte, bool, error), write bool) (int, error) {
 	return j.redactNotebook(ctx, notebook, fn, nil, write)
 }
 
-// PurgeNotebook is RedactNotebook writing. In the transaction that redacts a
+// PurgeNotebook is RedactNotebook writing. In the transactions that redact a
 // job of the notebook, under the job's lock, finish sees each of the job's
 // records, the job's own and the plan and results it owns, as it was and as
 // fn left it, and returns the body to write: one that ends the job's work, so
@@ -63,16 +69,27 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 	changed, skipped := 0, 0
 	var refusal error
 	var failed []error
-	tally := func(written int, refused []error, err error) {
+	consecutive := 0
+	// tally counts one transaction's outcome and reports whether to go on.
+	tally := func(written int, refused []error, err error) bool {
 		changed += written
 		for _, err := range refused {
 			skipped, refusal = skipped+1, err
 		}
-		if err != nil {
-			failed = append(failed, err)
+		if err == nil {
+			consecutive = 0
+			return true
 		}
+		failed = append(failed, err)
+		consecutive++
+		return consecutive < redactFailures
 	}
-	for _, name := range names {
+	reached := len(names)
+	for i, name := range names {
+		if ctx.Err() != nil || consecutive >= redactFailures {
+			reached = i
+			break
+		}
 		if !recordName(name) {
 			continue
 		}
@@ -83,7 +100,7 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 			if write {
 				found, err := members(ctx, j.db.Pool, "")
 				if err != nil {
-					failed = append(failed, ErrStorage)
+					tally(0, nil, ErrStorage)
 					continue
 				}
 				if len(found) == 0 {
@@ -108,35 +125,54 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 		// their work, each in a transaction holding the job's lock. The job and
 		// its plan are redacted, and finished, first: a writer that read the
 		// job before is refused after that, so the results it wrote before are
-		// all there to redact, in batches, each under the job's lock. A batch
-		// that fails leaves the job finished; the next run redacts the rest.
+		// all there to redact, in batches, each under the job's lock. When that
+		// first transaction fails the job is not finished, and its results,
+		// which its runner could still write, are left for the next run.
 		written, refused, _, _, err := j.redactMembers(ctx, name, jobAndPlan(j, name, "plans/"+id), "", fn, finish, write)
-		tally(written, refused, err)
+		if !tally(written, refused, err) || err != nil {
+			continue
+		}
 		results := resultsOf(j, "results/"+strings.TrimSuffix(id, ".json")+"-")
 		for after := ""; ; {
+			if ctx.Err() != nil {
+				break
+			}
 			written, refused, read, last, err := j.redactMembers(ctx, name, results, after, fn, finish, write)
-			tally(written, refused, err)
-			if read < redactBatch || last == "" {
+			if !tally(written, refused, err) || read < redactBatch || last == "" {
 				break
 			}
 			after = last
 		}
+		if ctx.Err() != nil || consecutive >= redactFailures {
+			reached = i
+			break
+		}
+	}
+	var errs []error
+	if skipped > 0 {
+		errs = append(errs, fmt.Errorf("%d judgment records cannot be redacted and are left as they are", skipped), refusal)
 	}
 	if len(failed) > 0 {
-		failure := fmt.Errorf("%d judgment record transactions failed: %w", len(failed), errors.Join(failed...))
-		if skipped > 0 {
-			return changed, errors.Join(fmt.Errorf("%d judgment records cannot be redacted and are left as they are", skipped), refusal, failure)
+		what := "transactions"
+		if !write {
+			what = "reads"
 		}
-		return changed, failure
+		errs = append(errs, fmt.Errorf("%d judgment record %s failed: %w", len(failed), what, errors.Join(failed...)))
 	}
-	if skipped > 0 {
-		return changed, errors.Join(fmt.Errorf("%d judgment records cannot be redacted and are left as they are", skipped), refusal)
+	if reached < len(names) {
+		errs = append(errs, fmt.Errorf("%d of the notebook's %d judgment records were not reached; run the purge again to redact them", len(names)-reached, len(names)))
+	}
+	if len(errs) > 0 {
+		return changed, errors.Join(errs...)
 	}
 	return changed, nil
 }
 
-// redactBatch is how many results of a job one transaction redacts.
+// redactBatch is how many results of a job one transaction redacts, and
+// redactFailures how many failed transactions in a row stop a redaction.
 var redactBatch = 64
+
+const redactFailures = 3
 
 // members reads, through q, the records one transaction redacts, the next
 // ones after a name where they come in batches.
@@ -224,15 +260,16 @@ func (j *Records) redactMembers(ctx context.Context, name string, find members, 
 	}
 	if !write {
 		if err = redact(ctx, j.db.Pool, nil); err != nil {
-			err = ErrStorage
+			written, refused, err = 0, nil, ErrStorage
 		}
 		return
 	}
-	err = j.locked(name, func(ctx context.Context, tx pgx.Tx) error {
+	err = j.lockedIn(ctx, name, func(ctx context.Context, tx pgx.Tx) error {
 		return redact(ctx, tx, func(name string, raw []byte) error { return j.put(ctx, tx, name, raw) })
 	})
 	if err != nil {
-		written = 0
+		// Nothing it decided was committed.
+		written, refused = 0, nil
 	}
 	return
 }
