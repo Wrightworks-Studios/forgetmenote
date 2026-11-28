@@ -1450,10 +1450,28 @@ class AllNotebooksTest(ExportTest):
         self.assertIn('Verified snapshot', result.stderr, 'one bad notebook stopped verifying the others')
         bundle.write_bytes(original)
         self.assertEqual(self.run_worker('--verify').returncode, 0)
-        # A notebook without snapshots yet fails verification too.
+
+    def test_verify_creates_nothing_and_reports_a_notebook_not_yet_backed_up(self):
+        self.assertEqual(self.run_worker('--once').returncode, 0)
+        # A notebook the worker has not reached yet: --verify, which may run as
+        # another user beside the worker, must not make its state directory.
         self.new_export('later')
-        self.assertEqual(self.run_worker('--verify').returncode, 1)
-        self.assertFalse((self.nas / 'later').exists(), '--verify changed the destination')
+        state = self.root / 'state'
+        def entries(root):
+            return {str(p.relative_to(root)): (p.stat().st_size, p.stat().st_mtime_ns) if p.is_file() else None
+                    for p in root.rglob('*')}
+        before, destination = entries(state), entries(self.nas)
+        result = self.run_worker('--verify')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(entries(state), before, '--verify changed the worker state')
+        self.assertEqual(entries(self.nas), destination, '--verify changed the destination')
+        self.assertIn('later is not backed up yet', result.stderr)
+        self.assertEqual(len(re.findall('Verified snapshot', result.stderr)), 2, result.stderr)
+        # Nor does it make the state directory itself.
+        shutil.rmtree(state)
+        result = self.run_worker('--verify')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(state.exists(), '--verify made the state directory')
 
     def test_purges_and_retention_stay_within_each_notebook(self):
         worker = self.worker()

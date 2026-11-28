@@ -318,6 +318,9 @@ For [every notebook](#every-notebook), each notebook's `status.json` is in
 status, last snapshot and error, with `status` `error` when any notebook failed.
 `--once` snapshots every notebook and `--verify` checks every notebook's newest
 snapshot; each exits 1 when any notebook fails, or when `exports` holds none.
+`--verify` creates no state, not even a notebook's directory, so running it as
+another user beside the worker leaves nothing the worker cannot write; a notebook
+the worker has no state for yet is reported as not backed up yet and fails it.
 
 ## Managed drive snapshots
 

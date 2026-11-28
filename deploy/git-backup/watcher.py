@@ -1273,7 +1273,6 @@ class ExportSnapshots:
         return sorted(names)
 
     def backup(self, name):
-        (self.state_dir / name).mkdir(mode=0o700, exist_ok=True)
         return SnapshotBackup({**self.config, 'repository': str(self.exports / (name + '.git')),
                                'state_dir': str(self.state_dir / name), 'notebook': name}, subfolder=True)
 
@@ -1312,6 +1311,7 @@ class ExportSnapshots:
             if backup is not None and backup.identity() != backup.git_identity:
                 backup = None  # rebuilt, as after a purge: start again with the new export
             if backup is None:
+                (self.state_dir / name).mkdir(mode=0o700, exist_ok=True)
                 backup = self.active[name] = self.backup(name)
                 self.broken.pop(name, None)
                 force = True
@@ -1373,18 +1373,26 @@ class ExportSnapshots:
 
     def verify(self):
         """Download and check the newest snapshot of every notebook; true only
-        when every one verifies."""
+        when every one verifies. It creates nothing, not even a notebook's
+        state directory, which the worker makes with its first snapshot: run
+        as another user beside the worker, it must leave nothing the worker
+        cannot write to. Only its temporary downloads use the notebook's
+        existing state directory."""
         names = self.notebooks()
         if not names:
             logging.error('No notebook exports to verify in %s', self.exports)
             return False
         verified = True
         for name in names:
-            try:
-                ok = self.backup(name).verify()
-            except Exception as error:
-                logging.error('Cannot verify the snapshots of %s: %s', name, str(error) or type(error).__name__)
+            if not (self.state_dir / name).is_dir():
+                logging.error('Notebook %s is not backed up yet: the worker has no state for it', name)
                 ok = False
+            else:
+                try:
+                    ok = self.backup(name).verify()
+                except Exception as error:
+                    logging.error('Cannot verify the snapshots of %s: %s', name, str(error) or type(error).__name__)
+                    ok = False
             verified = ok and verified
         return verified
 
@@ -1883,12 +1891,15 @@ def main():
                 raise ValueError('Resume managed backups through Notebook settings')
             backup.blocked = False
             backup.error = None
-        backup.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         if args.verify:
             # Read-only, so it runs beside the worker that holds the state lock.
             if not hasattr(backup, 'verify'):
                 raise ValueError('--verify needs snapshot or instance mode')
+            # Every notebook's verify creates no state, its state directory included.
+            if not isinstance(backup, ExportSnapshots):
+                backup.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             return 0 if backup.verify() else 1
+        backup.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (backup.state_dir / 'worker.lock').open('a') as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
