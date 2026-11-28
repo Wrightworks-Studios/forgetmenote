@@ -102,8 +102,9 @@ type historyCache struct {
 // file is missing, invalid or from before a purge, which a scan then builds
 // again. It fails when the store cannot answer, keeping the file, and as a
 // conflict when the catalog, the notebook's purge or its visibility changed
-// while it read the text. The caller holds mu and historyScan; mu is
-// released for that read, which may reach FMN_LIMIT_HISTORY_BYTES.
+// while it read the text; either way the catalog stays unloaded. The caller
+// holds mu and historyScan; mu is released for that read, which may reach
+// FMN_LIMIT_HISTORY_BYTES.
 func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	if e.historyLoaded && e.history.Visibility == visibility {
 		return nil
@@ -165,6 +166,10 @@ func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	if e.historyRead != nil {
 		read = e.historyRead
 	}
+	// Until the text is installed the catalog is not loaded: status reports
+	// history as scanning, and another load waits for historyScan.
+	e.historyLoaded = false
+	generation := e.historyGeneration
 	e.mu.Unlock()
 	cache.Blobs, err = read(ctx, slices.Sorted(maps.Keys(blobs)), maxHistoryBytes())
 	e.mu.Lock()
@@ -172,26 +177,25 @@ func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	// file, as one on another gateway does, and the notebook's visibility may
 	// have changed.
 	current, statErr := os.Lstat(file)
-	if !e.historyLoaded || e.history.Visibility != visibility || e.state.Purge != cache.Purge || statErr != nil || !sameKnowledgeFile(info, current) {
-		e.historyLoaded = false
+	if e.historyGeneration != generation || e.state.Purge != cache.Purge || statErr != nil || !sameKnowledgeFile(info, current) {
 		return fmt.Errorf("the history catalog changed while it was loaded; retry: %w", workspace.ErrConflict)
 	}
 	if now, visibilityErr := e.Store.HistoryVisibilityID(ctx); visibilityErr != nil || now != visibility {
-		e.historyLoaded = false
 		return errors.Join(fmt.Errorf("note visibility changed while the history catalog was loaded; retry: %w", workspace.ErrConflict), visibilityErr)
 	}
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) || errors.Is(err, workspace.ErrForbidden) {
-		// A version the notebook does not hold, or text past the budget.
+		// A version the notebook does not hold, or text past the budget: the
+		// empty catalog stands, and a scan builds it again.
+		e.historyLoaded = true
 		return nil
 	}
 	if err != nil {
-		e.historyLoaded = false
 		return err
 	}
 	for _, blob := range cache.Blobs {
 		cache.bytes += len(blob.Content)
 	}
-	e.history = cache
+	e.history, e.historyLoaded = cache, true
 	return nil
 }
 

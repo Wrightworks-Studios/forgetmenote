@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -292,5 +293,47 @@ func TestHistoryLoadDropsACatalogThatChangedMeanwhile(t *testing.T) {
 	result, err := e.HybridSearch(ctx, historyQuery("observation"))
 	if err != nil || len(result.Matches) != 1 || result.Matches[0].Revision != original.Revision {
 		t.Fatalf("the rebuilt catalog: %+v %v", result, err)
+	}
+}
+
+// While a catalog's text is read, the engine reports history as scanning,
+// not as a complete catalog with no versions, and a search that asks for
+// history meanwhile waits for that load instead of starting another.
+func TestHistoryStatusWhileACatalogLoads(t *testing.T) {
+	e, original := reopenedWithHistory(t)
+	ctx := context.Background()
+	entered, release := heldHistoryRead(e)
+	held := e.historyRead
+	var reads atomic.Int32
+	e.historyRead = func(ctx context.Context, blobs []string, limit int) (map[string]workspace.SnapshotFile, error) {
+		reads.Add(1)
+		return held(ctx, blobs, limit)
+	}
+	searches := make(chan HybridResult, 2)
+	search := func() {
+		result, err := e.HybridSearch(ctx, historyQuery("observation"))
+		if err != nil {
+			t.Error(err)
+		}
+		searches <- result
+	}
+	go search()
+	<-entered
+	go search()
+	pending, err := e.Pending(ctx, 32)
+	close(release)
+	for range 2 {
+		if result := <-searches; len(result.Matches) != 1 || result.Matches[0].Revision != original.Revision {
+			t.Errorf("history search: %+v", result)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := pending.Status.History; h == nil || h.State != "scanning" {
+		t.Fatalf("history while its catalog loads: %+v", h)
+	}
+	if n := reads.Load(); n != 1 {
+		t.Fatalf("the catalog's text was read %d times", n)
 	}
 }

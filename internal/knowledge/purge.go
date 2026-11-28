@@ -204,6 +204,7 @@ func (e *Engine) forgetDerived() {
 	e.referenceRevision, e.referenceVisibility, e.referenceLinks = "", "", nil
 	e.mapCache = nil
 	e.history = historyCache{}
+	e.historyGeneration++
 	e.historyLoaded, e.historyDirty = false, false
 	e.historyFailure, e.historyPersistFailure = "", ""
 	RemoveDerivedFiles(e.dir)
