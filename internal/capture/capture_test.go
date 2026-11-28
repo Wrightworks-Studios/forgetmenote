@@ -801,3 +801,32 @@ func TestACaptureCopiesRepositorySourceFiles(t *testing.T) {
 		t.Fatalf("the manifest does not report the retired generation: %+v", m.Excluded)
 	}
 }
+
+// A capture copies nothing the application rebuilds or no longer reads:
+// each notebook's history catalog and note map, a gateway's working space and
+// Python environments, and the state files of the file-based release.
+func TestACaptureLeavesOutDerivedCachesAndOldStateFiles(t *testing.T) {
+	in := newInstance(t)
+	in.write("notes", map[string]string{"keep.md": "Unrelated.\n"})
+	derived := []string{
+		"projects/notes/cache/history.json", "projects/notes/note-map.json", "projects/notes/cache/semantic.bin",
+		"projects/notes/knowledge.json", "cache/exports/bundle", "automations/python/ready", "catalog.json",
+		"chat/users/a/conversations/b/state.json", "jev/usage.json", "oauth.json",
+	}
+	for _, rel := range derived {
+		path := filepath.Join(in.data, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := in.startCapture(capture.Options{})
+	r.finish()
+	for _, rel := range derived {
+		if _, err := os.Lstat(filepath.Join(r.out, "data", filepath.FromSlash(rel))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the capture copied %s: %v", rel, err)
+		}
+	}
+}

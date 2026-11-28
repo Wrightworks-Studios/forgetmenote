@@ -31,12 +31,20 @@ func TestContainerHistoryRepairsPreFeatureCachedMetadata(t *testing.T) {
 	if err = json.Unmarshal(raw, &legacy); err != nil {
 		t.Fatal(err)
 	}
-	legacy["version"] = 2
-	for _, value := range legacy["blobs"].(map[string]any) {
-		metadata := value.(map[string]any)["metadata"].(map[string]any)
+	// Earlier catalogs copied each version's text and metadata, here as a
+	// release before container classification wrote them.
+	legacy["version"] = 3
+	blobs := map[string]any{}
+	for id, file := range e.history.Blobs {
+		var value map[string]any
+		raw, _ := json.Marshal(file)
+		json.Unmarshal(raw, &value)
+		metadata := value["metadata"].(map[string]any)
 		delete(metadata, "container")
 		delete(metadata, "containerError")
+		blobs[id] = value
 	}
+	legacy["blobs"] = blobs
 	raw, _ = json.Marshal(legacy)
 	if err = os.WriteFile(filepath.Join(e.dir, "cache", "history.json"), raw, 0600); err != nil {
 		t.Fatal(err)

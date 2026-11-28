@@ -19,6 +19,7 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -97,6 +98,8 @@ type Source struct {
 	// the file-based release kept them at. It is nil while blob storage is this
 	// data directory, which already holds them there.
 	Blobs blob.Store
+	// read records the paths Read read since Taken.
+	read map[string]bool
 }
 
 // OpenSource holds the directory's catalog.lock, which every file-based process
@@ -126,12 +129,66 @@ func OpenSource(dir string) (*Source, error) {
 	return &Source{root: root, lock: lock}, nil
 }
 
+// Inspect opens dir for reading without its catalog.lock, which a serving
+// gateway holds: for a report on files no process of the current release
+// reads or writes. It never removes anything.
+func Inspect(dir string) (*Source, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Source{root: root}, nil
+}
+
 // Dir is the directory's path, for an owner package that keeps a file there.
 func (s *Source) Dir() string { return s.root.Name() }
 
 func (s *Source) Close() error {
-	s.lock.Close()
+	if s.lock != nil {
+		s.lock.Close()
+	}
 	return s.root.Close()
+}
+
+// Taken returns, sorted, the paths Read read since the last call, and
+// forgets them. ImportBlob's files are not among them: they are blob objects,
+// which a data directory that is the blob store still holds.
+func (s *Source) Taken() []string {
+	files := slices.Sorted(maps.Keys(s.read))
+	s.read = nil
+	return files
+}
+
+// Lstat describes rel without following a symbolic link.
+func (s *Source) Lstat(rel string) (fs.FileInfo, error) {
+	if err := valid(rel); err != nil {
+		return nil, err
+	}
+	return s.root.Lstat(rel)
+}
+
+// Walk walks the tree at rel, as fs.WalkDir does, without following
+// symbolic links; an absent rel walks nothing.
+func (s *Source) Walk(rel string, fn fs.WalkDirFunc) error {
+	if err := valid(rel); err != nil {
+		return err
+	}
+	if _, err := s.root.Lstat(rel); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return fs.WalkDir(s.root.FS(), rel, fn)
+}
+
+// Remove removes the file or empty directory rel, only while s holds the
+// directory's catalog.lock.
+func (s *Source) Remove(rel string) error {
+	if err := valid(rel); err != nil {
+		return err
+	}
+	if s.lock == nil {
+		return errors.New("the data directory is not locked; stop every process that serves it")
+	}
+	return s.root.Remove(rel)
 }
 
 // Read returns a regular file's content, or fs.ErrNotExist.
@@ -149,6 +206,10 @@ func (s *Source) Read(rel string) ([]byte, error) {
 	if info.Size() > MaxFile {
 		return nil, fmt.Errorf("%s exceeds %d MiB", rel, MaxFile>>20)
 	}
+	if s.read == nil {
+		s.read = map[string]bool{}
+	}
+	s.read[rel] = true
 	return s.root.ReadFile(rel)
 }
 

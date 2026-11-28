@@ -41,7 +41,7 @@ func TestHistoricalSearchFindsRemovedPassageWithoutChangingCurrentSearch(t *test
 func historyQuery(text string) HybridQuery {
 	return HybridQuery{SearchQuery: SearchQuery{Text: text, Scope: "history"}, Mode: "text"}
 }
-func fillIndex(t *testing.T, e *Engine, scope string) int {
+func fillIndex(t testing.TB, e *Engine, scope string) int {
 	t.Helper()
 	count := 0
 	for attempts := 0; attempts < 100; attempts++ {

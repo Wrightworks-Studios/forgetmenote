@@ -434,7 +434,9 @@ backups. Some refusals ask the operator to act first:
   an instance with `personal-connections/credentials.enc` needs that
   configuration when it imports or exports.
 - Files the file-based release never reads, such as lock files and the
-  temporaries an interrupted write left, stay behind, as do a source job's
+  temporaries an interrupted write left, stay behind (until
+  [`admin storage leftovers`](#reclaiming-the-file-based-releases-files)
+  removes them), as do a source job's
   conversion scratch, an interrupted admission or retirement (`.staging-<id>`,
   `.retired-<id>`) and a job directory without a manifest; a gateway whose
   data directory holds them removes them when it opens, as that release did.
@@ -460,6 +462,61 @@ copy the export over it. Removing first matters:
 a record deleted after the cutover would otherwise return from the files the
 import left in place. The export does not revoke a managed backup lease that is
 still active; its GitHub token expires within the hour it was minted for.
+
+### Reclaiming the file-based release's files
+
+The import copies files and leaves them where they are, so the stopped release
+can restart on them. Once the instance serves from Postgres no release reads
+them again: no capture copies them, a stopped backup of the data directory
+copies them every time, and no [purge](purge.md) reaches them, although they
+hold notebook text in proposals and semantic vectors and private chats. On an
+instance that ran for weeks before its cutover they can be a large share of
+the data directory (a notebook's `cache/semantic.bin` alone holds about 3 KB
+per passage). `forgetmenote admin storage leftovers` lists them, one JSON line
+per file with its `path`, `bytes`, `modified` time, `area`, `status` and
+`reason`, and a last `summary` line; `-apply` removes what it lists as `would
+remove`. Without `-apply` nothing changes, and the report runs beside a serving
+gateway; `-apply` takes the data directory's `catalog.lock`, so it refuses
+until every process of the instance, of any release, has stopped:
+
+```sh
+docker compose run --rm -T forgetmenote admin storage leftovers        # report
+docker compose stop forgetmenote
+docker compose run --rm -T forgetmenote admin storage leftovers -apply
+docker compose start forgetmenote
+```
+
+- **What goes.** Every file the import reads: the command imports each area
+  again, into a scratch org of a transaction it rolls back, so the importers
+  themselves decide, with their checks of today. Beside them go that release's
+  lock files and unfinished writes' temporaries (`chat/.lock`, `.chat-*`,
+  `jev/usage.lock`, `quicknotes/quicknotes.lock`, `automations/.pending-*`
+  and the like), the catalog's migration baselines (`catalog.v1.json`,
+  `catalog.pre-*.json`), a notebook's `cache/semantic.json` that it never read
+  beside `semantic.bin`, and the directories this empties (`chat/`, `jev/`,
+  `quicknotes/`, `owner-state/`, `personal-connections/`, a notebook's
+  `proposal-archive/`).
+- **Only after this database imported them.** The database must keep the
+  newest receipt of `catalog.json` exactly as the import wrote it. A receipt
+  never changes once written, and the database keeps the newest 10,000, so
+  only the import of these files leaves it so: an instance that started on
+  them without importing them, or a file-based release that changed the
+  catalog after the import, wrote another receipt under that number. Otherwise
+  nothing is removed and the command fails, naming the receipt; when the
+  database no longer keeps it, compare the files with the report you kept from
+  the import and remove them by hand. The import was one transaction, so the
+  receipt shows that every area was imported with it.
+- **What stays.** Every file of an area that the import would refuse today,
+  each with the refusal; a file in an area's directory that no import reads;
+  source jobs and repository sources, whose files are blob objects and caches
+  of the current release (`repository-sources/<notebook>/state.json` stays,
+  a few kilobytes); `catalog.lock`, which serving gateways hold;
+  `automations/python`; each notebook's note map and history caches; and
+  everything else the current release, a capture or a restore reads.
+- **Recovery.** A rollback still runs `export-files` from the database, and
+  removes these files first anyway ([above](#moving-file-state)). Backups taken
+  before the cleanup still hold them. The catalog goes last, `catalog.json` at
+  the very end, so a cleanup that stopped part way runs again.
 
 ## Outgoing paused
 
