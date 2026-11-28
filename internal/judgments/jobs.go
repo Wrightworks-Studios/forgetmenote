@@ -533,12 +533,42 @@ func (s *Service) judgmentJobControl(w http.ResponseWriter, r *http.Request) {
 // judgmentBatch is how long one run of a review lasts before it yields.
 const judgmentBatch = 2 * time.Minute
 
+// retryWork records a new attempt for work not yet judged, as Continue does,
+// so a retry never repeats an attempt the ledger may hold.
+func retryWork(work *judgmentJobWork) {
+	if work.Verdict != "" {
+		return
+	}
+	work.Attempt++
+	if a := work.Organization; a != nil && a.Answers == nil {
+		a.Attempted = false
+	}
+}
+
 // One durable review advances at a time. Provider concurrency alone would still
 // allow every queued review to load its full pinned source set into memory.
 func (s *Service) launchJudgmentJob(id string, explicit bool) {
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	if s.judgmentState.closed || s.judgmentState.active["job:"+id] != nil || s.outgoing.Paused() {
+	if s.judgmentState.closed || s.outgoing.Paused() {
+		return
+	}
+	if s.judgmentState.active["job:"+id] != nil {
+		if explicit {
+			// A runner a purge stopped may still be waiting for its paid call:
+			// the job is queued instead, and runs once that runner leaves, as its
+			// gateway then launches the next queued job.
+			s.judgmentState.updateJob(id, func(job *judgmentJob) error {
+				if job.Cancelled || job.State != "paused" {
+					return errJudgmentJobIdle
+				}
+				if job.Cursor < len(job.Work) {
+					retryWork(&job.Work[job.Cursor])
+				}
+				job.State, job.UpdatedAt = "queued", chat.Now()
+				return nil
+			})
+		}
 		return
 	}
 	busy := false
@@ -549,11 +579,8 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 		if job.Cancelled || job.State == "completed" || job.State == "failed" || !explicit && job.State != "queued" {
 			return errJudgmentJobIdle
 		}
-		if explicit && job.State != "queued" && job.Cursor < len(job.Work) && job.Work[job.Cursor].Verdict == "" {
-			job.Work[job.Cursor].Attempt++
-			if a := job.Work[job.Cursor].Organization; a != nil && a.Answers == nil {
-				a.Attempted = false
-			}
+		if explicit && job.State != "queued" && job.Cursor < len(job.Work) {
+			retryWork(&job.Work[job.Cursor])
 		}
 		job.State = "running"
 		if busy {
