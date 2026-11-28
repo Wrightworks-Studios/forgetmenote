@@ -12,7 +12,6 @@ import (
 	"forgetmenote/internal/workspace"
 	"log/slog"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -98,81 +97,17 @@ type judgmentJob struct {
 	Work         []judgmentJobWork   `json:"work"`
 	Cursor       int                 `json:"cursor"`
 	Model        string              `json:"model"`
+	// Current and Advances are how a version-3 record holds the work at the
+	// cursor and what applied organization actions changed since the plan
+	// (job_store.go). A loaded job has Current in Work and keeps Advances,
+	// already applied to its notes and paths.
+	Current  *judgmentJobWork      `json:"current,omitempty"`
+	Advances []organizationAdvance `json:"advances,omitempty"`
 }
 
 func jobName(id string) string { return "jobs/" + id + ".json" }
 
 func judgmentJobID(id string) bool { return len(id) == 64 && !strings.ContainsAny(id, "/\\.") }
-
-func validJudgmentJob(id string, job judgmentJob) error {
-	if job.Version != 2 || job.ID != id || job.Owner == "" || job.AccountID == "" || job.Project == "" || job.RequestHash == "" || job.Inventory == "" || job.Model == "" || job.Notes == nil || job.Work == nil || job.Total != len(job.Work) || job.Cursor < 0 || job.Cursor > job.Total || job.Examined != job.Cursor {
-		return decision.ErrStorage
-	}
-	switch job.State {
-	case "queued", "running", "paused", "completed", "cancelled", "failed":
-	default:
-		return decision.ErrStorage
-	}
-	return nil
-}
-
-func (j *judgmentState) readJob(id string) (judgmentJob, error) {
-	var job judgmentJob
-	if !judgmentJobID(id) {
-		return job, chat.ErrNotFound
-	}
-	if err := j.read(jobName(id), &job); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return job, chat.ErrNotFound
-		}
-		return job, err
-	}
-	return job, validJudgmentJob(id, job)
-}
-
-// updateJob changes a stored job while holding its record, so a cancellation
-// or checkpoint committed through another gateway is never overwritten, and
-// returns the job as stored.
-func (j *judgmentState) updateJob(id string, change func(*judgmentJob) error) (judgmentJob, error) {
-	var job judgmentJob
-	if !judgmentJobID(id) {
-		return job, chat.ErrNotFound
-	}
-	err := j.update(jobName(id), &job, func(found bool) error {
-		if !found {
-			return chat.ErrNotFound
-		}
-		if err := validJudgmentJob(id, job); err != nil {
-			return err
-		}
-		return change(&job)
-	})
-	return job, err
-}
-
-// insertJob stores a new job unless its operation already has one, which it
-// returns instead, refusing a different request under the same operation.
-// admit runs only for a new job, while its record is held.
-func (j *judgmentState) insertJob(job judgmentJob, admit func() error) (judgmentJob, error) {
-	var stored judgmentJob
-	err := j.update(jobName(job.ID), &stored, func(found bool) error {
-		if !found {
-			if err := admit(); err != nil {
-				return err
-			}
-			stored = job
-			return nil
-		}
-		if err := validJudgmentJob(job.ID, stored); err != nil {
-			return err
-		}
-		if stored.RequestHash != job.RequestHash {
-			return workspace.ErrConflict
-		}
-		return nil
-	})
-	return stored, err
-}
 
 func (j *judgmentState) jobIDs() ([]string, error) {
 	names, err := j.records.List("jobs/", judgmentJobLimit)
@@ -196,7 +131,7 @@ func (j *judgmentState) jobIDs() ([]string, error) {
 func (s *Service) saveJudgmentJob(job *judgmentJob) error {
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	_, err := s.judgmentState.updateJob(job.ID, func(current *judgmentJob) error {
+	return s.judgmentState.replaceJob(job, func(current judgmentJob) error {
 		if current.Cancelled {
 			return context.Canceled
 		}
@@ -204,10 +139,8 @@ func (s *Service) saveJudgmentJob(job *judgmentJob) error {
 		job.Examined = job.Cursor
 		job.Remaining = job.Total - job.Cursor
 		job.UpdatedAt = chat.Now()
-		*current = *job
 		return nil
 	})
-	return err
 }
 
 // settleJudgmentJob records where a runner stopped, in the state and message the
@@ -338,7 +271,7 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 	if err != nil {
 		return empty, err
 	}
-	job.Version = 2
+	job.Version = judgmentJobVersion
 	job.ID = id
 	job.RequestHash = requestHash
 	job.Project = project

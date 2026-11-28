@@ -25,7 +25,7 @@ func jobResultsPrefix(id string) string { return "results/" + id + "-" }
 func (s *Service) writeJudgmentResult(job judgmentJob, result judgmentJobResult) error {
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	current, err := s.judgmentState.readJob(job.ID)
+	current, err := s.judgmentState.readJobState(job.ID)
 	if err != nil {
 		return err
 	}

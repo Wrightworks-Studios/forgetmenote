@@ -97,7 +97,7 @@ func (s *Service) notifications(ctx context.Context, user string) ([]judgmentNot
 		stored, e := s.readJudgmentResults(job)
 		if e != nil {
 			// Retention may have removed the job since it was listed.
-			if _, gone := s.judgmentState.readJob(job.ID); errors.Is(gone, chat.ErrNotFound) {
+			if _, gone := s.judgmentState.readJobState(job.ID); errors.Is(gone, chat.ErrNotFound) {
 				continue
 			}
 			return nil, e
