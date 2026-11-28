@@ -37,7 +37,7 @@ func TestProtectedInboxAIStaysWithItsConsentingOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if w := proxyCall(app, "admin", "POST", "/p/"+inbox.ID+"/api/judgments/settings", `{"autoChecks":true}`); w.Code != 403 {
+	if w := proxyCall(app, "admin", "POST", "/p/"+inbox.ID+"/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 403 {
 		t.Errorf("Admin enabled automatic checks on another person's Inbox: %d %s", w.Code, w.Body)
 	}
 	if w := proxyCall(app, "admin", "POST", "/p/"+inbox.ID+"/api/judgments/jobs", `{"kind":"consistency","operationId":"admin-review"}`); w.Code == 200 {
@@ -71,7 +71,7 @@ func TestProtectedInboxAIStaysWithItsConsentingOwner(t *testing.T) {
 	}
 
 	// The owner needs personal cloud consent too.
-	if w := proxyCall(app, "bob", "POST", "/p/"+inbox.ID+"/api/judgments/settings", `{"autoChecks":true}`); w.Code != 403 {
+	if w := proxyCall(app, "bob", "POST", "/p/"+inbox.ID+"/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 403 {
 		t.Errorf("owner enabled automatic checks without cloud consent: %d %s", w.Code, w.Body)
 	}
 	if w := proxyCall(app, "bob", "POST", "/p/"+inbox.ID+"/api/chat", `{"connection":"local","model":"synthetic","mode":"ask"}`); w.Code == 200 {
@@ -92,7 +92,7 @@ func TestProtectedInboxAIStaysWithItsConsentingOwner(t *testing.T) {
 	if _, err = app.quicknotes.UpdateSettings("bob", settings); err != nil {
 		t.Fatal(err)
 	}
-	if w := proxyCall(app, "bob", "POST", "/p/"+inbox.ID+"/api/judgments/settings", `{"autoChecks":true}`); w.Code != 200 {
+	if w := proxyCall(app, "bob", "POST", "/p/"+inbox.ID+"/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 200 {
 		t.Errorf("consenting owner cannot enable automatic checks: %d %s", w.Code, w.Body)
 	}
 	if w := proxyCall(app, "bob", "POST", "/p/"+inbox.ID+"/api/chat", `{"connection":"local","model":"synthetic","mode":"ask"}`); w.Code != 200 {

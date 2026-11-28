@@ -387,14 +387,14 @@ func TestOrganizerLargeVocabularyAdvancesInBoundedJudgments(t *testing.T) {
 
 func TestOrganizerSettingsCannotOverwriteConcurrentConsistencyDisable(t *testing.T) {
 	app := reviewFixture(t, syntheticOrganizationAnswer)
-	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"autoChecks":true}`); w.Code != 200 {
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
 	stale, e := app.loadJudgmentNotebook("default")
 	if e != nil {
 		t.Fatal(e)
 	}
-	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"autoChecks":false}`); w.Code != 200 {
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
 	stale.Organization = &organizationSettings{Suppressed: map[string]string{"synthetic": "dismissed"}}

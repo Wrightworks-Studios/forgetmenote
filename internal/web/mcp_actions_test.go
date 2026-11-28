@@ -306,7 +306,7 @@ func TestMCPActionParityInventory(t *testing.T) {
 		"GET /api/repository": "repository_source_status", "GET /api/repository/tree": "repository_source_tree", "GET /api/repository/file": "repository_source_file", "GET /api/repository/changes": "repository_source_changes", "POST /api/repository/refresh": "refresh_repository_source", "POST /api/repository/capture": "retain_repository_citation",
 		// Repository sharing consent and connection management require Owner access.
 		"POST /api/repository/connect": "interactive repository setup", "GET /api/repository/choices": "interactive repository setup", "POST /api/repository/select": "interactive repository setup", "POST /api/repository/control": "interactive repository setup",
-		"POST /api/judgments/jobs": "interactive personal review", "GET /api/judgments/jobs": "interactive personal review", "GET /api/judgments/jobs/{job}": "interactive personal review",
+		"POST /api/judgments/jobs": "interactive personal review", "POST /api/judgments/jobs/preview": "interactive personal review", "GET /api/judgments/jobs": "interactive personal review", "GET /api/judgments/jobs/{job}": "interactive personal review",
 		"POST /api/judgments/jobs/{job}/continue": "interactive personal review", "POST /api/judgments/jobs/{job}/cancel": "interactive personal review",
 		// The former /api/jev paths serve the same judgments routes for one release.
 		"POST /api/jev/jobs": "interactive personal review", "GET /api/jev/jobs": "interactive personal review", "GET /api/jev/jobs/{job}": "interactive personal review",

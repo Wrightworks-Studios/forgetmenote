@@ -46,6 +46,7 @@ For operators:
 
 ### Other changes
 
+- Consistency checks are off in every notebook until it is set to Manual or Automatic, and no check buys a judgment unattended. Manual checks only when someone selects **Check consistency**, which first shows how many comparisons the check will make (counted without a paid call) and starts after **Start check**; Automatic also checks saved changes from a baseline taken when it is turned on. Administration sets each notebook's mode under **AI features**, beneath **Notebook reviews and consistency checks**, which stays the ceiling; before the instance policy is adopted, a notebook Owner sets it in Review → Notebook checks. The earlier switch turned automatic checks on for every notebook; upgrading turns them all off and starts or resumes no check, and automatic checks it queued stay unrun with their results readable. A notebook whose mode is off refuses to start or continue a consistency check (409 `consistency_off`). `POST /p/NOTEBOOK/api/judgments/jobs/preview` counts a review's comparisons, and `expectedWork` refuses a start whose count changed. See [judgments](docs/judgments.md#consistency-and-notifications) and [instance AI controls](docs/ai-features.md).
 - Recoverable content durability, explicit application startup and complete cleanup.
 - Bounded live-edit notifications and append/replay/compaction; batched Git reads.
 - Isolated catalog clones, separate activity/logo storage and tested storage rollback.

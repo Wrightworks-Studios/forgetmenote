@@ -16,7 +16,7 @@ func TestJudgmentAutomaticReviewDebouncesCommittedChangesAndIgnoresBookkeeping(t
 		calls.Add(1)
 		syntheticReviewAnswer(w, r)
 	})
-	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"autoChecks":true}`); w.Code != 200 {
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	now := time.Now()
@@ -93,7 +93,7 @@ func TestJudgmentAutomaticReviewChecksOnlyChangedPassages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"autoChecks":true}`); w.Code != 200 {
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"automatic"}`); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	jobIDs := func() []string {

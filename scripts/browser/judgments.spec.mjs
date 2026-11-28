@@ -51,7 +51,10 @@ test('global notifications open from an empty notebook on desktop and mobile', a
   }
 });
 
-async function mockJudgments(page, {localOnly = false, consent = false, notifications = []} = {}) {
+async function mockJudgments(
+  page,
+  {localOnly = false, consent = false, notifications = [], consistency = 'manual', comparisons = 4} = {}
+) {
   const writes = [];
   let preferences = {consent, rerank: false, citations: false},
     latestJob = {id: 'job1', kind: 'consistency', state: 'paused', examined: 2, total: 4, remaining: 2, results: []};
@@ -64,8 +67,10 @@ async function mockJudgments(page, {localOnly = false, consent = false, notifica
     if (url.pathname === '/api/judgments/settings') {
       if (body) preferences = body;
       result = {available: true, localOnly, settings: preferences};
-    } else if (url.pathname.endsWith('/settings'))
-      result = {available: true, canManage: true, settings: {autoChecks: body?.autoChecks || false, enabledBy: ''}};
+    } else if (url.pathname.endsWith('/settings')) {
+      if (body) consistency = body.consistency;
+      result = {available: true, canManage: true, managed: false, settings: {consistency, enabledBy: ''}};
+    } else if (url.pathname.endsWith('/jobs/preview')) result = {kind: body.kind, total: comparisons, notes: 2};
     else if (url.pathname.endsWith('/jobs')) {
       if (body) latestJob = {...latestJob, kind: body.kind};
       result = body ? latestJob : {jobs: []};
@@ -109,22 +114,71 @@ test('personal AI status is read-only and reports local-only policy', async ({pa
   await expect(settings).toContainText('local-only policy');
   expect(writes).toEqual([]);
 });
-test('manual notebook checks use explicit operations and preserve partial progress', async ({page}) => {
+test('manual notebook checks confirm their comparisons and preserve partial progress', async ({page}) => {
   const writes = await mockJudgments(page, {consent: true});
   await page.goto(app.origin + '/?project=default&folder=');
   const dialog = await openChecks(page);
-  await expect(dialog.getByLabel('Check committed changes automatically')).toHaveCount(0);
-  await expect(dialog).toContainText('Automatic checks: Disabled');
-  await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+  await expect(dialog.getByLabel('Consistency checks')).toHaveValue('manual');
+  await dialog.getByRole('button', {name: 'Check consistency', exact: true}).click();
+  await expect(dialog).toContainText('This check makes 4 comparisons');
+  expect(writes).toEqual([{path: '/p/default/api/judgments/jobs/preview', body: {kind: 'consistency'}}]);
+  await dialog.getByRole('button', {name: 'Back to checks', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Check consistency', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Start check', exact: true}).click();
   await expect(dialog).toContainText('2 of 4 examined');
   await expect(dialog.getByRole('button', {name: 'Continue check'})).toBeVisible();
-  expect(writes[0].body.kind).toBe('consistency');
-  expect(writes[0].body.operationId).toMatch(/^[a-f0-9-]{36}$/);
-  expect(writes[0].body).not.toHaveProperty('budgetTokens');
+  const started = writes.filter(write => write.path === '/p/default/api/judgments/jobs');
+  expect(started).toHaveLength(1);
+  expect(started[0].body).toMatchObject({kind: 'consistency', expectedWork: 4});
+  expect(started[0].body.operationId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(started[0].body).not.toHaveProperty('budgetTokens');
   await dialog.getByRole('button', {name: 'Continue check'}).click();
   expect(writes.some(write => write.path.endsWith('/jobs/job1/continue') && Object.keys(write.body).length === 0)).toBe(
     true
   );
+});
+test('consistency checks start off and an Owner chooses their mode', async ({page}) => {
+  const writes = await mockJudgments(page, {consent: true, consistency: 'off'});
+  await page.goto(app.origin + '/?project=default&folder=');
+  const dialog = await openChecks(page);
+  const mode = dialog.getByLabel('Consistency checks');
+  await expect(mode).toHaveValue('off');
+  await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeDisabled();
+  await expect(dialog).toContainText('Consistency checks are off in this notebook.');
+  await mode.selectOption('manual');
+  await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeEnabled();
+  await expect(dialog).not.toContainText('Consistency checks are off in this notebook.');
+  expect(writes).toEqual([{path: '/p/default/api/judgments/settings', body: {consistency: 'manual'}}]);
+});
+test('a check with nothing to compare offers no start', async ({page}) => {
+  const writes = await mockJudgments(page, {consent: true, comparisons: 0});
+  await page.goto(app.origin + '/?project=default&folder=');
+  const dialog = await openChecks(page);
+  await dialog.getByRole('button', {name: 'Check consistency', exact: true}).click();
+  await expect(dialog).toContainText('Nothing to compare');
+  await expect(dialog.getByRole('button', {name: 'Start check', exact: true})).toHaveCount(0);
+  expect(writes.filter(write => write.path.endsWith('/jobs'))).toEqual([]);
+});
+test('a refused count shows why and starts nothing', async ({page}) => {
+  const writes = await mockJudgments(page, {consent: true});
+  await page.route('**/p/default/api/judgments/jobs/preview', route =>
+    route.fulfill({
+      status: 409,
+      json: {
+        code: 'consistency_off',
+        error: 'Consistency checks are off in this notebook, so this check does not run.',
+        message: 'Consistency checks are off in this notebook, so this check does not run.'
+      }
+    })
+  );
+  await page.goto(app.origin + '/?project=default&folder=');
+  const dialog = await openChecks(page);
+  await dialog.getByRole('button', {name: 'Check consistency', exact: true}).click();
+  await expect(dialog).toContainText('Consistency checks are off in this notebook, so this check does not run.');
+  await expect(dialog.getByRole('button', {name: 'Start check', exact: true})).toHaveCount(0);
+  await dialog.getByRole('button', {name: 'Back to checks', exact: true}).click();
+  await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeEnabled();
+  expect(writes.filter(write => write.path.endsWith('/jobs'))).toEqual([]);
 });
 test('notifications show paired excerpts and personal read actions without injecting source HTML', async ({page}) => {
   const revision = 'a'.repeat(40),
@@ -233,9 +287,10 @@ test('a lost job acknowledgement retries the same operation instead of creating 
   });
   await page.goto(app.origin + '/?project=default&folder=');
   const dialog = await openChecks(page);
-  await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Check consistency', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Start check', exact: true}).click();
   await expect(dialog).toContainText('Job acknowledgement lost');
-  await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+  await dialog.getByRole('button', {name: 'Start check', exact: true}).click();
   await expect(dialog).toContainText('consistency · completed');
   expect(attempts).toHaveLength(2);
   expect(attempts[1]).toEqual(attempts[0]);
@@ -269,12 +324,24 @@ test('late notebook job responses cannot cross navigation scope', async ({page})
 test('notebook review status does not expose personal configuration controls', async ({page}) => {
   const writes = await mockJudgments(page);
   await page.route('**/p/default/api/judgments/settings', route =>
-    route.fulfill({json: {available: false, canManage: false, managed: true, settings: {autoChecks: true}}})
+    route.fulfill({json: {available: false, canManage: false, managed: true, settings: {consistency: 'automatic'}}})
   );
   await page.goto(app.origin + '/?project=default&folder=');
   const dialog = await openChecks(page);
-  await expect(dialog).toContainText('Automatic checks: Enabled');
-  await expect(dialog.getByRole('button', {name: 'Save automatic checks'})).toHaveCount(0);
-  await expect(dialog.getByRole('button', {name: 'Check now', exact: true})).toBeDisabled();
+  await expect(dialog).toContainText('Consistency checks: Automatic · Set in Administration → AI features.');
+  await expect(dialog.getByLabel('Consistency checks')).toHaveCount(0);
+  await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeDisabled();
   expect(writes).toEqual([]);
+});
+test('a notebook the instance policy leaves off says where to turn checks on', async ({page}) => {
+  await mockJudgments(page, {consent: true});
+  await page.route('**/p/default/api/judgments/settings', route =>
+    route.fulfill({json: {available: true, canManage: false, managed: true, settings: {consistency: 'off'}}})
+  );
+  await page.goto(app.origin + '/?project=default&folder=');
+  const dialog = await openChecks(page);
+  await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeDisabled();
+  await expect(dialog).toContainText(
+    'Consistency checks are off in this notebook. An administrator can turn them on in Administration → AI features.'
+  );
 });

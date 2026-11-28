@@ -4,8 +4,8 @@ The decision service supplies typed judgments for retrieval, citation checks, co
 extraction audits, organization suggestions, and optional Quicknotes routing. The
 Go gateway owns consent, permissions, freshness, durable work, and guarded
 mutations. A judgment never supplies authorization. Remote processing requires
-operator configuration and personal consent; automatic notebook reviews also
-require an Owner opt-in.
+operator configuration and personal consent; consistency checks also require the
+notebook's consistency mode, which starts off.
 
 ## Operator configuration
 
@@ -250,15 +250,34 @@ operator reload updates that borrower before retiring the previous service.
 
 ## Durable notebook reviews
 
-The project APIs are `POST /api/judgments/jobs`, `GET /api/judgments/jobs`,
-`GET /api/judgments/jobs/{id}`, and `POST /api/judgments/jobs/{id}/continue|cancel`, under the
+The project APIs are `POST /api/judgments/jobs`, `POST /api/judgments/jobs/preview`,
+`GET /api/judgments/jobs`, `GET /api/judgments/jobs/{id}`, and
+`POST /api/judgments/jobs/{id}/continue|cancel`, under the
 usual `/p/{project}` prefix. Creation requires Comment permission, personal
 remote-processing consent, `kind` (`consistency`, `audit`, or `organization`), and
-an idempotent `operationId`. Optional inputs are `sources: [{path, revision}]`,
-`destinations: [path]`, and `tags: [string]`. Reusing an operation with a different
-request conflicts. Job control belongs to the initiating account or a current
-notebook Owner; execution always rechecks the original stable account identity.
-Read permission governs job summaries and result disclosure.
+an idempotent `operationId`; a consistency check also requires the notebook's
+consistency mode to be manual or automatic. Optional inputs are `sources: [{path, revision}]`,
+`destinations: [path]`, `tags: [string]` and `expectedWork`. Preview takes the same
+input without `operationId`, passes the same admission, runs the job's own
+candidate preparation and returns `{kind, total, notes}`: the comparisons a run
+would make. It stores nothing, makes no paid call and records no usage. A
+creation whose `expectedWork` differs from its prepared work fails with a conflict
+before anything is stored, so a confirmed count is the count bought. Reusing an
+operation with a different request conflicts. Job control belongs to the
+initiating account or a current notebook Owner; execution always rechecks the
+original stable account identity. Read permission governs job summaries and result
+disclosure.
+
+`GET /p/{project}/api/judgments/settings` returns the notebook's consistency mode
+as `settings.consistency` (`off`, `manual` or `automatic`), `managed` and
+`canManage`. Before the instance AI policy is adopted, an Owner sets the mode with
+`POST {"consistency": mode}`; afterwards the policy's per-notebook mode applies and
+the POST is refused with a conflict directing the caller to Administration. A mode
+of off refuses creation, preview and Continue of consistency checks with HTTP 409
+`consistency_off`, and every paid comparison rechecks it, so a running check stops
+at its next comparison. Queued and paused consistency checks the mode no longer
+admits are not picked up by the scheduler; their summaries show them paused with
+the reason, and their results stay readable.
 
 Jobs have queued, running, paused, completed, cancelled, or failed states. One
 concrete execution slot loads and advances a review at a time; source preparation
@@ -308,9 +327,13 @@ which note is correct. Resolve, dismiss, or mark intentional uses the existing
 review decision boundary; intentional is a dismissal disposition. Any correction
 requires the existing reviewed proposal flow.
 
-Automatic consistency is off by default. Owner opt-in records the current active
-inventory and its revision as its baseline rather than launching an initial full
-review. A 30-second scanner waits for about two minutes of stable committed
+Automatic consistency runs only in a notebook whose mode is automatic. Turning it
+on records the current active inventory, its revision and the time as its baseline
+rather than launching an initial full review; under the instance policy the
+instance account records it when an Administrator saves the mode, and only shared
+(ordinary) notebooks can be automatic. Any other mode clears the baseline, so
+turning automatic checks on again records a new one, and an automatic check queued
+before the recorded time never runs. A 30-second scanner waits for about two minutes of stable committed
 changes, then checks only new passages against current candidates under the
 enabling account's current Owner role and personal consent. A passage is new when
 its text was not in a changed or removed note at the baseline revision, so a
@@ -321,6 +344,14 @@ notes whole once. Successful coverage advances the
 baseline; paused failures await an explicit retry. Disabled/deleted accounts,
 revoked Owner authority, revoked consent, disabled operator service, local-only,
 or changed source content prevent transmission or publication.
+
+Notebook settings records written before modes have only `autoChecks`. One an
+Owner turned on reads as automatic; one the earlier instance policy turned on for
+every notebook (enabled by the instance account) reads as off, and the first
+policy synchronization after the upgrade clears its baseline. Neither the upgrade
+nor a later mode change starts or resumes a check: queued and paused automatic
+checks of such notebooks stay unrun, including after a notebook is set to manual
+or automatic again.
 
 ## Extraction and organization
 

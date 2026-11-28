@@ -21,7 +21,7 @@ func (s *Server) instanceAITools(server *mcp.Server) {
 	addManagementTool(s, server, "ai_settings", "Read instance-wide AI policy, provider availability and notebook processing status. Admin only; never returns credentials.", true, func(ctx context.Context, in struct{}) (map[string]any, error) {
 		return s.instanceAIStatus(ctx, subject(ctx))
 	})
-	addManagementTool(s, server, "set_ai_settings", "Set instance-wide AI features for existing and future notebooks. Admin only. Supply the current config revision. Enabling permits processing by the configured providers; model changes require rebuild=true. Keys never enable features by themselves.", false, func(ctx context.Context, in struct {
+	addManagementTool(s, server, "set_ai_settings", "Set instance-wide AI features for existing and future notebooks. Admin only. Supply the current config revision and preserve fields you do not change. Enabling permits processing by the configured providers; model changes require rebuild=true. Keys never enable features by themselves. config.consistency maps notebook IDs to manual or automatic (shared notebooks only); a notebook it omits is off, and reviews=false turns every notebook off.", false, func(ctx context.Context, in struct {
 		Config  catalog.AISettings `json:"config"`
 		Rebuild bool               `json:"rebuild,omitempty"`
 	}) (map[string]any, error) {
@@ -103,7 +103,11 @@ func (s *Server) instanceAIStatus(ctx context.Context, actor string) (map[string
 		if project.ProtectedInbox != "" {
 			continue
 		}
-		row := map[string]any{"id": project.ID, "name": project.Name, "kind": project.Kind}
+		consistency := config.Consistency[project.ID]
+		if consistency == "" {
+			consistency = catalog.ConsistencyOff
+		}
+		row := map[string]any{"id": project.ID, "name": project.Name, "kind": project.Kind, "ordinary": project.Ordinary(), "consistency": consistency}
 		if project.Kind == "repository" && s.repositories != nil {
 			state, err := s.repositories.Status(project.ID)
 			if err != nil {
@@ -125,8 +129,7 @@ func (s *Server) instanceAIStatus(ctx context.Context, actor string) (map[string
 }
 
 func (s *Server) syncInstanceAI(ctx context.Context) {
-	policy, managed := s.catalog.AISettings()
-	if !managed {
+	if _, managed := s.catalog.AISettings(); !managed {
 		return
 	}
 	for _, project := range s.catalog.List(catalog.Bootstrap) {
@@ -141,8 +144,8 @@ func (s *Server) syncInstanceAI(ctx context.Context) {
 		}
 		if store, err := s.catalog.Access(catalog.Bootstrap, project.ID, "read"); err == nil {
 			_ = s.indexes.Register(ctx, store)
-			if policy.Reviews && project.Ordinary() {
-				_ = s.judgments.PrepareInstanceReview(ctx, project.ID)
+			if project.Ordinary() {
+				_ = s.judgments.SyncInstanceConsistency(ctx, project.ID)
 			}
 		}
 	}
