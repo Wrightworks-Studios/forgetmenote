@@ -1411,6 +1411,28 @@ class AllNotebooksTest(ExportTest):
         os.killpg(process.pid, signal.SIGTERM)
         self.assertEqual(process.wait(timeout=30), 0)
 
+    def test_idle_notebooks_run_no_git_until_their_branch_moves(self):
+        self.configure(debounce_seconds=0.1, max_delay_seconds=0.2)
+        worker = self.worker()
+        self.assertTrue(worker.tick(once=True))
+        real, calls = subprocess.run, []
+        def counted(command, *args, **kwargs):
+            calls.append(command)
+            return real(command, *args, **kwargs)
+        with mock.patch.object(watcher.subprocess, 'run', counted):
+            for _ in range(3):
+                self.assertTrue(worker.tick())
+            self.assertEqual(calls, [], 'an idle tick ran Git')
+            # The exporter moves the branch by renaming a new ref into place.
+            revision = self.commit('notes revision')
+            self.publish(revision)
+            deadline = time.monotonic() + 20
+            while len(self.commits('notes')) < 2 and time.monotonic() < deadline:
+                worker.tick()
+                time.sleep(0.05)
+        self.assertEqual(self.commits('notes'), [self.initial, revision])
+        self.assertEqual(self.commits('team'), [self.team_head])
+
     def test_verify_checks_every_notebook(self):
         self.assertEqual(self.run_worker('--once').returncode, 0)
         result = self.run_worker('--verify')

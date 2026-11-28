@@ -1206,6 +1206,19 @@ def newest_snapshot(store, transport, directory):
 Retry = namedtuple('Retry', 'retry_at delay error')
 
 
+def ref_files(backup):
+    """What changes whenever the commit an export's HEAD names can: Git and
+    the exporter replace each of these files by renaming a new one into place."""
+    found = []
+    for name in ('HEAD', 'packed-refs', 'refs/heads/' + backup.branch):
+        try:
+            info = os.stat(backup.git_dir / name)
+            found.append((info.st_ino, info.st_mtime_ns, info.st_size))
+        except FileNotFoundError:
+            found.append(None)
+    return found
+
+
 class ExportSnapshots:
     """Operator snapshots of every notebook export in one directory, from one
     configuration. Each notebook is a SnapshotBackup of its own, with its own
@@ -1233,7 +1246,7 @@ class ExportSnapshots:
             raise ValueError('Intervals must be positive')
         retention_rules(config.get('retention'), **SNAPSHOT_RETENTION)
         configured_destination(config, self.state_dir, timeout, [self.exports], 'n' * 64)
-        self.names, self.active, self.broken, self.noted = [], {}, {}, set()
+        self.names, self.active, self.broken, self.refs, self.noted = [], {}, {}, {}, set()
         self.reconcile_at, self.error, self.reported = 0, None, None
 
     def note(self, key, message, *args):
@@ -1280,6 +1293,7 @@ class ExportSnapshots:
             logging.info('The export of %s is gone; its snapshots stay at the destination', name)
             self.active.pop(name, None)
             self.broken.pop(name, None)
+            self.refs.pop(name, None)
         self.names = names
         force = once or time.monotonic() >= self.reconcile_at
         success = True
@@ -1301,7 +1315,12 @@ class ExportSnapshots:
                 backup = self.active[name] = self.backup(name)
                 self.broken.pop(name, None)
                 force = True
-            backup.observe(force=force)
+            # Git runs only when the files naming HEAD's commit changed, and at
+            # every reconciliation: polling many idle notebooks stays cheap.
+            refs = ref_files(backup)
+            if force or refs != self.refs.get(name):
+                backup.observe(force=force)
+                self.refs[name] = refs
             if backup.pending_since is not None and not backup.blocked:
                 due = max(min(backup.last_change + backup.debounce, backup.pending_since + backup.max_delay), backup.retry_at)
                 if once or time.monotonic() >= due:
