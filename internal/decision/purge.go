@@ -48,7 +48,9 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	rows, err := j.db.Pool.Query(ctx, `SELECT name FROM jev_records WHERE org = $1
+	// A notebook's purge fence names the notebook but holds none of its
+	// content, so it is neither redacted nor counted.
+	rows, err := j.db.Pool.Query(ctx, `SELECT name FROM jev_records WHERE org = $1 AND NOT starts_with(name, 'purges/')
 		AND jsonb_path_exists(body, '$.** ? (@.project == $p || @.notebook == $p)', jsonb_build_object('p', $2::text))
 		ORDER BY name`, j.db.Org, notebook)
 	if err != nil {
