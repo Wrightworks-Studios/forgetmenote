@@ -270,6 +270,22 @@ func (s *Store) UndoOrganization(ctx context.Context, input OrganizationUndo) (O
 	return s.backend.UndoOrganization(ctx, input)
 }
 
+// Incarnation is the incarnation of the notebook's history as stored now: a
+// purge, which rewrites the history, starts a new one.
+func (s *Store) Incarnation(ctx context.Context) (int64, error) {
+	_, inc, err := s.backend.notes.StoredIncarnation(ctx)
+	return inc, err
+}
+
+type incarnationKey struct{}
+
+// ExpectIncarnation makes the writes made with ctx commit only to the
+// incarnation inc of the notebook's history, so work decided before a purge
+// that rewrote the notebook since is refused as a conflict.
+func ExpectIncarnation(ctx context.Context, inc int64) context.Context {
+	return context.WithValue(ctx, incarnationKey{}, inc)
+}
+
 func (s *Store) ValidateMutationGroup(ctx context.Context, group EditGroup) error {
 	return s.backend.ValidateMutationGroup(ctx, group)
 }
