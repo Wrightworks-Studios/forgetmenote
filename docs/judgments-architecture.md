@@ -276,7 +276,8 @@ is two records, so a checkpoint rewrites only what a run changes. Its plan
 `plans/{id}.json`, written once in the transaction that creates the job, holds
 what runs never change: the notes the job reads with their hashes and
 classifications, the ordered work as planned and, for an organization run, its
-targets, scope and paths as planned. The job record `jobs/{id}.json`, version 3,
+selected notes, targets, scope and paths as planned. The job record
+`jobs/{id}.json`, version 3,
 holds the rest: stable identity, inventory fingerprint, state, counts and
 cursor, the work at the cursor as it stands (its attempt, verdict and current
 mutation intent) and, for an organization run, what each applied action changed

@@ -15,8 +15,8 @@ import (
 // A job is stored as two records, so a run's checkpoints rewrite only what a
 // run changes, never the work it plans. plans/{id}.json, written once with the
 // job, holds what its runs never change: the notes it reads and its ordered
-// work as planned, and an organization run's targets, scope and paths as they
-// were then. jobs/{id}.json, a version-3 record, holds everything else: stable
+// work as planned, and an organization run's selection, targets, scope and
+// paths as they were then. jobs/{id}.json, a version-3 record, holds everything else: stable
 // identity, state, counts and cursor, the work at the cursor as it stands
 // (its attempt, verdict and mutation intent) and the changes an organization
 // run's applied actions made to its notes and paths since the plan. A
@@ -39,11 +39,14 @@ type judgmentPlan struct {
 	Organization *organizationPlan `json:"organization,omitempty"`
 }
 
-// organizationPlan is an organization run's notebook scope as planned.
+// organizationPlan is an organization run's notebook scope as planned: the
+// notes its input selected and the parts of its organizationRun that name
+// notes.
 type organizationPlan struct {
-	Targets []string          `json:"targets"`
-	Allowed []string          `json:"allowed"`
-	Paths   map[string]string `json:"paths"`
+	Selected []string          `json:"selected,omitempty"`
+	Targets  []string          `json:"targets"`
+	Allowed  []string          `json:"allowed"`
+	Paths    map[string]string `json:"paths"`
 }
 
 // organizationAdvance is what one applied organization action changed in its
@@ -127,7 +130,7 @@ func validJudgmentRecord(id string, stored judgmentJob) error {
 	if stored.Version != judgmentJobVersion || stored.Notes != nil || stored.Work != nil || (stored.Current == nil) != (stored.Cursor == stored.Total) || stored.Advances != nil && stored.Organization == nil {
 		return decision.ErrStorage
 	}
-	if o := stored.Organization; o != nil && (o.Targets != nil || o.Allowed != nil || o.Paths != nil) {
+	if o := stored.Organization; o != nil && (o.Input.Paths != nil || o.Targets != nil || o.Allowed != nil || o.Paths != nil) {
 		return decision.ErrStorage
 	}
 	return validJudgmentState(id, stored)
@@ -144,7 +147,7 @@ func storedJob(job judgmentJob) judgmentJob {
 	}
 	if job.Organization != nil {
 		run := *job.Organization
-		run.Targets, run.Allowed, run.Paths = nil, nil, nil
+		run.Input.Paths, run.Targets, run.Allowed, run.Paths = nil, nil, nil, nil
 		stored.Organization = &run
 	}
 	return stored
@@ -155,7 +158,7 @@ func storedJob(job judgmentJob) judgmentJob {
 func jobPlan(job judgmentJob) judgmentPlan {
 	plan := judgmentPlan{Version: 1, Job: job.ID, Notes: job.Notes, Work: job.Work}
 	if o := job.Organization; o != nil {
-		plan.Organization = &organizationPlan{Targets: o.Targets, Allowed: o.Allowed, Paths: o.Paths}
+		plan.Organization = &organizationPlan{Selected: o.Input.Paths, Targets: o.Targets, Allowed: o.Allowed, Paths: o.Paths}
 	}
 	return plan
 }
@@ -179,7 +182,8 @@ func plannedJob(id string, stored judgmentJob, plan judgmentPlan) (judgmentJob, 
 	}
 	if stored.Organization != nil {
 		run := *stored.Organization
-		run.Targets, run.Allowed, run.Paths = plan.Organization.Targets, slices.Clone(plan.Organization.Allowed), maps.Clone(plan.Organization.Paths)
+		run.Input.Paths, run.Targets = plan.Organization.Selected, plan.Organization.Targets
+		run.Allowed, run.Paths = slices.Clone(plan.Organization.Allowed), maps.Clone(plan.Organization.Paths)
 		if run.Paths == nil && len(stored.Advances) > 0 {
 			return stored, decision.ErrStorage
 		}

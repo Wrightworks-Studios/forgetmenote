@@ -475,8 +475,11 @@ func TestOrganizerRunReadsAppliedMovesBackFromItsPlan(t *testing.T) {
 					t.Fatalf("%s read back at %q, allowed %v", p, job.Organization.Paths[p], job.Organization.Allowed)
 				}
 			}
+			if !slices.Equal(job.Organization.Input.Paths, notes) {
+				t.Fatal("the run's selection read back as", job.Organization.Input.Paths)
+			}
 			var stored judgmentJob
-			if err = reopened.judgmentState.read(jobName(id), &stored); err != nil || stored.Version != judgmentJobVersion || len(stored.Advances) != map[int]int{2: 2, 3: 6}[version] {
+			if err = reopened.judgmentState.read(jobName(id), &stored); err != nil || stored.Version != judgmentJobVersion || len(stored.Advances) != map[int]int{2: 2, 3: 6}[version] || stored.Organization.Input.Paths != nil {
 				t.Fatal("the run's record:", stored.Version, len(stored.Advances), err)
 			}
 		})
