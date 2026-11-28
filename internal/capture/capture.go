@@ -156,6 +156,19 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) erro
 		}
 		return fmt.Errorf("locking the content blocks: %w", err)
 	}
+	// Every return releases the lock before the connection closes. Closing
+	// only ends the session, whose locks the server frees once its process
+	// exits, after Close returns: a block sweep started right after an
+	// abandoned capture would still find them held. The snapshot's rollback,
+	// deferred below, runs first; closing stays the fallback.
+	released := false
+	defer func() {
+		if !released {
+			end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = unlock(end)
+		}
+	}()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err
@@ -206,6 +219,7 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) erro
 	if err := unlock(ctx); err != nil {
 		return fmt.Errorf("releasing the content blocks: %w", err)
 	}
+	released = true
 	_, err = fmt.Fprintln(stdout, "ok")
 	return err
 }
