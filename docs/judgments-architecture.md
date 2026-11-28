@@ -297,7 +297,8 @@ change (a checkpoint, Continue or cancellation) writes its notes and work as
 its plan and the rest as a version-3 record, in one transaction. Earlier
 releases cannot read version-3 jobs, and their job lists and notifications fail
 on one: do not downgrade against this data. Job retention and notebook purge
-treat a plan as part of its job. Plans and results survive restart and belong
+treat a plan as part of its job; a purge redacts both under the job record's
+lock, so a version-2 job converting meanwhile is redacted whichever runs first. Plans and results survive restart and belong
 in a database restore. The shared usage ledger remains independently
 authoritative for attempted remote calls, including unknown costs.
 

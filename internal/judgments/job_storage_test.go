@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/pg/pgtest"
 	"maps"
 	"net/http"
 	"slices"
@@ -481,6 +482,92 @@ func TestOrganizerRunReadsAppliedMovesBackFromItsPlan(t *testing.T) {
 			var stored judgmentJob
 			if err = reopened.judgmentState.read(jobName(id), &stored); err != nil || stored.Version != judgmentJobVersion || len(stored.Advances) != map[int]int{2: 2, 3: 6}[version] || stored.Organization.Input.Paths != nil {
 				t.Fatal("the run's record:", stored.Version, len(stored.Advances), err)
+			}
+		})
+	}
+}
+
+// A purge of the notebook and the first change of a version-2 job, which
+// writes the job's plan from it, are serialized whichever starts first: no
+// purged text survives in the job, its plan or its results.
+func TestJudgmentPurgeAndVersion2ConversionLeaveNothingUnredacted(t *testing.T) {
+	const secret = "sk-live-purge-0123456789"
+	for _, purgeFirst := range []bool{false, true} {
+		t.Run(fmt.Sprint("purge first ", purgeFirst), func(t *testing.T) {
+			var calls atomic.Int32
+			app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 2 {
+					http.Error(w, "synthetic outage", 503)
+					return
+				}
+				compatibleReviewAnswer(w, r)
+			})
+			ctx := context.Background()
+			store, _ := app.catalog.Access("alice", "default", "edit")
+			if _, err := store.Save(ctx, "keys/"+secret+".md", []byte("# Workshop keys\nThe workshop key cabinet opens at 09:00 on weekdays."), "", "alice"); err != nil {
+				t.Fatal(err)
+			}
+			id := startReview(t, app, `{"kind":"consistency","operationId":"purge-conversion"}`)
+			if job := waitReview(t, app, id); job["state"] != "paused" {
+				t.Fatal(job["state"], job["message"])
+			}
+			// Store it as the release before did: one version-2 record, no plan.
+			job, err := app.judgmentState.readJob(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job.Version = 2
+			if err = app.judgmentState.records.Remove(planName(id)); err != nil {
+				t.Fatal(err)
+			}
+			if err = app.judgmentState.write(jobName(id), job); err != nil {
+				t.Fatal(err)
+			}
+			redact := func(raw []byte) ([]byte, bool, error) {
+				if !bytes.Contains(raw, []byte(secret)) {
+					return raw, false, nil
+				}
+				return bytes.ReplaceAll(raw, []byte(secret), []byte("[purged]")), true, nil
+			}
+			cancel := func(done chan<- int) {
+				done <- proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/cancel", `{}`).Code
+			}
+			purge := func(done chan<- error) {
+				_, err := app.RedactRecords(ctx, "default", redact, true)
+				done <- err
+			}
+			// The first to start holds the job's record with its first write
+			// waiting; the other starts behind it, then both go on.
+			cancelled, purged := make(chan int, 1), make(chan error, 1)
+			waiting, release := pgtest.HoldWrites(t, app.db, "jev_records")
+			if purgeFirst {
+				go purge(purged)
+				waiting(1)
+				go cancel(cancelled)
+			} else {
+				go cancel(cancelled)
+				waiting(1)
+				go purge(purged)
+			}
+			waiting(2)
+			release()
+			if code := <-cancelled; code != 200 {
+				t.Fatal("the cancellation answered", code)
+			}
+			if err = <-purged; err != nil {
+				t.Fatal("the purge:", err)
+			}
+			var plan judgmentPlan
+			if err = app.judgmentState.read(planName(id), &plan); err != nil || len(plan.Notes) == 0 {
+				t.Fatal("the version-2 job has no plan:", err)
+			}
+			rows, err := app.db.Pool.Query(ctx, `SELECT name FROM jev_records WHERE org = $1 AND (name ^@ 'plans/' OR name ^@ 'jobs/' OR name ^@ 'results/') AND strpos(body::text, $2) > 0 ORDER BY name`, app.db.Org, secret)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unredacted, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil || len(unredacted) != 0 {
+				t.Fatal("purged text survives in", unredacted, err)
 			}
 		})
 	}
