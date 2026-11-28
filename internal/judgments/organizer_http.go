@@ -325,21 +325,30 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		webcore.Fail(w, workspace.ErrForbidden)
 		return
 	}
+	project := webcore.NotebookID(r.Context())
+	store, err := s.organizationNotebook(user, project, "owner")
+	if err != nil {
+		webcore.Fail(w, err)
+		return
+	}
+	// The history an Undo's notes may commit to is read before the run, so a
+	// purge's rewrite after it, which comes before the purge redacts the run,
+	// refuses the Undo however the two interleave.
+	incarnation, err := store.Incarnation(r.Context())
+	if err != nil {
+		webcore.Fail(w, err)
+		return
+	}
 	s.judgmentState.mu.Lock()
 	job, err := s.judgmentState.readJob(r.PathValue("job"))
 	active := s.judgmentState.active["job:"+job.ID] != nil
 	s.judgmentState.mu.Unlock()
-	if err != nil || job.Project != webcore.NotebookID(r.Context()) || job.Organization == nil {
+	if err != nil || job.Project != project || job.Organization == nil {
 		webcore.Fail(w, chat.ErrNotFound)
 		return
 	}
 	if active || job.State == "queued" {
 		webcore.Fail(w, errors.New("cancel or finish organization before Undo or dismissal"))
-		return
-	}
-	store, err := s.organizationNotebook(user, job.Project, "owner")
-	if err != nil {
-		webcore.Fail(w, err)
 		return
 	}
 	account, err := s.catalog.Account(user)
@@ -365,12 +374,7 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	// an Undo's notes commit only to the history it read
 	// (ExpectIncarnation), the notebook's own fence against a purge that
 	// rewrites it meanwhile. What they did is recorded on the results as
-	// stored (markOrganizationResult).
-	incarnation, err := store.Incarnation(r.Context())
-	if err != nil {
-		webcore.Fail(w, err)
-		return
-	}
+	// stored (markOrganizationResult), only over the action as they read it.
 	unpurged := func() error {
 		stored, err := s.judgmentState.readJobState(job.ID)
 		if err != nil {
@@ -433,7 +437,12 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			read := a.Status
 			if _, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult) error {
+				// Another gateway may have changed the action since.
+				if stored.Status != read || stored.Status == "applied" {
+					return workspace.ErrConflict
+				}
 				stored.Status, result.Status = "dismissed", "dismissed"
 				return nil
 			}); e != nil {
@@ -490,6 +499,14 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		}
 		summary := organizationTrashSummary(restored.TrashLinks, "Links reverted in notes in the Trash", "Notes in the Trash left as they are")
 		if a, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult) error {
+			// The notes are undone: recorded as undone already, through
+			// another gateway, it stays; any other change is a conflict.
+			if stored.Status == "undone" {
+				return nil
+			}
+			if stored.Status != "applied" {
+				return workspace.ErrConflict
+			}
 			stored.UndoRevision, stored.Status, result.Status = restored.Revision, "undone", "undone"
 			if summary != "" {
 				stored.Reason = "Undone." + summary

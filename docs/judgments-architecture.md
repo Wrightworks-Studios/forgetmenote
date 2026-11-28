@@ -332,12 +332,17 @@ is redacted whichever runs first, and recomputes a redacted result's
 checksum, so the job still discloses it. The job and its plan are redacted
 in one transaction, its results after it in batches of 64, each its own
 transaction under the job's lock, so its transactions stay small however many
-results it has. A batch that fails leaves the job stopped; when the job's
-own transaction fails, its results are left too, as its runner could still
-write them. The purge reports either and goes on with the notebook's other
-records, stops after three failed transactions in a row or at its deadline,
-reporting how many records it did not reach, and running it again redacts
-the rest. The first transaction stops the job: it records the purge as the
+results it has. A judgment record the purge cannot redact, because the
+redaction refuses it or its transaction fails, it deletes instead, which
+needs none of what it quoted: a job with its plan and results, as its runner
+could still write while it is not stopped. Its results then fail disclosure,
+as lost results do. Records it can neither redact nor delete, or does not
+reach because three deletions in a row failed or its deadline passed, it
+names in the notebook's fence, `purges/{digest}.json`, and the scheduler's
+lease holder deletes them, unread, within half a minute once the database
+lets it, on any gateway and after a restart. A deletion can lose the
+notebook's judgment settings this way, never erased text. The first
+transaction stops the job: it records the purge as the
 job's `fence` and, when the job was queued or running, pauses one a person
 started with a message that says so; an automatic one is queued to run
 again by itself, with a new attempt for its unfinished comparison, when the
