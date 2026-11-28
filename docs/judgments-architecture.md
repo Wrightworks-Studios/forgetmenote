@@ -275,9 +275,14 @@ as `settings.consistency` (`off`, `manual` or `automatic`), `managed` and
 the POST is refused with a conflict directing the caller to Administration. A mode
 of off refuses creation, preview and Continue of consistency checks with HTTP 409
 `consistency_off`, and every paid comparison rechecks it, so a running check stops
-at its next comparison. Queued and paused consistency checks the mode no longer
-admits are not picked up by the scheduler; their summaries show them paused with
-the reason, and their results stay readable.
+at its next comparison. The scheduler never launches a queued consistency check
+the mode no longer admits; it settles it durably instead, so refused checks
+neither fill the queue it reads nor hold places under the 2,000-job limit. A
+person's check is paused with the reason, for Continue once the mode admits it.
+An automatic check, which no later mode admits, is cancelled with the reason, so
+job retention removes it like other finished checks; the hourly maintenance pass
+(and the first after a start) does the same for automatic checks that are
+paused or interrupted. Results stay readable until then.
 
 Jobs have queued, running, paused, completed, cancelled, or failed states. One
 concrete execution slot loads and advances a review at a time; source preparation
@@ -370,9 +375,16 @@ Notebook settings records written before modes have only `autoChecks`. One an
 Owner turned on reads as automatic; one the earlier instance policy turned on for
 every notebook (enabled by the instance account) reads as off, and the first
 policy synchronization after the upgrade clears its baseline. Neither the upgrade
-nor a later mode change starts or resumes a check: queued and paused automatic
-checks of such notebooks stay unrun, including after a notebook is set to manual
-or automatic again.
+nor a later mode change starts or resumes a check: the first scheduler pass
+cancels the queued, paused and interrupted automatic checks of such notebooks
+with the reason, and setting a notebook to manual or automatic again does not
+revive them.
+
+The policy synchronization runs once per scheduler pass and after each policy
+save. Only it arms and stops the instance's automatic checks, so after one pass
+at a policy revision has checked every shared notebook, later passes at that
+revision read only the settings of notebooks the policy checks automatically;
+with none, an idle pass reads nothing.
 
 ## Extraction and organization
 

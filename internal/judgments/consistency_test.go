@@ -74,6 +74,29 @@ func jobCount(t *testing.T, app *Service) int {
 	return len(ids)
 }
 
+// schedulerPass runs at what one pass of the scheduler duty runs: the
+// instance's policy sync, job maintenance, the queue and the automatic scan.
+func schedulerPass(t *testing.T, app *Service, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	app.hooks.SyncInstanceAI(ctx)
+	app.maintainJudgmentJobs(at)
+	app.launchNextJudgmentJob()
+	app.scanJudgmentAutomatic(ctx, at)
+}
+
+// storedJudgment is a job as stored, read without presentation.
+func storedJudgment(t *testing.T, app *Service, id string) judgmentJob {
+	t.Helper()
+	app.judgmentState.mu.Lock()
+	defer app.judgmentState.mu.Unlock()
+	job, err := app.judgmentState.readJob(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+
 func editNote(t *testing.T, app *Service, notebook, path, text string) {
 	t.Helper()
 	store, err := app.catalog.Access(catalog.Bootstrap, notebook, "edit")
@@ -217,9 +240,11 @@ func TestConsistencyOffRefusesContinueAndKeepsResults(t *testing.T) {
 	}
 }
 
-// An automatic check queued before automatic checks were turned off never
-// runs again, even after they are turned on again with a new baseline.
-func TestAutomaticConsistencyQueuedBeforeItWasTurnedOffNeverRuns(t *testing.T) {
+// An automatic check queued before automatic checks were turned off can never
+// be admitted again: the next scheduler pass cancels it with the reason, so
+// retention can remove it, and it never runs, even after automatic checks are
+// turned on again with a new baseline.
+func TestAutomaticConsistencyQueuedBeforeItWasTurnedOffIsCancelled(t *testing.T) {
 	var calls atomic.Int32
 	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
 	setConsistency(t, app, "alice", "default", "automatic")
@@ -228,24 +253,136 @@ func TestAutomaticConsistencyQueuedBeforeItWasTurnedOffNeverRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"off", "manual", "automatic"} {
+	now := time.Now()
+	for i, mode := range []string{"off", "manual", "automatic"} {
 		setConsistency(t, app, "alice", "default", mode)
-		app.launchNextJudgmentJob()
+		schedulerPass(t, app, now.Add(time.Duration(i)*time.Minute))
 		time.Sleep(200 * time.Millisecond)
-		stored, err := app.ReadJob(id)
-		if err != nil || stored["state"] != "queued" || calls.Load() != 0 {
-			t.Fatalf("with consistency %s the earlier automatic check is %v after %d calls: %v", mode, stored["state"], calls.Load(), err)
-		}
-		job := waitReview(t, app, id)
-		if job["state"] != "paused" || !strings.Contains(job["message"].(string), "does not run") {
-			t.Fatalf("with consistency %s the earlier automatic check shows %v", mode, job)
+		stored := storedJudgment(t, app, id)
+		if stored.State != "cancelled" || !stored.Cancelled || !strings.Contains(stored.Message, "does not run") || calls.Load() != 0 {
+			t.Fatalf("with consistency %s the earlier automatic check is stored %s (%q) after %d calls", mode, stored.State, stored.Message, calls.Load())
 		}
 		if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code != http.StatusConflict {
 			t.Fatalf("Continue with consistency %s: %d %s", mode, w.Code, w.Body.String())
 		}
 	}
-	if calls.Load() != 0 {
-		t.Fatalf("the earlier automatic check made %d calls", calls.Load())
+	if removed, err := app.pruneJudgmentJobs(now.Add(31 * 24 * time.Hour)); err != nil || removed != 1 {
+		t.Fatalf("retention removed %d settled checks: %v", removed, err)
+	}
+}
+
+// A person's check queued in a notebook whose consistency is then turned off
+// is paused with the reason at the next scheduler pass, without a call, and
+// Continue resumes it once the notebook is checked manually again.
+func TestManualConsistencyQueuedWhenTurnedOffWaitsPaused(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	id, err := app.CreateJob(context.Background(), "alice", "default", JobInput{Kind: "consistency", OperationID: "queued-manual"}, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setConsistency(t, app, "alice", "default", "off")
+	schedulerPass(t, app, time.Now())
+	time.Sleep(200 * time.Millisecond)
+	stored := storedJudgment(t, app, id)
+	if stored.State != "paused" || stored.Cancelled || !strings.Contains(stored.Message, "does not run") || calls.Load() != 0 {
+		t.Fatalf("the queued check in a notebook turned off is stored %s (%q) after %d calls", stored.State, stored.Message, calls.Load())
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code != http.StatusConflict {
+		t.Fatalf("Continue with consistency off: %d %s", w.Code, w.Body.String())
+	}
+	setConsistency(t, app, "alice", "default", "manual")
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code != 200 {
+		t.Fatalf("Continue once manual again: %d %s", w.Code, w.Body.String())
+	}
+	if job := waitReview(t, app, id); job["state"] != "completed" || calls.Load() == 0 {
+		t.Fatalf("the resumed check: %v after %d calls", job, calls.Load())
+	}
+}
+
+// Checks the mode refuses leave the queue, so a check it admits still launches
+// when more than judgmentJobLimit refused ones are stored, and retention then
+// frees room for new jobs.
+func TestRefusedConsistencyChecksStarveNeitherQueueNorJobLimit(t *testing.T) {
+	var calls atomic.Int32
+	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
+	admitted, err := app.CreateJob(context.Background(), "alice", "default", JobInput{Kind: "consistency", OperationID: "admitted"}, false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := app.catalog.Account("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := syntheticJudgmentJob("queued")
+	refused.Automatic, refused.AccountID = true, account.ID
+	refused.CreatedAt = time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)
+	storeJudgmentJobs(t, app, judgmentJobLimit, refused, func(int) time.Time { return time.Now().Add(-time.Hour) })
+	for range 2 {
+		app.launchNextJudgmentJob()
+	}
+	if job := waitReview(t, app, admitted); job["state"] != "completed" || calls.Load() == 0 {
+		t.Fatalf("the admitted check behind %d refused ones: %v after %d calls", judgmentJobLimit, job, calls.Load())
+	}
+	queued, _, _, err := app.judgmentState.scanJobs(map[string]any{"state": "queued"})
+	if err != nil || len(queued) != 0 {
+		t.Fatalf("%d refused checks still wait in the queue: %v", len(queued), err)
+	}
+	if job := waitReview(t, app, startReview(t, app, `{"kind":"consistency","operationId":"after-the-limit"}`)); job["state"] != "completed" {
+		t.Fatal(job)
+	}
+}
+
+// The policy sync reads no notebook's settings while the policy checks no
+// notebook automatically and a pass at its revision found none the instance
+// still checks; each pass reads only the notebooks it checks automatically.
+func TestInstanceConsistencySyncReadsOnlyWhatItMayChange(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	for _, id := range []string{"second", "third"} {
+		if err := app.catalog.Create(catalog.Bootstrap, id, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := func(reviews bool, modes map[string]string) {
+		t.Helper()
+		config, _ := app.catalog.AISettings()
+		config.Reviews, config.Consistency = reviews, modes
+		if _, err := app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queries := traceJudgmentRecords(t, app)
+	ctx := context.Background()
+	passes := func(n int) int {
+		t.Helper()
+		queries.take()
+		for range n {
+			app.SyncInstanceConsistency(ctx)
+		}
+		return queries.take()
+	}
+	for _, step := range []struct {
+		name      string
+		reviews   bool
+		modes     map[string]string
+		perPass   int
+		firstPass bool
+	}{
+		{"reviews with every notebook off", true, map[string]string{}, 0, true},
+		{"one notebook automatic", true, map[string]string{"default": catalog.ConsistencyAutomatic}, 1, true},
+		{"back to manual", true, map[string]string{"default": catalog.ConsistencyManual}, 0, true},
+		{"reviews off", false, map[string]string{"default": catalog.ConsistencyAutomatic}, 0, true},
+	} {
+		policy(step.reviews, step.modes)
+		if first := passes(1); first == 0 {
+			t.Fatalf("%s: the first pass at a new policy read nothing", step.name)
+		}
+		if n := passes(3); n != 3*step.perPass {
+			t.Fatalf("%s: three later passes issued %d statements, not %d", step.name, n, 3*step.perPass)
+		}
+	}
+	if stored, err := app.loadJudgmentNotebook("default"); err != nil || stored.AutoChecks {
+		t.Fatalf("automatic checks outlived the policy: %+v %v", stored, err)
 	}
 }
 
@@ -263,7 +400,7 @@ func TestInstancePolicySetsEachNotebookConsistencyMode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	policy(true, nil)
+	policy(true, map[string]string{})
 	settings := consistencyOf(t, app, "alice", "default")
 	if modeOf(settings) != "off" || settings["managed"] != true || settings["canManage"] != false {
 		t.Fatalf("a notebook the policy does not name: %v", settings)
@@ -279,20 +416,20 @@ func TestInstancePolicySetsEachNotebookConsistencyMode(t *testing.T) {
 		t.Fatal("the policy's manual mode does not admit a check")
 	}
 	now := time.Now()
-	app.scanJudgmentAutomatic(context.Background(), now)
+	schedulerPass(t, app, now)
 	if stored, _ := app.loadJudgmentNotebook("default"); stored.AutoChecks {
 		t.Fatal("manual mode recorded an automatic baseline")
 	}
 
 	policy(true, map[string]string{"default": catalog.ConsistencyAutomatic})
-	app.scanJudgmentAutomatic(context.Background(), now)
+	schedulerPass(t, app, now)
 	stored, err := app.loadJudgmentNotebook("default")
 	if err != nil || !stored.AutoChecks || stored.EnabledBy != catalog.Bootstrap || len(stored.Baseline) != 2 || calls.Load() != 0 {
 		t.Fatalf("the policy's automatic mode: %+v %v after %d calls", stored, err, calls.Load())
 	}
 	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
-	app.scanJudgmentAutomatic(context.Background(), now.Add(time.Minute))
-	app.scanJudgmentAutomatic(context.Background(), now.Add(4*time.Minute))
+	schedulerPass(t, app, now.Add(time.Minute))
+	schedulerPass(t, app, now.Add(4*time.Minute))
 	ids, err := app.JobIDs()
 	if err != nil || len(ids) != 1 {
 		t.Fatal(ids, err)
@@ -308,17 +445,18 @@ func TestInstancePolicySetsEachNotebookConsistencyMode(t *testing.T) {
 		t.Fatal("consistency outlived notebook reviews")
 	}
 	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 12:00 on weekdays.")
-	app.scanJudgmentAutomatic(context.Background(), now.Add(10*time.Minute))
-	app.scanJudgmentAutomatic(context.Background(), now.Add(14*time.Minute))
+	schedulerPass(t, app, now.Add(10*time.Minute))
+	schedulerPass(t, app, now.Add(14*time.Minute))
 	if stored, _ = app.loadJudgmentNotebook("default"); stored.AutoChecks || calls.Load() != before || jobCount(t, app) != 1 {
 		t.Fatalf("with reviews off: %+v, %d calls, %d jobs", stored, calls.Load()-before, jobCount(t, app))
 	}
 }
 
 // An instance the earlier release's policy checked automatically checks no
-// notebook after the upgrade. Its queued automatic work is never picked up,
-// even once a notebook is set to Manual or Automatic again, and turning
-// automatic checks on again records a new baseline.
+// notebook after the upgrade. The first scheduler pass cancels the automatic
+// checks that policy queued or paused, which no later mode can admit, so they
+// never run and retention can remove them, and turning automatic checks on
+// again records a new baseline.
 func TestUpgradeTurnsOffEveryNotebookThePolicyChecked(t *testing.T) {
 	var calls atomic.Int32
 	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); syntheticReviewAnswer(w, r) })
@@ -330,12 +468,22 @@ func TestUpgradeTurnsOffEveryNotebookThePolicyChecked(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The earlier release: the policy reviewed every notebook automatically,
-	// and an automatic check of an import waits in the queue.
+	// The earlier release: the policy reviewed every notebook automatically;
+	// an automatic check of an import waits in the queue and another paused.
 	policy(map[string]string{"default": catalog.ConsistencyAutomatic})
-	app.scanJudgmentAutomatic(context.Background(), time.Now())
+	app.SyncInstanceConsistency(context.Background())
 	editNote(t, app, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
-	id, err := app.CreateJob(context.Background(), catalog.Bootstrap, "default", JobInput{Kind: "consistency", OperationID: "automatic-import"}, true, map[string]bool{"a.md": true}, nil)
+	ids := []string{}
+	for _, operation := range []string{"automatic-import", "automatic-paused"} {
+		id, err := app.CreateJob(context.Background(), catalog.Bootstrap, "default", JobInput{Kind: "consistency", OperationID: operation}, true, map[string]bool{"a.md": true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	app.judgmentState.mu.Lock()
+	_, err := app.judgmentState.updateJob(ids[1], func(job *judgmentJob) error { job.State = "paused"; return nil })
+	app.judgmentState.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,31 +496,35 @@ func TestUpgradeTurnsOffEveryNotebookThePolicyChecked(t *testing.T) {
 	if err = app.Records().Write(NotebookName("default"), record); err != nil {
 		t.Fatal(err)
 	}
-	policy(nil)
+	policy(map[string]string{})
 
 	// The upgraded release's scheduler passes.
 	now := time.Now()
-	for _, at := range []time.Time{now, now.Add(3 * time.Minute)} {
-		app.launchNextJudgmentJob()
-		app.scanJudgmentAutomatic(context.Background(), at)
+	settled := func(when string) {
+		t.Helper()
+		time.Sleep(200 * time.Millisecond)
+		for _, id := range ids {
+			stored := storedJudgment(t, app, id)
+			if stored.State != "cancelled" || !stored.Cancelled || !strings.Contains(stored.Message, "does not run") || calls.Load() != 0 {
+				t.Fatalf("%s the earlier policy's automatic check is stored %s (%q) after %d calls", when, stored.State, stored.Message, calls.Load())
+			}
+			if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code == 200 {
+				t.Fatalf("Continue resumed the earlier policy's automatic check %s", when)
+			}
+		}
 	}
-	time.Sleep(200 * time.Millisecond)
+	for _, at := range []time.Time{now, now.Add(3 * time.Minute)} {
+		schedulerPass(t, app, at)
+	}
+	settled("after the upgrade")
 	stored, err := app.loadJudgmentNotebook("default")
 	if err != nil || stored.AutoChecks || modeOf(consistencyOf(t, app, "alice", "default")) != "off" {
 		t.Fatalf("the notebook the policy checked: %+v %v", stored, err)
 	}
-	for _, modes := range []map[string]string{nil, {"default": catalog.ConsistencyManual}, {"default": catalog.ConsistencyAutomatic}} {
+	for _, modes := range []map[string]string{{"default": catalog.ConsistencyManual}, {"default": catalog.ConsistencyAutomatic}} {
 		policy(modes)
-		app.scanJudgmentAutomatic(context.Background(), now.Add(5*time.Minute))
-		app.launchNextJudgmentJob()
-		time.Sleep(200 * time.Millisecond)
-		job, err := app.ReadJob(id)
-		if err != nil || job["state"] != "queued" || calls.Load() != 0 {
-			t.Fatalf("with modes %v the queued automatic check is %v after %d calls: %v", modes, job["state"], calls.Load(), err)
-		}
-		if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/continue", `{}`); w.Code == 200 {
-			t.Fatalf("Continue resumed the queued automatic check with modes %v", modes)
-		}
+		schedulerPass(t, app, now.Add(5*time.Minute))
+		settled(fmt.Sprintf("with modes %v", modes))
 	}
 	store, _ := app.catalog.Access(catalog.Bootstrap, "default", "read")
 	status, err := store.Status(context.Background())
@@ -381,6 +533,9 @@ func TestUpgradeTurnsOffEveryNotebookThePolicyChecked(t *testing.T) {
 	}
 	if stored, err = app.loadJudgmentNotebook("default"); err != nil || !stored.AutoChecks || stored.BaselineRevision != status.Revision {
 		t.Fatalf("turning automatic checks on again kept the earlier baseline: %+v %v", stored, err)
+	}
+	if removed, err := app.pruneJudgmentJobs(now.Add(31 * 24 * time.Hour)); err != nil || removed != len(ids) {
+		t.Fatalf("retention removed %d of the %d settled checks: %v", removed, len(ids), err)
 	}
 }
 

@@ -58,8 +58,10 @@ The same authenticated management actions serve every client:
   stale saves fail with a conflict. Model changes require `rebuild: true`.
   `config.consistency` maps notebook IDs to `manual` or `automatic`; a notebook it
   omits is off, entries for notebooks that no longer exist are dropped, and
-  `automatic` for a private or repository notebook is refused. `ai_settings`
-  reports each notebook's `consistency` mode and whether it is `ordinary`.
+  `automatic` for a private or repository notebook is refused. A save without
+  `consistency`, as from a client of an earlier release, keeps the saved modes;
+  `"consistency": {}` turns every notebook off. `ai_settings` reports each
+  notebook's `consistency` mode and whether it is `ordinary`.
 
 HTTP uses `POST /api/organization/action/ai_settings` or `set_ai_settings`.
 Both actions require an instance Admin and a client authorized for management
@@ -79,8 +81,9 @@ fields are always taken from the instance policy.
 Upgrading to the release with per-notebook consistency modes turns every notebook
 off, including those the earlier **Notebook reviews and automatic checks** switch
 checked automatically: set the notebooks that should be checked to Manual or
-Automatic after the upgrade. The upgrade starts and resumes no check; automatic
-checks the earlier policy queued or paused stay unrun and keep their results.
+Automatic after the upgrade. The upgrade starts and resumes no check; the first
+scheduler pass cancels the automatic checks the earlier policy queued or paused,
+with the reason, and job retention removes them later like other finished checks.
 An earlier release ignores the per-notebook modes and would check every ordinary
 notebook automatically again, so downgrading requires restoring a pre-upgrade
 backup.

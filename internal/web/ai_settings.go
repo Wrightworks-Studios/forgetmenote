@@ -21,7 +21,7 @@ func (s *Server) instanceAITools(server *mcp.Server) {
 	addManagementTool(s, server, "ai_settings", "Read instance-wide AI policy, provider availability and notebook processing status. Admin only; never returns credentials.", true, func(ctx context.Context, in struct{}) (map[string]any, error) {
 		return s.instanceAIStatus(ctx, subject(ctx))
 	})
-	addManagementTool(s, server, "set_ai_settings", "Set instance-wide AI features for existing and future notebooks. Admin only. Supply the current config revision and preserve fields you do not change. Enabling permits processing by the configured providers; model changes require rebuild=true. Keys never enable features by themselves. config.consistency maps notebook IDs to manual or automatic (shared notebooks only); a notebook it omits is off, and reviews=false turns every notebook off.", false, func(ctx context.Context, in struct {
+	addManagementTool(s, server, "set_ai_settings", "Set instance-wide AI features for existing and future notebooks. Admin only. Supply the current config revision and preserve fields you do not change. Enabling permits processing by the configured providers; model changes require rebuild=true. Keys never enable features by themselves. config.consistency maps notebook IDs to manual or automatic (shared notebooks only); a notebook it omits is off, leaving consistency out keeps the saved modes, {} turns every notebook off, and reviews=false turns every notebook off.", false, func(ctx context.Context, in struct {
 		Config  catalog.AISettings `json:"config"`
 		Rebuild bool               `json:"rebuild,omitempty"`
 	}) (map[string]any, error) {
@@ -144,11 +144,9 @@ func (s *Server) syncInstanceAI(ctx context.Context) {
 		}
 		if store, err := s.catalog.Access(catalog.Bootstrap, project.ID, "read"); err == nil {
 			_ = s.indexes.Register(ctx, store)
-			if project.Ordinary() {
-				_ = s.judgments.SyncInstanceConsistency(ctx, project.ID)
-			}
 		}
 	}
+	s.judgments.SyncInstanceConsistency(ctx)
 }
 
 func (s *Server) sourceIndexPolicy(state reposource.State) (reposource.IndexConfig, string) {

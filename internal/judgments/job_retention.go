@@ -58,8 +58,11 @@ func (s *Service) pruneJudgmentJobs(now time.Time) (int, error) {
 	}
 }
 
-// maintainJudgmentJobs runs retention for the scheduler and logs its outcome.
+// maintainJudgmentJobs settles the automatic consistency checks their notebooks'
+// modes no longer admit and runs retention for the scheduler, logging its
+// outcome.
 func (s *Service) maintainJudgmentJobs(now time.Time) {
+	s.settleRefusedAutomaticConsistency()
 	removed, err := s.pruneJudgmentJobs(now)
 	if err != nil {
 		slog.Warn("judgment job retention stopped", "removed", removed, "error", err)

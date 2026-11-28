@@ -71,7 +71,8 @@ func (s *Service) scanJudgmentAutomatic(ctx context.Context, now time.Time) {
 			if !project.Ordinary() {
 				continue
 			}
-			if err := s.SyncInstanceConsistency(ctx, project.ID); err != nil || policy.ConsistencyMode(project.ID) != catalog.ConsistencyAutomatic {
+			// The instance's policy sync has recorded the baseline.
+			if policy.ConsistencyMode(project.ID) != catalog.ConsistencyAutomatic {
 				continue
 			}
 		}
