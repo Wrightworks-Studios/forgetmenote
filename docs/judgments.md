@@ -95,11 +95,13 @@ Once the instance AI policy is adopted, Administrators set each notebook's mode 
 **Administration → AI features**, and **Notebook reviews and consistency checks**
 is the ceiling: with it off, no notebook is checked. Before adoption, a notebook
 Owner chooses the mode in the Consistency section. Turning a notebook off stops its
-consistency checks at their next comparison: queued or paused checks are not
-picked up, Continue is refused, and their results stay readable. Leaving
-Automatic does the same for its automatic checks, and an automatic check queued
-before automatic checks were last turned off never runs, even after they are
-turned on again with a new baseline.
+consistency checks at their next comparison, Continue is refused, and their
+results stay readable. A check someone queued is paused with the reason, so
+Continue resumes it once the notebook is Manual or Automatic again. Leaving
+Automatic cancels the automatic checks still waiting, with the reason: an
+automatic check queued before automatic checks were last turned off never runs,
+even after they are turned on again with a new baseline, and cancelled checks are
+removed with the rest of the check history.
 
 Consistency reviews examine active committed notes, excluding Archives, Drafts
 and Trash. They compare candidate passages in context, including dates, entities,

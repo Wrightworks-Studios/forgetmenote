@@ -589,17 +589,20 @@ func (s *Service) launchNextJudgmentJob() {
 	if err != nil || invalid > 0 || more {
 		slog.Warn("judgment queue not fully read", "invalid", invalid, "more", more, "error", err)
 	}
-	next := judgmentJob{}
+	next, refused := judgmentJob{}, []judgmentJob{}
 	admit := s.consistencyAdmission()
 	for _, job := range queued {
-		// A check its notebook's mode no longer admits is never picked up.
-		if admit(job) != nil {
+		// A check its notebook's mode no longer admits is never picked up,
+		// and leaves the queue.
+		if _, ok := consistencyRefusal(admit(job)); ok {
+			refused = append(refused, job)
 			continue
 		}
 		if next.ID == "" || judgmentJobTime(job).Before(judgmentJobTime(next)) {
 			next = job
 		}
 	}
+	s.settleRefusedConsistency(refused)
 	if next.ID != "" {
 		s.launchJudgmentJob(next.ID, false)
 	}

@@ -189,3 +189,35 @@ func TestAISettingsRejectInvalidPersistedConsistencyMode(t *testing.T) {
 		t.Fatal("an invalid persisted consistency mode was accepted")
 	}
 }
+
+// A save that leaves out the consistency modes, as a client of the release
+// before them does, keeps the stored ones; an empty set turns every notebook
+// off.
+func TestAISettingsKeepConsistencyModesASaveLeavesOut(t *testing.T) {
+	dir := t.TempDir()
+	c, err := Open(dir, nil, testDB(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	settings, _ := c.AISettings()
+	settings.Reviews, settings.Consistency = true, map[string]string{"default": ConsistencyManual}
+	saved, err := c.SetAISettings(Bootstrap, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.Citations, saved.Consistency = true, nil
+	if saved, err = c.SetAISettings(Bootstrap, saved); err != nil || !saved.Citations || saved.ConsistencyMode("default") != ConsistencyManual {
+		t.Fatalf("a save without modes: %+v %v", saved, err)
+	}
+	if got, _ := c.AISettings(); got.ConsistencyMode("default") != ConsistencyManual {
+		t.Fatalf("a save without modes changed the stored ones: %+v", got.Consistency)
+	}
+	saved.Consistency = map[string]string{}
+	if saved, err = c.SetAISettings(Bootstrap, saved); err != nil || saved.ConsistencyMode("default") != ConsistencyOff {
+		t.Fatalf("an empty set of modes: %+v %v", saved, err)
+	}
+	if got, _ := c.AISettings(); len(got.Consistency) != 0 {
+		t.Fatalf("an empty set of modes kept %v", got.Consistency)
+	}
+}

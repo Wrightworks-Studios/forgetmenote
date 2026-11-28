@@ -346,6 +346,48 @@ func TestInstanceAIConsistencyModesStartOffAndAreSetPerNotebook(t *testing.T) {
 	}
 }
 
+// A set_ai_settings call that leaves out the consistency modes, as a client of
+// the release before them does, keeps each notebook's mode; an empty set turns
+// every notebook off.
+func TestInstanceAISaveWithoutConsistencyKeepsEachNotebookMode(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	cookie := recoverySession(t, app)
+	save := func(config map[string]any) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"config": config})
+		w := localRequest(app, "/api/organization/action/set_ai_settings", string(raw), cookie)
+		if w.Code != 200 {
+			t.Fatalf("set_ai_settings: HTTP %d: %s", w.Code, w.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out["config"].(map[string]any)
+	}
+	w := localRequest(app, "/api/organization/action/ai_settings", `{}`, cookie)
+	var status map[string]any
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &status) != nil {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	config := status["config"].(map[string]any)
+	config["reviews"], config["consistency"] = true, map[string]any{"default": "manual"}
+	config = save(config)
+	delete(config, "consistency")
+	config["citations"] = true
+	config = save(config)
+	if modes, _ := config["consistency"].(map[string]any); modes["default"] != "manual" || config["citations"] != true {
+		t.Fatalf("a save without modes: %v", config)
+	}
+	config["consistency"] = map[string]any{}
+	if config = save(config); config["consistency"] != nil {
+		t.Fatalf("an empty set of modes kept %v", config["consistency"])
+	}
+	if settings, _ := app.catalog.AISettings(); settings.ConsistencyMode("default") != catalog.ConsistencyOff {
+		t.Fatalf("an empty set of modes left default %s", settings.ConsistencyMode("default"))
+	}
+}
+
 // The instance policy reviews shared notebooks, never a person's assistant or
 // memory notebooks. Each remember rewrites memory.md, and reviewing the whole
 // file every time filled a production instance's judgments ledger within hours. A setting kept from

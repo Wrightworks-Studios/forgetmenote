@@ -90,7 +90,7 @@ func openJudgments(t testing.TB, c *catalog.Catalog, db *pg.DB, indexes *search.
 		InboxAIAllowed:          func(string, catalog.Project) error { return nil },
 		ProtectedInboxAIAllowed: func(string, string) error { return nil },
 		Preferences:             func(user string) (decision.Preferences, error) { return inst.policy.Preferences(user) },
-		SyncInstanceAI:          func(context.Context) {},
+		SyncInstanceAI:          func(ctx context.Context) { app.SyncInstanceConsistency(ctx) },
 		Quicknotes:              func() *quicknotes.Service { return nil },
 	})
 	if err != nil {

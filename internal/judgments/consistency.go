@@ -7,6 +7,7 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -109,6 +110,73 @@ func (s *Service) admitConsistencyIn(job judgmentJob, mode string, settings judg
 	return nil
 }
 
+// consistencyRefusal is the refusal admitConsistency gives a check its
+// notebook's mode does not admit, if err is one.
+func consistencyRefusal(err error) (webcore.Error, bool) {
+	var refusal webcore.Error
+	return refusal, errors.As(err, &refusal) && refusal.Code == errConsistencyOff.Code
+}
+
+// settleRefusedConsistency durably settles stored consistency checks their
+// notebooks' modes refuse, so none waits in the queue or holds a place under
+// judgmentJobLimit for good. An automatic check, which no later mode admits
+// (turning automatic checks on again records a new enabledAt), is cancelled
+// with the reason, so retention removes it in time. A person's queued check
+// is paused with the reason, so Continue resumes it once the mode allows; a
+// paused or running one is left as it is. It calls no judge.
+func (s *Service) settleRefusedConsistency(jobs []judgmentJob) {
+	admit := s.consistencyAdmission()
+	for _, job := range jobs {
+		refusal, refused := consistencyRefusal(admit(job))
+		if !refused || !job.Automatic && job.State != "queued" {
+			continue
+		}
+		if err := s.settleRefusedCheck(job, refusal); err != nil {
+			slog.Warn("refused consistency check not settled", "job", job.ID, "error", err)
+		}
+	}
+}
+
+func (s *Service) settleRefusedCheck(job judgmentJob, refusal webcore.Error) error {
+	s.judgmentState.mu.Lock()
+	defer s.judgmentState.mu.Unlock()
+	// A runner here stops at its next check and pauses the job itself.
+	if s.judgmentState.active["job:"+job.ID] != nil {
+		return nil
+	}
+	_, err := s.judgmentState.updateJob(job.ID, func(stored *judgmentJob) error {
+		if stored.Cancelled || stored.State != job.State {
+			return errJudgmentJobIdle
+		}
+		if stored.Automatic {
+			stored.Cancelled, stored.State, stored.Message = true, "cancelled", refusal.Message
+		} else {
+			stored.State = "paused"
+			stored.Message = "Consistency checks were turned off in this notebook, so this check does not run until they are on again; then Continue it."
+		}
+		stored.UpdatedAt = chat.Now()
+		return nil
+	})
+	if errors.Is(err, errJudgmentJobIdle) || errors.Is(err, chat.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// settleRefusedAutomaticConsistency settles the automatic consistency checks
+// that wait, paused or interrupted, as well as queued, and that their
+// notebooks' modes no longer admit, such as those an earlier instance policy
+// queued for every notebook.
+func (s *Service) settleRefusedAutomaticConsistency() {
+	for _, state := range []string{"queued", "running", "paused"} {
+		jobs, invalid, more, err := s.judgmentState.scanJobs(map[string]any{"kind": "consistency", "automatic": true, "cancelled": false, "state": state})
+		if err != nil || invalid > 0 || more {
+			slog.Warn("automatic consistency checks not fully read", "state", state, "invalid", invalid, "more", more, "error", err)
+		}
+		s.settleRefusedConsistency(jobs)
+	}
+}
+
 // queuedBefore reports whether job was queued before enabledAt. Automatic
 // checks turned on before the time was recorded admit their earlier jobs.
 func queuedBefore(job judgmentJob, enabledAt string) bool {
@@ -176,15 +244,45 @@ func (s *Service) setConsistency(ctx context.Context, project, user, mode string
 	})
 }
 
-// SyncInstanceConsistency applies the instance policy's consistency mode to a
-// notebook's automatic checks: a shared notebook the policy checks
+// SyncInstanceConsistency applies the instance policy's consistency modes to
+// the automatic checks of every shared notebook: one the policy checks
 // automatically gets a baseline when the policy turns that on, and automatic
-// checks the policy no longer gives a notebook stop. It starts no check.
-func (s *Service) SyncInstanceConsistency(ctx context.Context, project string) error {
+// checks the policy no longer gives a notebook stop. It starts no check. The
+// instance runs it once per scheduler pass and after each policy save.
+//
+// Only the sync arms and stops the instance's automatic checks, so once a pass
+// at a policy revision has checked every shared notebook, later passes at that
+// revision read only the notebooks the policy checks automatically: at idle,
+// with none, a pass reads nothing.
+func (s *Service) SyncInstanceConsistency(ctx context.Context) {
 	policy, managed := s.catalog.AISettings()
 	if !managed {
-		return nil
+		return
 	}
+	s.judgmentState.mu.Lock()
+	synced := s.judgmentState.consistencySynced == policy.Revision
+	s.judgmentState.mu.Unlock()
+	complete := true
+	for _, project := range s.catalog.List(catalog.Bootstrap) {
+		if ctx.Err() != nil {
+			return
+		}
+		if !project.Ordinary() || synced && policy.ConsistencyMode(project.ID) != catalog.ConsistencyAutomatic {
+			continue
+		}
+		if err := s.syncNotebookConsistency(ctx, policy, project.ID); err != nil {
+			complete = false
+		}
+	}
+	if complete {
+		s.judgmentState.mu.Lock()
+		s.judgmentState.consistencySynced = policy.Revision
+		s.judgmentState.mu.Unlock()
+	}
+}
+
+// syncNotebookConsistency applies policy to one notebook's automatic checks.
+func (s *Service) syncNotebookConsistency(ctx context.Context, policy catalog.AISettings, project string) error {
 	settings, err := s.loadJudgmentNotebook(project)
 	if err != nil {
 		return err

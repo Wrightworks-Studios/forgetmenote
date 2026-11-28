@@ -22,6 +22,9 @@ type judgmentState struct {
 	closed         bool
 	active         map[string]context.CancelFunc
 	wg             sync.WaitGroup
+	// consistencySynced is the instance policy revision at which this
+	// gateway's consistency sync last checked every shared notebook.
+	consistencySynced uint64
 }
 type judgmentPreferences = decision.Preferences
 type judgmentUserSettings struct {
