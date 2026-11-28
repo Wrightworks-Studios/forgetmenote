@@ -2,7 +2,9 @@ package decision
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -129,6 +131,129 @@ func TestRedactNotebookCountsOnlyRecordsWithContent(t *testing.T) {
 		_, err := records.RedactNotebook(t.Context(), "keys", refuse, write)
 		if err == nil || !strings.HasPrefix(err.Error(), "3 judgment records cannot be redacted") || given != 3 {
 			t.Fatalf("write %v: %d records given, %v", write, given, err)
+		}
+	}
+}
+
+// failRecordWrites makes Postgres refuse the writes of the records named
+// name in records' org until the test ends or the returned function runs.
+func failRecordWrites(t *testing.T, records *Records, name string) func() {
+	t.Helper()
+	trigger := "fail_" + strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, strings.ToLower(records.db.Org))
+	ctx := t.Context()
+	if _, err := records.db.Pool.Exec(ctx, "CREATE FUNCTION "+trigger+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected write failure'; END $$"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := records.db.Pool.Exec(ctx, "CREATE TRIGGER "+trigger+" BEFORE INSERT OR UPDATE ON jev_records FOR EACH ROW WHEN (NEW.org = '"+records.db.Org+"' AND NEW.name = '"+name+"') EXECUTE FUNCTION "+trigger+"()"); err != nil {
+		t.Fatal(err)
+	}
+	stop := func() {
+		if _, err := records.db.Pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS "+trigger+" ON jev_records; DROP FUNCTION IF EXISTS "+trigger+"()"); err != nil {
+			t.Errorf("restore writes: %v", err)
+		}
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// A purge that cannot redact some of a job's results still finishes the job
+// and its plan, redacts the notebook's other records and says so; run again,
+// it redacts the rest.
+func TestPurgeNotebookFinishesAJobWhoseResultsItCannotAllRedact(t *testing.T) {
+	records, err := OpenRecords(pgtest.Org(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "sk-live-jev-batch-0123456789"
+	job, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	names := []string{"jobs/" + job + ".json", "plans/" + job + ".json", "jobs/" + other + ".json", "notebooks/digest.json"}
+	for _, name := range names {
+		if err := records.Write(name, map[string]any{"project": "keys", "quote": secret}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 7 {
+		name := fmt.Sprintf("results/%s-%08d.json", job, i)
+		names = append(names, name)
+		if err := records.Write(name, map[string]any{"job": job, "quote": secret}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	redact := func(raw []byte) ([]byte, bool, error) {
+		if !bytes.Contains(raw, []byte(secret)) {
+			return raw, false, nil
+		}
+		return bytes.ReplaceAll(raw, []byte(secret), []byte("[purged]")), true, nil
+	}
+	finish := func(name string, _, after []byte) ([]byte, error) {
+		if !strings.HasPrefix(name, "jobs/") {
+			return after, nil
+		}
+		return bytes.Replace(after, []byte(`{`), []byte(`{"fence":"next",`), 1), nil
+	}
+	failing := fmt.Sprintf("results/%s-%08d.json", job, 4)
+	restore := failRecordWrites(t, records, failing)
+	if _, err = records.PurgeNotebook(t.Context(), "keys", redact, finish); err == nil {
+		t.Fatal("a result that could not be redacted was not reported")
+	}
+	for _, name := range []string{"jobs/" + job + ".json", "plans/" + job + ".json", "jobs/" + other + ".json", "notebooks/digest.json"} {
+		raw, _ := records.read(t.Context(), records.db.Pool, name)
+		if bytes.Contains(raw, []byte(secret)) || strings.HasPrefix(name, "jobs/") && !bytes.Contains(raw, []byte(`"fence"`)) {
+			t.Fatalf("%s was not finished: %s", name, raw)
+		}
+	}
+	restore()
+	if _, err = records.PurgeNotebook(t.Context(), "keys", redact, finish); err != nil {
+		t.Fatal("run again:", err)
+	}
+	for _, name := range names {
+		if raw, _ := records.read(t.Context(), records.db.Pool, name); bytes.Contains(raw, []byte(secret)) {
+			t.Fatalf("%s holds the text after the second run: %s", name, raw)
+		}
+	}
+}
+
+// A purge redacts a job's results in batches, each its own transaction: one
+// that fails leaves only its own results as they were.
+func TestPurgeNotebookRedactsAJobsResultsInBatches(t *testing.T) {
+	batch := redactBatch
+	redactBatch = 2
+	t.Cleanup(func() { redactBatch = batch })
+	records, err := OpenRecords(pgtest.Org(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "sk-live-jev-batches-0123456789"
+	job := strings.Repeat("a", 64)
+	if err := records.Write("jobs/"+job+".json", map[string]any{"project": "keys"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 7 {
+		if err := records.Write(fmt.Sprintf("results/%s-%08d.json", job, i), map[string]any{"job": job, "quote": secret}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	redact := func(raw []byte) ([]byte, bool, error) {
+		if !bytes.Contains(raw, []byte(secret)) {
+			return raw, false, nil
+		}
+		return bytes.ReplaceAll(raw, []byte(secret), []byte("[purged]")), true, nil
+	}
+	finish := func(_ string, _, after []byte) ([]byte, error) { return after, nil }
+	failRecordWrites(t, records, fmt.Sprintf("results/%s-%08d.json", job, 4))
+	n, err := records.PurgeNotebook(t.Context(), "keys", redact, finish)
+	if err == nil || n != 5 {
+		t.Fatal("redacted", n, err)
+	}
+	for i := range 7 {
+		raw, _ := records.read(t.Context(), records.db.Pool, fmt.Sprintf("results/%s-%08d.json", job, i))
+		if kept := i == 4 || i == 5; bytes.Contains(raw, []byte(secret)) != kept {
+			t.Fatalf("result %d: %s", i, raw)
 		}
 	}
 }
