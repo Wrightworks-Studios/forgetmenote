@@ -556,3 +556,136 @@ func TestEarlierAutomaticChecksReadAsTheirMode(t *testing.T) {
 		}
 	}
 }
+
+// Under an adopted instance policy an Owner cannot change a notebook's
+// consistency settings by any route: the POST is refused and the record the
+// policy's sync armed stays exactly as it was.
+func TestOwnerCannotChangeConsistencyUnderTheInstancePolicy(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	config, _ := app.catalog.AISettings()
+	config.Reviews, config.Consistency = true, map[string]string{"default": catalog.ConsistencyAutomatic}
+	if _, err := app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+		t.Fatal(err)
+	}
+	app.SyncInstanceConsistency(context.Background())
+	record := func() string {
+		t.Helper()
+		var stored map[string]any
+		if err := app.Records().Read(NotebookName("default"), &stored); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(stored)
+		return string(raw)
+	}
+	armed := record()
+	if stored, _ := app.loadJudgmentNotebook("default"); !stored.AutoChecks || stored.EnabledBy != catalog.Bootstrap {
+		t.Fatalf("the policy did not arm the notebook: %+v", stored)
+	}
+	for _, mode := range []string{"off", "manual", "automatic"} {
+		if _, err := app.setConsistency(context.Background(), "default", "alice", mode); err == nil {
+			t.Fatalf("the Owner's write path set %s under the policy", mode)
+		}
+		w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"`+mode+`"}`)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "consistency_managed") {
+			t.Fatalf("an Owner's %s under the policy: %d %s", mode, w.Code, w.Body.String())
+		}
+		if after := record(); after != armed {
+			t.Fatalf("an Owner's %s changed the record the policy armed:\n%s\n%s", mode, armed, after)
+		}
+	}
+	if settings := consistencyOf(t, app, "alice", "default"); settings["managed"] != true || settings["canManage"] != false || modeOf(settings) != "automatic" {
+		t.Fatalf("settings under the policy: %v", settings)
+	}
+}
+
+// A gateway's settling pass leaves alone an automatic check another gateway
+// is running, even once the notebook's mode refuses it: that runner's own
+// admission stops it after the comparison in flight, which is recorded, and
+// the job is settled once its runner has let go of it.
+func TestSettlingLeavesACheckAnotherGatewayRunsToItsRunner(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	a := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		syntheticReviewAnswer(w, r)
+	})
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	b := gatewayOf(t, a)
+	policy := func(modes map[string]string) {
+		t.Helper()
+		config, _ := a.catalog.AISettings()
+		config.Reviews, config.Consistency = true, modes
+		if _, err := a.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy(map[string]string{"default": catalog.ConsistencyAutomatic})
+	a.SyncInstanceConsistency(context.Background())
+	editNote(t, a, "default", "a.md", "# Workshop\nThe workshop opens at 10:00 on weekdays.")
+	id, err := b.CreateJob(context.Background(), catalog.Bootstrap, "default", JobInput{Kind: "consistency", OperationID: "automatic-elsewhere"}, true, map[string]bool{"a.md": true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.launchJudgmentJob(id, false)
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the other gateway never asked for its comparison")
+	}
+	policy(map[string]string{})
+	a.SyncInstanceConsistency(context.Background())
+	a.maintainJudgmentJobs(time.Now())
+	a.launchNextJudgmentJob()
+	if stored := storedJudgment(t, a, id); stored.State != "running" || stored.Cancelled {
+		t.Fatalf("a settling pass changed a check another gateway runs: %s cancelled=%v (%q)", stored.State, stored.Cancelled, stored.Message)
+	}
+	close(release)
+	released = true
+	var stored judgmentJob
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if stored = storedJudgment(t, a, id); stored.State != "running" {
+			break
+		}
+	}
+	if stored.State != "paused" || stored.Cancelled || calls.Load() != 1 {
+		t.Fatalf("the runner did not stop itself after its comparison: %s cancelled=%v after %d calls", stored.State, stored.Cancelled, calls.Load())
+	}
+	records, err := usageLedger(t, b).Records()
+	if err != nil || len(records) != 1 || records[0].Usage == nil {
+		t.Fatalf("the comparison in flight was not recorded with its usage: %+v %v", records, err)
+	}
+	a.maintainJudgmentJobs(time.Now())
+	if stored = storedJudgment(t, a, id); stored.State != "cancelled" || !stored.Cancelled {
+		t.Fatalf("the check its runner let go of was not settled: %s", stored.State)
+	}
+}
+
+// An automatic check left running by a gateway that stopped is settled once
+// no runner can still hold it; one whose runner may still be live is not.
+func TestSettlingCancelsARefusedCheckADeadGatewayLeftRunning(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	setConsistency(t, app, "alice", "default", "off")
+	account, err := app.catalog.Account("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := syntheticJudgmentJob("running")
+	running.Automatic, running.AccountID = true, account.ID
+	orphaned := storeJudgmentJobs(t, app, 1, running, func(int) time.Time { return time.Now().Add(-time.Hour) })[0]
+	live := storeJudgmentJobs(t, app, 1, running, func(int) time.Time { return time.Now() })[0]
+	app.maintainJudgmentJobs(time.Now())
+	if stored := storedJudgment(t, app, orphaned); stored.State != "cancelled" || !stored.Cancelled {
+		t.Fatalf("a refused check a stopped gateway left running is %s", stored.State)
+	}
+	if stored := storedJudgment(t, app, live); stored.State != "running" || stored.Cancelled {
+		t.Fatalf("a refused check a live runner may hold is %s", stored.State)
+	}
+}

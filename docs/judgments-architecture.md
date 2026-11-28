@@ -272,7 +272,8 @@ disclosure.
 as `settings.consistency` (`off`, `manual` or `automatic`), `managed` and
 `canManage`. Before the instance AI policy is adopted, an Owner sets the mode with
 `POST {"consistency": mode}`; afterwards the policy's per-notebook mode applies and
-the POST is refused with a conflict directing the caller to Administration. A mode
+the POST is refused with HTTP 409 `consistency_managed`, checked again while the
+notebook's record is held, so it changes nothing the policy armed. A mode
 of off refuses creation, preview and Continue of consistency checks with HTTP 409
 `consistency_off`, and every paid comparison rechecks it, so a running check stops
 at its next comparison. The scheduler never launches a queued consistency check
@@ -282,7 +283,11 @@ person's check is paused with the reason, for Continue once the mode admits it.
 An automatic check, which no later mode admits, is cancelled with the reason, so
 job retention removes it like other finished checks; the hourly maintenance pass
 (and the first after a start) does the same for automatic checks that are
-paused or interrupted. Results stay readable until then.
+paused, or that a stopped gateway left running. A running check is never settled
+while a runner on any gateway may hold it: that runner's own admission stops it
+before its next paid comparison and pauses it, and a running check is taken as
+left behind only once no runner has checkpointed it for ten minutes (a run
+yields every two minutes). Results stay readable until then.
 
 Jobs have queued, running, paused, completed, cancelled, or failed states. One
 concrete execution slot loads and advances a review at a time; source preparation

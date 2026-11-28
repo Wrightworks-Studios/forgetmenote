@@ -109,6 +109,10 @@ func (s *Service) judgmentSettings(w http.ResponseWriter, r *http.Request) {
 // judgmentNotebookSettings reads a notebook's consistency mode and, before the
 // instance policy is adopted, lets its Owner set it.
 func (s *Service) judgmentNotebookSettings(w http.ResponseWriter, r *http.Request) {
+	if _, managed := s.catalog.AISettings(); r.Method == "POST" && managed {
+		webcore.Fail(w, errConsistencyManaged)
+		return
+	}
 	if r.Method == "POST" && s.hooks.RejectNotebookAI(w) {
 		return
 	}
