@@ -100,7 +100,10 @@ type historyCache struct {
 // loadHistory installs the catalog file's checkpoint, reading the text of
 // the versions it names from the notes store, or an empty catalog when the
 // file is missing, invalid or from before a purge, which a scan then builds
-// again. It fails only when the store cannot answer, keeping the file.
+// again. It fails when the store cannot answer, keeping the file, and as a
+// conflict when the catalog, the notebook's purge or its visibility changed
+// while it read the text. The caller holds mu and historyScan; mu is
+// released for that read, which may reach FMN_LIMIT_HISTORY_BYTES.
 func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	if e.historyLoaded && e.history.Visibility == visibility {
 		return nil
@@ -108,11 +111,16 @@ func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	e.historyLoaded = true
 	e.historyFailure = ""
 	e.history = historyCache{Version: historyCacheVersion, Visibility: visibility, Blobs: map[string]workspace.SnapshotFile{}, Versions: map[string]historyVersion{}}
-	f, err := os.Open(filepath.Join(e.dir, "cache", "history.json"))
+	file := filepath.Join(e.dir, "cache", "history.json")
+	f, err := os.Open(file)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, int64(maxHistoryBytes())*2+1))
 	var cache historyCache
 	if err != nil || len(raw) > maxHistoryBytes()*2 || json.Unmarshal(raw, &cache) != nil {
@@ -153,7 +161,25 @@ func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 		}
 		blobs[version.Blob] = true
 	}
-	cache.Blobs, err = e.Store.HistoryContents(ctx, slices.Sorted(maps.Keys(blobs)), maxHistoryBytes())
+	read := e.Store.HistoryContents
+	if e.historyRead != nil {
+		read = e.historyRead
+	}
+	e.mu.Unlock()
+	cache.Blobs, err = read(ctx, slices.Sorted(maps.Keys(blobs)), maxHistoryBytes())
+	e.mu.Lock()
+	// Meanwhile a purge may have reset what the engine derived or removed the
+	// file, as one on another gateway does, and the notebook's visibility may
+	// have changed.
+	current, statErr := os.Lstat(file)
+	if !e.historyLoaded || e.history.Visibility != visibility || e.state.Purge != cache.Purge || statErr != nil || !sameKnowledgeFile(info, current) {
+		e.historyLoaded = false
+		return fmt.Errorf("the history catalog changed while it was loaded; retry: %w", workspace.ErrConflict)
+	}
+	if now, visibilityErr := e.Store.HistoryVisibilityID(ctx); visibilityErr != nil || now != visibility {
+		e.historyLoaded = false
+		return errors.Join(fmt.Errorf("note visibility changed while the history catalog was loaded; retry: %w", workspace.ErrConflict), visibilityErr)
+	}
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) || errors.Is(err, workspace.ErrForbidden) {
 		// A version the notebook does not hold, or text past the budget.
 		return nil

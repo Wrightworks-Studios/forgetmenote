@@ -413,3 +413,35 @@ func canonicalActivity(raw []byte) ([]byte, error) {
 	}
 	return bytes.Join(lines, []byte("\n")), nil
 }
+
+// HeldFiles reports which of the catalog files that an import into scratch
+// read in tx the database holds exactly as they have it: catalog.json while
+// the catalog document, its receipts and its logo are as the import wrote
+// them, activity.jsonl while every receipt is, and a logo file while its
+// logo is.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	documents, err := filestate.Held(ctx, tx, "documents", db, scratch, []string{"kind", "id"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	receipts, err := filestate.Held(ctx, tx, "catalog_activity", db, scratch, []string{"id"}, []string{"entry"})
+	if err != nil {
+		return nil, err
+	}
+	logos, err := filestate.Held(ctx, tx, "catalog_logos", db, scratch, []string{"hash"}, []string{"image"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		switch hash, logo := strings.CutPrefix(strings.TrimSuffix(rel, ".bin"), "catalog-logo-"); {
+		case rel == catalogFile:
+			held[rel] = documents[catalogKind+"/"+catalogID] && filestate.AllHeld(receipts, "") && filestate.AllHeld(logos, "")
+		case rel == activityFile:
+			held[rel] = filestate.AllHeld(receipts, "")
+		case logo:
+			held[rel] = logos[hash]
+		}
+	}
+	return held, nil
+}

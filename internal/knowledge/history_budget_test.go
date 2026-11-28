@@ -3,14 +3,17 @@ package knowledge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"forgetmenote/internal/notestore"
+	"forgetmenote/internal/workspace"
 )
 
 // historyNotebook is a synthetic notebook of notes edits paragraph by
@@ -189,5 +192,105 @@ func TestHistoryScanCheckpointsOnlyNowAndThen(t *testing.T) {
 	status, err := reopened.PendingScope(context.Background(), 32, "history")
 	if err != nil || status.Status.History.Versions != len(e.history.Versions) || status.Status.History.CompletedRevision != status.Status.History.Revision {
 		t.Fatalf("the final checkpoint was not kept: %+v %v", status.Status.History, err)
+	}
+}
+
+// heldHistoryRead makes e's next catalog load wait in its read of the
+// versions' text until release is closed; entered closes once it waits.
+func heldHistoryRead(e *Engine) (entered, release chan struct{}) {
+	entered, release = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	e.historyRead = func(ctx context.Context, blobs []string, limit int) (map[string]workspace.SnapshotFile, error) {
+		once.Do(func() { close(entered) })
+		<-release
+		return e.Store.HistoryContents(ctx, blobs, limit)
+	}
+	return entered, release
+}
+
+// reopenedWithHistory is an engine opened on a notebook whose complete
+// history catalog another engine wrote, and the version the edit replaced.
+func reopenedWithHistory(t *testing.T) (*Engine, workspace.Document) {
+	t.Helper()
+	e, original := indexFixture(t)
+	ctx := context.Background()
+	if _, err := e.Store.Save(ctx, "a.md", []byte("# Alpha\nA replacement paragraph.\n"), original.Revision, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.HybridSearch(ctx, historyQuery("observation")); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(database(t, e.Store), e.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reopened, original
+}
+
+// Loading a catalog reads the text of up to FMN_LIMIT_HISTORY_BYTES of
+// versions from the database; the engine's other work goes on meanwhile.
+func TestHistoryLoadDoesNotHoldTheEngine(t *testing.T) {
+	e, original := reopenedWithHistory(t)
+	ctx := context.Background()
+	entered, release := heldHistoryRead(e)
+	history := make(chan error, 1)
+	var found HybridResult
+	go func() {
+		var err error
+		found, err = e.HybridSearch(ctx, historyQuery("observation"))
+		history <- err
+	}()
+	<-entered
+	current := make(chan error, 1)
+	go func() {
+		_, err := e.HybridSearch(ctx, HybridQuery{SearchQuery: SearchQuery{Text: "replacement"}, Mode: "all"})
+		if err == nil {
+			_, err = e.Retrieve(ctx, RetrievalQuery{Text: "replacement", LocalOnly: true})
+		}
+		current <- err
+	}()
+	select {
+	case err := <-current:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("a current search waited for the history catalog's load")
+	}
+	close(release)
+	if err := <-history; err != nil || len(found.Matches) != 1 || found.Matches[0].Revision != original.Revision {
+		t.Fatalf("history search after the load: %+v %v", found, err)
+	}
+}
+
+// A catalog removed while its versions' text was read, as a purge on
+// another gateway removes it, is not installed: the load is retried, and the
+// next search builds the catalog again.
+func TestHistoryLoadDropsACatalogThatChangedMeanwhile(t *testing.T) {
+	e, original := reopenedWithHistory(t)
+	ctx := context.Background()
+	entered, release := heldHistoryRead(e)
+	history := make(chan error, 1)
+	go func() {
+		_, err := e.HybridSearch(ctx, historyQuery("observation"))
+		history <- err
+	}()
+	<-entered
+	RemoveDerivedFiles(e.dir)
+	close(release)
+	if err := <-history; !errors.Is(err, workspace.ErrConflict) {
+		t.Fatalf("a catalog removed during its load was used: %v", err)
+	}
+	e.mu.Lock()
+	loaded := e.historyLoaded
+	e.mu.Unlock()
+	if loaded {
+		t.Fatal("the engine kept a catalog that changed during its load")
+	}
+	e.historyRead = nil
+	result, err := e.HybridSearch(ctx, historyQuery("observation"))
+	if err != nil || len(result.Matches) != 1 || result.Matches[0].Revision != original.Revision {
+		t.Fatalf("the rebuilt catalog: %+v %v", result, err)
 	}
 }

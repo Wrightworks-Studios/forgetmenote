@@ -241,3 +241,25 @@ func withoutClaimant(name string, raw []byte) ([]byte, error) {
 	}
 	return append(rest, "\n}"...), nil
 }
+
+// HeldFiles reports which of the automation files that an import into
+// scratch read in tx the database holds exactly as they have it.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	records, err := filestate.Held(ctx, tx, "automation_records", db, scratch, []string{"name"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	documents, err := filestate.Held(ctx, tx, "documents", db, scratch, []string{"kind", "id"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		if rel == definitionsFile {
+			held[rel] = documents[definitionsKind+"/"+definitionsID]
+		} else if name, ok := strings.CutPrefix(rel, recordsDir+"/"); ok {
+			held[rel] = records[name]
+		}
+	}
+	return held, nil
+}
