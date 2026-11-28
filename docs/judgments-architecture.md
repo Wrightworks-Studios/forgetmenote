@@ -283,7 +283,11 @@ person's check is paused with the reason, for Continue once the mode admits it.
 An automatic check, which no later mode admits, is cancelled with the reason, so
 job retention removes it like other finished checks; the hourly maintenance pass
 (and the first after a start) does the same for automatic checks that are
-paused or interrupted. Results stay readable until then.
+paused, or that a stopped gateway left running. A running check is never settled
+while a runner on any gateway may hold it: that runner's own admission stops it
+before its next paid comparison and pauses it, and a running check is taken as
+left behind only once no runner has checkpointed it for ten minutes (a run
+yields every two minutes). Results stay readable until then.
 
 Jobs have queued, running, paused, completed, cancelled, or failed states. One
 concrete execution slot loads and advances a review at a time; source preparation

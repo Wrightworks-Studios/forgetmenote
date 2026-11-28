@@ -122,14 +122,22 @@ func consistencyRefusal(err error) (webcore.Error, bool) {
 // notebooks' modes refuse, so none waits in the queue or holds a place under
 // judgmentJobLimit for good. An automatic check, which no later mode admits
 // (turning automatic checks on again records a new enabledAt), is cancelled
-// with the reason, so retention removes it in time. A person's queued check
-// is paused with the reason, so Continue resumes it once the mode allows; a
-// paused or running one is left as it is. It calls no judge.
+// with the reason, so retention removes it in time; a running one only once
+// no runner can still hold it. A person's queued check is paused with the
+// reason, so Continue resumes it once the mode allows; a paused or running
+// one is left as it is. It calls no judge.
 func (s *Service) settleRefusedConsistency(jobs []judgmentJob) {
 	admit := s.consistencyAdmission()
 	for _, job := range jobs {
 		refusal, refused := consistencyRefusal(admit(job))
 		if !refused || !job.Automatic && job.State != "queued" {
+			continue
+		}
+		// A runner on any gateway may hold a running job; its own admission
+		// stops it before its next paid comparison. One that no runner has
+		// checkpointed for judgmentRunnerGone was left by a gateway that
+		// stopped.
+		if job.State == "running" && time.Since(judgmentJobTime(job)) < judgmentRunnerGone {
 			continue
 		}
 		if err := s.settleRefusedCheck(job, refusal); err != nil {
@@ -146,7 +154,8 @@ func (s *Service) settleRefusedCheck(job judgmentJob, refusal webcore.Error) err
 		return nil
 	}
 	_, err := s.judgmentState.updateJob(job.ID, func(stored *judgmentJob) error {
-		if stored.Cancelled || stored.State != job.State {
+		// A runner that checkpointed since the job was read still holds it.
+		if stored.Cancelled || stored.State != job.State || stored.UpdatedAt != job.UpdatedAt {
 			return errJudgmentJobIdle
 		}
 		if stored.Automatic {
@@ -163,6 +172,11 @@ func (s *Service) settleRefusedCheck(job judgmentJob, refusal webcore.Error) err
 	}
 	return err
 }
+
+// judgmentRunnerGone is how long a running job goes without a checkpoint
+// before no runner can still hold it: a run's batch ends after judgmentBatch,
+// and its runner then checkpoints the job or lets it go.
+const judgmentRunnerGone = 5 * judgmentBatch
 
 // settleRefusedAutomaticConsistency settles the automatic consistency checks
 // that wait, paused or interrupted, as well as queued, and that their

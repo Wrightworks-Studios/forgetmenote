@@ -521,6 +521,9 @@ func (s *Service) judgmentJobControl(w http.ResponseWriter, r *http.Request) {
 	webcore.JSON(w, publicJudgmentJob(job))
 }
 
+// judgmentBatch is how long one run of a review lasts before it yields.
+const judgmentBatch = 2 * time.Minute
+
 // One durable review advances at a time. Provider concurrency alone would still
 // allow every queued review to load its full pinned source set into memory.
 func (s *Service) launchJudgmentJob(id string, explicit bool) {
@@ -553,7 +556,7 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 	if err != nil || busy {
 		return
 	}
-	ctx, cancel := context.WithTimeout(s.judgmentState.ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.judgmentState.ctx, judgmentBatch)
 	key := "job:" + id
 	s.judgmentState.active[key] = cancel
 	s.judgmentState.wg.Add(1)
