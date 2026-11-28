@@ -256,8 +256,8 @@ func TestJudgmentReportComparesNumbersExactly(t *testing.T) {
 	}
 }
 
-// A job's plan, which releases after the file-based one write beside the
-// job, exports with it and imports again.
+// A job's plan and a notebook's purge fence, which releases after the
+// file-based one write, export and import again.
 func TestJudgmentExportKeepsJobPlans(t *testing.T) {
 	db := pgtest.Org(t)
 	records, err := OpenRecords(db)
@@ -265,18 +265,24 @@ func TestJudgmentExportKeepsJobPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := "plans/" + fixtureJob + ".json"
+	fence := "purges/" + fixtureJob + ".json"
 	if err = records.Write(plan, map[string]any{"version": 1, "job": fixtureJob, "notes": []any{}, "work": []any{}}); err != nil {
 		t.Fatal(err)
 	}
+	if err = records.Write(fence, map[string]any{"version": 1, "notebook": "default", "fence": "synthetic"}); err != nil {
+		t.Fatal(err)
+	}
 	exported, dir := exportFiles(t, db)
-	if _, err = os.Stat(filepath.Join(dir, jevDir, plan)); err != nil || exported.Files != 1 {
-		t.Fatalf("the plan did not export: %+v %v", exported, err)
+	for _, name := range []string{plan, fence} {
+		if _, err = os.Stat(filepath.Join(dir, jevDir, name)); err != nil || exported.Files != 2 {
+			t.Fatalf("%s did not export: %+v %v", name, exported, err)
+		}
 	}
 	again := pgtest.Org(t)
 	if imported, err := importFiles(t, again, dir); err != nil || imported != exported {
 		t.Fatalf("the export did not import again: %+v %v", imported, err)
 	}
-	if names, err := (&Records{db: again}).List("plans/", 10); err != nil || len(names) != 1 || names[0] != plan {
-		t.Fatal("the plan did not import", names, err)
+	if names, err := (&Records{db: again}).List("p", 10); err != nil || len(names) != 2 || names[0] != plan || names[1] != fence {
+		t.Fatal("the records did not import", names, err)
 	}
 }

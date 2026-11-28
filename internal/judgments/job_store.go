@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
@@ -334,6 +335,9 @@ func (j *judgmentState) replaceJob(job *judgmentJob, ready func(stored judgmentJ
 		if err := validJudgmentRecord(job.ID, stored); err != nil {
 			return err
 		}
+		if stored.Fence != job.Fence {
+			return errJudgmentJobPurged
+		}
 		if err := ready(stored); err != nil {
 			return err
 		}
@@ -348,6 +352,35 @@ func (j *judgmentState) replaceJob(job *judgmentJob, ready func(stored judgmentJ
 			}
 		}
 		return putJob(tx, *job, whole)
+	})
+}
+
+// writeResult saves record, a result of job, while holding the job's record,
+// as the job's plan and results are written: refused with
+// errJudgmentJobPurged when a purge has stopped the job since it was read,
+// or with ready's error, which sees the job's own record as stored.
+func (j *judgmentState) writeResult(job judgmentJob, record judgmentResultRecord, ready func(tx decision.Tx, stored judgmentJob) error) error {
+	if !judgmentJobID(job.ID) {
+		return chat.ErrNotFound
+	}
+	return j.records.Change(jobName(job.ID), func(tx decision.Tx) error {
+		var stored judgmentJob
+		if err := tx.Read(jobName(job.ID), &stored); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return chat.ErrNotFound
+			}
+			return err
+		}
+		if err := validJudgmentRecord(job.ID, stored); err != nil {
+			return err
+		}
+		if stored.Fence != job.Fence {
+			return errJudgmentJobPurged
+		}
+		if err := ready(tx, stored); err != nil {
+			return err
+		}
+		return tx.Write(resultName(job.ID, record.Index), record)
 	})
 }
 
@@ -367,6 +400,13 @@ func (j *judgmentState) insertJob(job judgmentJob, admit func() error) (judgment
 		}
 		if !errors.Is(err, chat.ErrNotFound) {
 			return err
+		}
+		fence, err := heldPurgeFence(tx, job.Project)
+		if err != nil {
+			return err
+		}
+		if fence != job.Fence {
+			return fmt.Errorf("%w: the notebook was purged while the job was prepared; start it again", workspace.ErrConflict)
 		}
 		if err = admit(); err != nil {
 			return err

@@ -96,3 +96,39 @@ func TestRedactNotebookSkipsARecordItCannotRedact(t *testing.T) {
 		}
 	}
 }
+
+// A redaction that refuses everything counts each record of the notebook it
+// could not redact once, a job with its plan and results included, and is
+// never given a notebook's purge fence, which holds none of its content.
+func TestRedactNotebookCountsOnlyRecordsWithContent(t *testing.T) {
+	records, err := OpenRecords(pgtest.Org(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := strings.Repeat("c", 64)
+	for name, body := range map[string]any{
+		"jobs/" + job + ".json":         map[string]any{"version": 2, "project": "keys", "owner": "reader"},
+		"plans/" + job + ".json":        map[string]any{"version": 1, "job": job},
+		"results/" + job + "-0001.json": map[string]any{"job": job},
+		"purges/digest.json":            map[string]any{"version": 1, "notebook": "keys", "fence": "token"},
+	} {
+		if err := records.Write(name, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	given := 0
+	refuse := func(raw []byte) ([]byte, bool, error) {
+		given++
+		if bytes.Contains(raw, []byte(`"fence"`)) {
+			t.Error("the purge fence was given to the redaction")
+		}
+		return nil, false, errors.New("refused")
+	}
+	for _, write := range []bool{false, true} {
+		given = 0
+		_, err := records.RedactNotebook(t.Context(), "keys", refuse, write)
+		if err == nil || !strings.HasPrefix(err.Error(), "3 judgment records cannot be redacted") || given != 3 {
+			t.Fatalf("write %v: %d records given, %v", write, given, err)
+		}
+	}
+}

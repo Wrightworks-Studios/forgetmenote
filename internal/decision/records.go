@@ -154,6 +154,19 @@ func (t Tx) Read(name string, value any) error {
 	return nil
 }
 
+// ReadHeld is Read holding the named record's lock shared until the
+// transaction ends, so a writer of that record waits for this transaction,
+// and this one, started after the writer, reads what it wrote.
+func (t Tx) ReadHeld(name string, value any) error {
+	if !recordName(name) {
+		return ErrStorage
+	}
+	if _, err := t.tx.Exec(t.ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended('jev-record ' || $2 || ' ' || $1, 0))`, t.records.db.Org, name); err != nil {
+		return ErrStorage
+	}
+	return t.Read(name, value)
+}
+
 // Write is Records.Write in the transaction. Only the record Change named is
 // locked: write another only where every writer of it holds that lock.
 func (t Tx) Write(name string, value any) error {
