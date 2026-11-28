@@ -62,113 +62,177 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 	}
 	changed, skipped := 0, 0
 	var refusal error
+	var failed []error
+	tally := func(written int, refused []error, err error) {
+		changed += written
+		for _, err := range refused {
+			skipped, refusal = skipped+1, err
+		}
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
 	for _, name := range names {
 		if !recordName(name) {
+			continue
+		}
+		id, job := strings.CutPrefix(name, "jobs/")
+		if !job {
+			// Lock only a record that holds the content.
+			members := one(j, name)
+			if write {
+				found, err := members(ctx, j.db.Pool, "")
+				if err != nil {
+					failed = append(failed, ErrStorage)
+					continue
+				}
+				if len(found) == 0 {
+					continue
+				}
+				_, redacted, err := fn(found[0].raw)
+				if err != nil {
+					skipped, refusal = skipped+1, err
+					continue
+				}
+				if !redacted {
+					continue
+				}
+			}
+			written, refused, _, _, err := j.redactMembers(ctx, name, members, "", fn, nil, write)
+			tally(written, refused, err)
 			continue
 		}
 		// A job's plan and results name the job, not the notebook. Its plan is
 		// written when the job is created, or when a version-2 job, which holds
 		// its plan itself, first changes, and its results as its runs finish
-		// their work, each in a transaction holding the job's lock.
-		id, job := strings.CutPrefix(name, "jobs/")
-		group := func(ctx context.Context, q pg.Querier) ([]Body, error) {
-			rows, err := q.Query(ctx, `SELECT name, body::text FROM jev_records WHERE org = $1 AND (name = $2 OR name = $3 OR name ^@ $4) ORDER BY name`, j.db.Org, name, "plans/"+id, "results/"+strings.TrimSuffix(id, ".json")+"-")
-			if err != nil {
-				return nil, err
+		// their work, each in a transaction holding the job's lock. The job and
+		// its plan are redacted, and finished, first: a writer that read the
+		// job before is refused after that, so the results it wrote before are
+		// all there to redact, in batches, each under the job's lock. A batch
+		// that fails leaves the job finished; the next run redacts the rest.
+		written, refused, _, _, err := j.redactMembers(ctx, name, jobAndPlan(j, name, "plans/"+id), "", fn, finish, write)
+		tally(written, refused, err)
+		results := resultsOf(j, "results/"+strings.TrimSuffix(id, ".json")+"-")
+		for after := ""; ; {
+			written, refused, read, last, err := j.redactMembers(ctx, name, results, after, fn, finish, write)
+			tally(written, refused, err)
+			if read < redactBatch || last == "" {
+				break
 			}
-			return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Body, error) {
-				var body Body
-				return body, row.Scan(&body.Name, &body.raw)
-			})
+			after = last
 		}
-		if !job {
-			group = func(ctx context.Context, q pg.Querier) ([]Body, error) {
-				raw, err := j.read(ctx, q, name)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return nil, nil
-				}
-				return []Body{{Name: name, raw: raw}}, err
-			}
+	}
+	if len(failed) > 0 {
+		failure := fmt.Errorf("%d judgment record transactions failed: %w", len(failed), errors.Join(failed...))
+		if skipped > 0 {
+			return changed, errors.Join(fmt.Errorf("%d judgment records cannot be redacted and are left as they are", skipped), refusal, failure)
 		}
-		if !write {
-			members, err := group(ctx, j.db.Pool)
-			if err != nil {
-				return changed, ErrStorage
-			}
-			for _, member := range members {
-				if _, redacted, err := fn(member.raw); err != nil {
-					skipped, refusal = skipped+1, err
-				} else if redacted {
-					changed++
-				}
-			}
-			continue
-		}
-		if !job {
-			// Lock only a record that holds the content.
-			members, err := group(ctx, j.db.Pool)
-			if err != nil {
-				return changed, ErrStorage
-			}
-			if len(members) == 0 {
-				continue
-			}
-			_, redacted, err := fn(members[0].raw)
-			if err != nil {
-				skipped, refusal = skipped+1, err
-				continue
-			}
-			if !redacted {
-				continue
-			}
-		}
-		written, refused := 0, []error{}
-		err = j.locked(name, func(ctx context.Context, tx pgx.Tx) error {
-			written, refused = 0, refused[:0]
-			members, err := group(ctx, tx)
-			if err != nil {
-				return err
-			}
-			for _, member := range members {
-				raw := member.raw
-				next, redacted, err := fn(raw)
-				if err != nil {
-					refused = append(refused, err)
-					next, redacted = raw, false
-				}
-				if job && finish != nil {
-					// A job fn refused still stops.
-					finished, finishErr := finish(member.Name, raw, next)
-					if finishErr != nil {
-						if err == nil {
-							refused = append(refused, finishErr)
-						}
-						continue
-					}
-					next = finished
-				}
-				if bytes.Equal(next, raw) {
-					continue
-				}
-				if err = j.put(ctx, tx, member.Name, next); err != nil {
-					return err
-				}
-				if redacted {
-					written++
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return changed, err
-		}
-		changed += written
-		for _, err := range refused {
-			skipped, refusal = skipped+1, err
-		}
+		return changed, failure
 	}
 	if skipped > 0 {
 		return changed, errors.Join(fmt.Errorf("%d judgment records cannot be redacted and are left as they are", skipped), refusal)
 	}
 	return changed, nil
+}
+
+// redactBatch is how many results of a job one transaction redacts.
+var redactBatch = 64
+
+// members reads, through q, the records one transaction redacts, the next
+// ones after a name where they come in batches.
+type members func(ctx context.Context, q pg.Querier, after string) ([]Body, error)
+
+func one(j *Records, name string) members {
+	return func(ctx context.Context, q pg.Querier, _ string) ([]Body, error) {
+		raw, err := j.read(ctx, q, name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return []Body{{Name: name, raw: raw}}, err
+	}
+}
+
+func jobAndPlan(j *Records, name, plan string) members {
+	return func(ctx context.Context, q pg.Querier, _ string) ([]Body, error) {
+		return j.bodies(ctx, q, `SELECT name, body::text FROM jev_records WHERE org = $1 AND (name = $2 OR name = $3) ORDER BY name`, j.db.Org, name, plan)
+	}
+}
+
+func resultsOf(j *Records, prefix string) members {
+	return func(ctx context.Context, q pg.Querier, after string) ([]Body, error) {
+		return j.bodies(ctx, q, `SELECT name, body::text FROM jev_records WHERE org = $1 AND name ^@ $2 AND name > $3 ORDER BY name LIMIT $4`, j.db.Org, prefix, after, redactBatch)
+	}
+}
+
+func (j *Records) bodies(ctx context.Context, q pg.Querier, query string, args ...any) ([]Body, error) {
+	rows, err := q.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Body, error) {
+		var body Body
+		return body, row.Scan(&body.Name, &body.raw)
+	})
+}
+
+// redactMembers gives fn, and finish when set, the records find reads after
+// after, in one transaction holding name's lock when write is set, writing
+// what they change, or only counting without write. It returns how many fn
+// redacted, the refusals, how many it read and the last name read.
+func (j *Records) redactMembers(ctx context.Context, name string, find members, after string, fn func([]byte) ([]byte, bool, error), finish func(string, []byte, []byte) ([]byte, error), write bool) (written int, refused []error, read int, last string, err error) {
+	redact := func(ctx context.Context, q pg.Querier, put func(name string, raw []byte) error) error {
+		written, refused, read, last = 0, nil, 0, ""
+		found, err := find(ctx, q, after)
+		if err != nil {
+			return err
+		}
+		read = len(found)
+		if read > 0 {
+			last = found[read-1].Name
+		}
+		for _, member := range found {
+			raw := member.raw
+			next, redacted, err := fn(raw)
+			if err != nil {
+				refused = append(refused, err)
+				next, redacted = raw, false
+			}
+			if finish != nil {
+				// A job fn refused still stops.
+				finished, finishErr := finish(member.Name, raw, next)
+				if finishErr != nil {
+					if err == nil {
+						refused = append(refused, finishErr)
+					}
+					continue
+				}
+				next = finished
+			}
+			if bytes.Equal(next, raw) {
+				continue
+			}
+			if put != nil {
+				if err = put(member.Name, next); err != nil {
+					return err
+				}
+			}
+			if redacted {
+				written++
+			}
+		}
+		return nil
+	}
+	if !write {
+		if err = redact(ctx, j.db.Pool, nil); err != nil {
+			err = ErrStorage
+		}
+		return
+	}
+	err = j.locked(name, func(ctx context.Context, tx pgx.Tx) error {
+		return redact(ctx, tx, func(name string, raw []byte) error { return j.put(ctx, tx, name, raw) })
+	})
+	if err != nil {
+		written = 0
+	}
+	return
 }
