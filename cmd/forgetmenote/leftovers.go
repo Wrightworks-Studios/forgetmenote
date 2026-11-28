@@ -16,9 +16,19 @@ import (
 	"strings"
 	"time"
 
+	"forgetmenote/internal/auth"
+	"forgetmenote/internal/automation"
+	"forgetmenote/internal/backups"
 	"forgetmenote/internal/catalog"
+	"forgetmenote/internal/chat"
+	"forgetmenote/internal/connectors"
+	"forgetmenote/internal/decision"
 	"forgetmenote/internal/filestate"
+	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/pg"
+	"forgetmenote/internal/quicknotes"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // leftoverArea describes the files one state area of the file-based release
@@ -35,10 +45,16 @@ type leftoverArea struct {
 	skip []string
 	// extra lists more files to report beside those the import read.
 	extra func(src *filestate.Source, read []string) []string
-	// spare explains why rel, a file the import did not read, holds no
-	// state: a lock, a temporary a crash left or a migration baseline. It is
-	// given the files the import read. "" keeps rel.
-	spare func(rel string, read []string) string
+	// held reports which of the files the import read the database holds
+	// exactly as they have them; nil keeps them all.
+	held func(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error)
+	// spare explains why rel, a file the import did not read, holds nothing
+	// the database lacks: a lock, a temporary a crash left or a migration
+	// baseline. It is given what held reported. "" keeps rel.
+	spare func(rel string, held map[string]bool) string
+	// proven says that spare files go only once the database shows that it
+	// imported this directory (catalog.ImportedFrom).
+	proven bool
 	// prune lists the directories, as path.Match patterns, removed once
 	// removing their files empties them.
 	prune []string
@@ -47,6 +63,7 @@ type leftoverArea struct {
 const (
 	lockOrTemporary = "a lock or an unfinished write's temporary of the file-based release, which holds no state"
 	keptUnread      = "no import reads it, so it is not state the database holds; it stays"
+	notHeld         = "the database does not hold its records as this file has them: they changed in the database after the import, or the file was written after the import or never imported; it stays"
 )
 
 // leftoverAreas lists the areas of stateAreas the cleanup covers, by name.
@@ -55,7 +72,9 @@ const (
 // each gateway's caches.
 var leftoverAreas = map[string]leftoverArea{
 	"catalog": {
-		holds: "the catalog document with its catalog_activity and catalog_logos rows",
+		holds:  "the catalog document with its catalog_activity and catalog_logos rows",
+		held:   catalog.HeldFiles,
+		proven: true,
 		extra: func(src *filestate.Source, _ []string) []string {
 			entries, _ := src.Entries(".")
 			var names []string
@@ -66,12 +85,13 @@ var leftoverAreas = map[string]leftoverArea{
 			}
 			return names
 		},
-		spare: func(rel string, _ []string) string {
+		spare: func(rel string, _ map[string]bool) string {
 			return "a migration baseline that the file-based release kept of an older catalog version; storage rollback is retired and no release reads it"
 		},
 	},
 	"knowledge": {
 		holds: "the notebook's knowledge documents and knowledge_vectors rows",
+		held:  knowledge.HeldFiles,
 		walk:  []string{"owner-state"},
 		extra: func(src *filestate.Source, read []string) []string {
 			var names []string
@@ -84,19 +104,20 @@ var leftoverAreas = map[string]leftoverArea{
 			}
 			return names
 		},
-		spare: func(rel string, read []string) string {
-			if legacy, ok := strings.CutSuffix(rel, "/cache/semantic.json"); ok && slices.Contains(read, legacy+"/cache/semantic.bin") {
-				return "older semantic vectors that the file-based release never read beside semantic.bin, which the import copied"
+		spare: func(rel string, held map[string]bool) string {
+			if legacy, ok := strings.CutSuffix(rel, "/cache/semantic.json"); ok && held[legacy+"/cache/semantic.bin"] {
+				return "older semantic vectors that the file-based release never read beside semantic.bin, whose vectors the database holds"
 			}
 			return ""
 		},
 		prune: []string{"projects/*/proposal-archive", "owner-state", "owner-state/*", "owner-state/*/cache", "owner-state/*/proposal-archive"},
 	},
-	"sign-in": {holds: "the oauth document"},
+	"sign-in": {holds: "the oauth document", held: auth.HeldFiles},
 	"chat": {
 		holds: "chat_conversations rows",
+		held:  chat.HeldFiles,
 		walk:  []string{"chat"},
-		spare: func(rel string, _ []string) string {
+		spare: func(rel string, _ map[string]bool) string {
 			if rel == "chat/.lock" || strings.HasPrefix(path.Base(rel), ".chat-") {
 				return lockOrTemporary
 			}
@@ -106,9 +127,10 @@ var leftoverAreas = map[string]leftoverArea{
 	},
 	"automations": {
 		holds: "automation_records rows and the automation definitions document",
+		held:  automation.HeldFiles,
 		walk:  []string{"automations"},
 		skip:  []string{"automations/python"},
-		spare: func(rel string, _ []string) string {
+		spare: func(rel string, _ map[string]bool) string {
 			if strings.HasPrefix(path.Base(rel), ".pending-") {
 				return lockOrTemporary
 			}
@@ -118,8 +140,9 @@ var leftoverAreas = map[string]leftoverArea{
 	},
 	"quicknotes": {
 		holds: "captures and capture_settings rows",
+		held:  quicknotes.HeldFiles,
 		walk:  []string{"quicknotes"},
-		spare: func(rel string, _ []string) string {
+		spare: func(rel string, _ map[string]bool) string {
 			if rel == "quicknotes/quicknotes.lock" || strings.HasPrefix(path.Base(rel), ".quicknotes-") {
 				return lockOrTemporary
 			}
@@ -128,9 +151,10 @@ var leftoverAreas = map[string]leftoverArea{
 		prune: []string{"quicknotes", "quicknotes/*"},
 	},
 	"jev": {
-		holds: "jev_usage, jev_usage_totals and jev_records rows",
+		holds: "jev_usage and jev_records rows",
+		held:  decision.HeldFiles,
 		walk:  []string{"jev"},
-		spare: func(rel string, _ []string) string {
+		spare: func(rel string, _ map[string]bool) string {
 			if rel == "jev/usage.lock" || strings.HasPrefix(path.Base(rel), ".usage-") || strings.HasPrefix(path.Base(rel), ".jev-") {
 				return lockOrTemporary
 			}
@@ -138,8 +162,7 @@ var leftoverAreas = map[string]leftoverArea{
 		},
 		prune: []string{"jev", "jev/*"},
 	},
-	"personal connections": {holds: "personal_credentials rows", walk: []string{"personal-connections"}, prune: []string{"personal-connections"}},
-	"managed backups":      {holds: "the backups document", walk: []string{"managed-backups"}, prune: []string{"managed-backups"}},
+	"managed backups": {holds: "the backups document", held: backups.HeldFiles, walk: []string{"managed-backups"}, prune: []string{"managed-backups"}},
 }
 
 // leftover is one line of the report.
@@ -151,18 +174,26 @@ type leftover struct {
 	Status   string `json:"status"`
 	Reason   string `json:"reason"`
 	remove   bool
+	// read marks a file the import read.
+	read bool
+	// proven marks a file that goes only once the database shows that it
+	// imported this directory.
+	proven bool
 }
 
 // runLeftovers runs admin storage leftovers: it reports, and with -apply
-// removes, the file-based release's state files that import-files copied
-// into the database, once the database shows it imported this data
-// directory (catalog.ImportedFrom). Which files those are, the importers
+// removes, the file-based release's state files whose records the database
+// holds exactly as they have them. Which files those are, the importers
 // themselves decide: each area is imported again into a scratch org of a
-// transaction that is rolled back, and every file it reads is one the
-// cutover's import read. An area the import would refuse today keeps every
-// file. Nothing the current release, a capture, a restore or the backup
-// worker reads is among them, and export-files writes the state back from
-// the database for a rollback.
+// transaction that is rolled back, every file it reads is one an import
+// reads, and each area's HeldFiles compares the rows the scratch import
+// wrote with the instance's own. A record the database lacks or changed
+// since keeps its file, and an area the import would refuse today keeps
+// every file. Migration baselines, which hold no record, go only once the
+// database shows it imported this directory (catalog.ImportedFrom). Nothing
+// the current release, a capture, a restore or the backup worker reads is
+// among them, and export-files writes the state back from the database for
+// a rollback.
 func runLeftovers(args []string, stdout io.Writer) error {
 	usage := errors.New("usage: forgetmenote admin storage leftovers [-data DIR] [-apply] (-apply needs the instance stopped)")
 	flags := flag.NewFlagSet("admin storage leftovers", flag.ContinueOnError)
@@ -217,8 +248,11 @@ func runLeftovers(args []string, stdout io.Writer) error {
 	}
 	var pruned []string
 	catalogRead := false
+	rules := maps.Clone(leftoverAreas)
+	rules["personal connections"] = leftoverArea{holds: "personal_credentials rows", held: connectors.PersonalFiles{Config: config.Integrations.Personal}.HeldFiles,
+		walk: []string{"personal-connections"}, prune: []string{"personal-connections"}}
 	for _, area := range stateAreas(config) {
-		rule, ok := leftoverAreas[area.name]
+		rule, ok := rules[area.name]
 		if !ok || area.name == "knowledge" && !catalogRead {
 			// Knowledge finds its directories in the imported catalog.
 			continue
@@ -237,6 +271,12 @@ func runLeftovers(args []string, stdout io.Writer) error {
 		if area.name == "catalog" {
 			catalogRead = loadErr == nil && slices.Contains(read, "catalog.json")
 		}
+		var held map[string]bool
+		if loadErr == nil {
+			if held, err = rule.held(ctx, tx, db, scratch, read); err != nil {
+				return fmt.Errorf("compare %s: %w", area.name, err)
+			}
+		}
 		candidates := slices.Clone(read)
 		for _, root := range rule.walk {
 			candidates = append(candidates, walkFiles(src, root, rule.skip)...)
@@ -246,14 +286,16 @@ func runLeftovers(args []string, stdout io.Writer) error {
 		}
 		slices.Sort(candidates)
 		for _, rel := range slices.Compact(candidates) {
-			l := leftover{Path: rel, Area: area.name, Status: "kept"}
+			l := leftover{Path: rel, Area: area.name, Status: "kept", read: slices.Contains(read, rel)}
 			switch {
 			case loadErr != nil:
 				l.Reason = "the import refuses this area today, so none of its files is removed: " + loadErr.Error()
+			case slices.Contains(read, rel) && held[rel]:
+				l.remove, l.Reason = true, "the database holds it exactly as this file has it, in "+rule.holds+", which this release reads instead"
 			case slices.Contains(read, rel):
-				l.remove, l.Reason = true, "import-files copied it into "+rule.holds+", which this release reads instead"
-			case rule.spare != nil && rule.spare(rel, read) != "":
-				l.remove, l.Reason = true, rule.spare(rel, read)
+				l.Reason = notHeld
+			case rule.spare != nil && rule.spare(rel, held) != "":
+				l.remove, l.proven, l.Reason = true, rule.proven, rule.spare(rel, held)
 			default:
 				l.Reason = keptUnread
 			}
@@ -262,23 +304,33 @@ func runLeftovers(args []string, stdout io.Writer) error {
 		pruned = append(pruned, rule.prune...)
 	}
 	proof := ""
-	var proofErr error
-	if slices.ContainsFunc(found, func(l leftover) bool { return l.remove }) {
+	if slices.ContainsFunc(found, func(l leftover) bool { return l.proven }) {
+		var proofErr error
 		if !catalogRead {
-			proofErr = errors.New("catalog.json is gone or the import refuses it, so nothing shows that this database imported these files")
+			proofErr = errors.New("catalog.json is gone or the import refuses it, so nothing shows that this database imported this directory")
 		} else if receipt, err := catalog.ImportedFrom(ctx, tx, db, scratch); err != nil {
 			proofErr = err
 		} else {
 			proof = fmt.Sprintf("the database keeps receipt %d of %s, the newest of catalog.json, as the import wrote it", receipt.ID, receipt.Time.UTC().Format(time.RFC3339))
 		}
+		if proofErr != nil {
+			proof = "not shown: " + proofErr.Error()
+			for i := range found {
+				if found[i].proven {
+					found[i].remove, found[i].Reason = false, "it goes only once the database shows that it imported this directory, which is "+proof
+				}
+			}
+		}
 	}
 	if err = tx.Rollback(ctx); err != nil {
 		return err
 	}
-	if proofErr != nil {
+	// The knowledge area finds its files through catalog.json, so it stays
+	// while any of them does.
+	if slices.ContainsFunc(found, func(l leftover) bool { return l.Area == "knowledge" && l.read && !l.remove }) {
 		for i := range found {
-			if found[i].remove {
-				found[i].remove, found[i].Reason = false, "nothing is removed: "+proofErr.Error()
+			if found[i].Path == "catalog.json" && found[i].remove {
+				found[i].remove, found[i].Reason = false, "the knowledge files that stay are found through it"
 			}
 		}
 	}
@@ -302,6 +354,9 @@ func runLeftovers(args []string, stdout io.Writer) error {
 	var failed []error
 	for i := range found {
 		l := &found[i]
+		if l.remove && l.Area == "catalog" && len(failed) > 0 {
+			l.remove, l.Reason = false, "an earlier removal failed, and a cleanup run again needs the catalog's files"
+		}
 		if l.remove {
 			l.Status = "would remove"
 			if *apply {
@@ -329,9 +384,6 @@ func runLeftovers(args []string, stdout io.Writer) error {
 	summary := map[string]any{"remove": removed, "bytes": bytes, "kept": kept, "proof": proof, "applied": *apply}
 	if err := out.Encode(map[string]any{"summary": summary}); err != nil {
 		return err
-	}
-	if proofErr != nil {
-		return fmt.Errorf("nothing removed: %w", proofErr)
 	}
 	return errors.Join(failed...)
 }

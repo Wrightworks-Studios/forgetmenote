@@ -190,3 +190,30 @@ func ExportFiles(ctx context.Context, db *pg.DB, q pg.Querier, out *filestate.Ta
 	}
 	return tally.Sum(), nil
 }
+
+// HeldFiles reports which of the Quicknotes files that an import into
+// scratch read in tx the database holds exactly as they have it.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	captures, err := filestate.Held(ctx, tx, "captures", db, scratch, []string{"account", "id"}, []string{"record"})
+	if err != nil {
+		return nil, err
+	}
+	settings, err := filestate.Held(ctx, tx, "capture_settings", db, scratch, []string{"account"}, []string{"settings"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		// quicknotes/<account>/<file>
+		parts := strings.Split(rel, "/")
+		if len(parts) != 3 || parts[0] != filesDir {
+			continue
+		}
+		if parts[2] == settingsFile {
+			held[rel] = settings[parts[1]]
+		} else {
+			held[rel] = captures[parts[1]+"/"+strings.TrimSuffix(parts[2], ".json")]
+		}
+	}
+	return held, nil
+}

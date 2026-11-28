@@ -167,3 +167,39 @@ func (f PersonalFiles) ExportFiles(ctx context.Context, db *pg.DB, q pg.Querier,
 	tally.Add(personalFile, canonical)
 	return tally.Sum(), nil
 }
+
+// HeldFiles reports whether the database holds credentials.enc, read by an
+// import into scratch in tx, exactly as it has it: every grant the import
+// sealed opens to the same grant in the database. Sealing draws a fresh
+// nonce, so the grants are compared opened, refresh holders aside.
+func (f PersonalFiles) HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	if !slices.Contains(read, personalFile) {
+		return nil, nil
+	}
+	grants := map[*pg.DB]map[string]string{}
+	for _, org := range []*pg.DB{db, scratch} {
+		p, err := f.store(org)
+		if err != nil {
+			return nil, err
+		}
+		stored, err := p.rows(ctx, tx, "", "")
+		if err != nil {
+			return nil, err
+		}
+		grants[org] = map[string]string{}
+		for _, s := range stored {
+			c := s.personalCredential
+			c.RefreshHolder = ""
+			raw, err := json.Marshal(c)
+			if err != nil {
+				return nil, err
+			}
+			grants[org][personalKey(c.Owner, c.Provider)] = string(raw)
+		}
+	}
+	held := true
+	for id, grant := range grants[scratch] {
+		held = held && grants[db][id] == grant
+	}
+	return map[string]bool{personalFile: held}, nil
+}

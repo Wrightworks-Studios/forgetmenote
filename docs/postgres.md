@@ -486,26 +486,35 @@ docker compose run --rm -T forgetmenote admin storage leftovers -apply
 docker compose start forgetmenote
 ```
 
-- **What goes.** Every file the import reads: the command imports each area
-  again, into a scratch org of a transaction it rolls back, so the importers
-  themselves decide, with their checks of today. Beside them go that release's
+- **What goes.** A file the import reads, once the database holds its
+  records exactly as the file has them. The command imports each area again,
+  into a scratch org of a transaction it rolls back, so the importers
+  themselves decide which files those are, with their checks of today, and
+  compares each row the scratch import wrote with the instance's own: a
+  conversation, capture, judgment record, automation record, document or
+  logo by its key and content, the receipts of `activity.jsonl` and the
+  attempts of `jev/usage.json` all of them, a notebook's `semantic.bin` (or
+  the `semantic.json` converted for it) by its configuration and every one of
+  its vectors, and personal grants opened, since the import seals them anew.
+  So a record the database lacks, as one a file-based release wrote after the
+  import when it ran on the directory again, keeps its file, and so does one
+  the database changed since, such as a conversation continued after the
+  cutover or a catalog that changed. Beside those files go that release's
   lock files and unfinished writes' temporaries (`chat/.lock`, `.chat-*`,
   `jev/usage.lock`, `quicknotes/quicknotes.lock`, `automations/.pending-*`
-  and the like), the catalog's migration baselines (`catalog.v1.json`,
-  `catalog.pre-*.json`), a notebook's `cache/semantic.json` that it never read
-  beside `semantic.bin`, and the directories this empties (`chat/`, `jev/`,
-  `quicknotes/`, `owner-state/`, `personal-connections/`, a notebook's
-  `proposal-archive/`).
-- **Only after this database imported them.** The database must keep the
-  newest receipt of `catalog.json` exactly as the import wrote it. A receipt
-  never changes once written, and the database keeps the newest 10,000, so
-  only the import of these files leaves it so: an instance that started on
-  them without importing them, or a file-based release that changed the
-  catalog after the import, wrote another receipt under that number. Otherwise
-  nothing is removed and the command fails, naming the receipt; when the
-  database no longer keeps it, compare the files with the report you kept from
-  the import and remove them by hand. The import was one transaction, so the
-  receipt shows that every area was imported with it.
+  and the like), a notebook's `cache/semantic.json` that it never read beside
+  a `semantic.bin` the database holds, and the directories this empties
+  (`chat/`, `jev/`, `quicknotes/`, `owner-state/`, `personal-connections/`, a
+  notebook's `proposal-archive/`).
+- **Migration baselines.** The catalog's `catalog.v1.json` and
+  `catalog.pre-*.json` hold no record of their own, so they go only once the
+  database shows it imported this directory: it must keep the newest receipt
+  of `catalog.json` exactly as the import wrote it. A receipt never changes
+  once written, and the database keeps the newest 10,000, so an instance that
+  started on these files without importing them, or a file-based release that
+  changed the catalog after the import, wrote another receipt under that
+  number. The summary's `proof` says which; when it is not shown, the
+  baselines stay.
 - **What stays.** Every file of an area that the import would refuse today,
   each with the refusal; a file in an area's directory that no import reads;
   source jobs and repository sources, whose files are blob objects and caches
@@ -516,7 +525,9 @@ docker compose start forgetmenote
 - **Recovery.** A rollback still runs `export-files` from the database, and
   removes these files first anyway ([above](#moving-file-state)). Backups taken
   before the cleanup still hold them. The catalog goes last, `catalog.json` at
-  the very end, so a cleanup that stopped part way runs again.
+  the very end, and stays while a knowledge file stays, since the cleanup
+  finds those through it, or after a removal failed, so a cleanup that stopped
+  part way runs again.
 
 ## Outgoing paused
 

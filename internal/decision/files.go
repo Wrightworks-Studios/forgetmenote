@@ -281,3 +281,27 @@ func exactDecimal(n json.Number) (json.Number, error) {
 	}
 	return json.Number(r.FloatString(places)), nil
 }
+
+// HeldFiles reports which of the judgment files that an import into scratch
+// read in tx the database holds exactly as they have it: the ledger while
+// every attempt it lists is as the import wrote it (an attempt moved into
+// the daily totals is not), and each record while its row is.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	usage, err := filestate.Held(ctx, tx, "jev_usage", db, scratch, []string{"id"}, []string{"record"})
+	if err != nil {
+		return nil, err
+	}
+	records, err := filestate.Held(ctx, tx, "jev_records", db, scratch, []string{"name"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		if rel == jevDir+"/"+usageFile {
+			held[rel] = filestate.AllHeld(usage, "")
+		} else if name, ok := strings.CutPrefix(rel, jevDir+"/"); ok {
+			held[rel] = records[name]
+		}
+	}
+	return held, nil
+}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"forgetmenote/internal/pg"
 )
 
 // leftoverLine is one line of admin storage leftovers.
@@ -89,7 +91,14 @@ func writeDataFiles(t *testing.T, data string, files map[string]string) {
 // files are still there, beside what the current release keeps.
 func importedInstance(t *testing.T) string {
 	t.Helper()
-	instanceDatabase(t, databaseURLFile(t, true))
+	data, _ := importedInstanceDB(t)
+	return data
+}
+
+// importedInstanceDB is importedInstance with its database.
+func importedInstanceDB(t *testing.T) (string, *pg.DB) {
+	t.Helper()
+	db := instanceDatabase(t, databaseURLFile(t, true))
 	data := t.TempDir()
 	t.Setenv("DATA_DIR", data)
 	releaseAFiles(t, data)
@@ -107,7 +116,7 @@ func importedInstance(t *testing.T) string {
 	if err := runImportFiles(nil, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	return data
+	return data, db
 }
 
 // The files the current release keeps in its data directory, which no
@@ -237,11 +246,14 @@ func TestStorageLeftoversRemovesWhatTheImportCopied(t *testing.T) {
 	}
 }
 
-// Files of a file-based release that this database did not import, as when a
-// gateway started on a data directory nobody imported, or a file-based
-// release changed the catalog after the import, stay: nothing is removed.
+// Catalog files that this database did not import, as when a gateway
+// started on a data directory nobody imported, or a file-based release
+// changed the catalog after the import, stay, and so do the migration
+// baselines beside them, which go only once the database shows that it
+// imported the directory.
 func TestStorageLeftoversKeepsFilesTheDatabaseDidNotImport(t *testing.T) {
 	data := importedInstance(t)
+	writeDataFiles(t, data, map[string]string{"catalog.lock": ""})
 	raw, err := os.ReadFile(filepath.Join(data, "activity.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -255,14 +267,18 @@ func TestStorageLeftoversKeepsFilesTheDatabaseDidNotImport(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(data, "activity.jsonl"), changed, 0600); err != nil {
 		t.Fatal(err)
 	}
-	before := dataFiles(t, data)
 	var out bytes.Buffer
-	err = runStorageAdmin([]string{"leftovers", "-apply"}, &out)
-	if err == nil || !strings.Contains(err.Error(), "receipt 8") {
-		t.Fatalf("files the database does not hold were accepted: %v", err)
+	if err = runStorageAdmin([]string{"leftovers", "-apply"}, &out); err != nil {
+		t.Fatal(err)
 	}
-	if after := dataFiles(t, data); !slices.Equal(after, before) {
-		t.Fatalf("a refused cleanup changed the data directory:\n%v\n%v", before, after)
+	lines, summary := leftoverLines(t, &out)
+	for _, rel := range []string{"activity.jsonl", "catalog.json", "catalog.pre-storage.json", "catalog.v1.json"} {
+		if _, err := os.Stat(filepath.Join(data, rel)); err != nil || lines[rel].Status != "kept" {
+			t.Errorf("%s: %+v %v", rel, lines[rel], err)
+		}
+	}
+	if reason := lines["catalog.v1.json"].Reason; !strings.Contains(reason, "receipt 8") || !strings.Contains(summary.Summary.Proof, "not shown") {
+		t.Errorf("baseline kept for %q; proof %q", reason, summary.Summary.Proof)
 	}
 }
 
@@ -354,5 +370,60 @@ func TestStorageLeftoversRemovesAnOwnersKnowledge(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(data, "owner-state")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("owner-state stays: %v", err)
+	}
+}
+
+// A file goes only when the database holds its records exactly as the file
+// has them. A record the database lacks, as one a file-based release wrote
+// after the import when it ran on the directory again, keeps its file, and
+// so does one the database changed since, although no catalog receipt
+// changed either way.
+func TestStorageLeftoversKeepsFilesTheDatabaseDoesNotHoldUnchanged(t *testing.T) {
+	data, db := importedInstanceDB(t)
+	ctx := t.Context()
+	const (
+		account      = "99f38206187c39b91ae7324caa868d59f5fcf3f90d9387c64343484bded4506c"
+		conversation = "e6b5e3fec57da0f316343d4939d1098e"
+		capturer     = "cdb6bec550cfc4564d4ddb8f08598636"
+		capture      = "172b1ff28d583f117f6cafee7c987a0f"
+		job          = "jobs/026ab639c21df8aa80e5789370a9db1b8b524b776fd8a0c2ba71efb377ecc7d9.json"
+	)
+	for _, statement := range []string{
+		`DELETE FROM chat_conversations WHERE org = $1 AND id = '` + conversation + `'`,
+		`DELETE FROM captures WHERE org = $1 AND id = '` + capture + `'`,
+		`UPDATE jev_records SET body = body || '{"edited":true}' WHERE org = $1 AND name = '` + job + `'`,
+	} {
+		if tag, err := db.Pool.Exec(ctx, statement, db.Org); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal(statement, tag, err)
+		}
+	}
+	var out bytes.Buffer
+	if err := runStorageAdmin([]string{"leftovers", "-apply"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	lines, _ := leftoverLines(t, &out)
+	kept := []string{
+		"chat/users/" + account + "/conversations/" + conversation + "/state.json",
+		"chat/users/" + account + "/conversations/" + conversation + "/recovery.json",
+		"quicknotes/" + capturer + "/" + capture + ".json",
+		"jev/" + job,
+	}
+	for _, rel := range kept {
+		if _, err := os.Stat(filepath.Join(data, rel)); err != nil {
+			t.Errorf("%s: %v", rel, err)
+		}
+		if line := lines[rel]; line.Status != "kept" || !strings.Contains(line.Reason, "does not hold") {
+			t.Errorf("%s: %+v", rel, line)
+		}
+	}
+	for _, rel := range []string{
+		"chat/users/" + account + "/conversations/358a699991d9e4e22ec3a8827b9b8c56/state.json",
+		"quicknotes/" + capturer + "/settings.json",
+		"jev/usage.json",
+		"oauth.json",
+	} {
+		if lines[rel].Status != "removed" {
+			t.Errorf("%s: %+v", rel, lines[rel])
+		}
 	}
 }
