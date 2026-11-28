@@ -32,7 +32,8 @@ type AISettings struct {
 	UploadReading bool `json:"uploadReading"`
 	// Consistency is each notebook's consistency checking mode by notebook
 	// ID, manual or automatic. A notebook it does not name is off, and so is
-	// every notebook while Reviews is off.
+	// every notebook while Reviews is off. A save without it keeps the stored
+	// modes; an empty one clears them.
 	Consistency map[string]string `json:"consistency,omitempty"`
 	// Policy an earlier release stored for hosted source OCR, descriptions
 	// and transcription, which were removed, is ignored when it is read.
@@ -146,6 +147,11 @@ func (c *Catalog) SetAISettings(actor string, settings AISettings) (AISettings, 
 		return AISettings{}, workspace.ErrConflict
 	}
 	settings.Model = strings.TrimSpace(settings.Model)
+	// A save that leaves the modes out, as a client of the release before
+	// them does, keeps the stored ones; an empty set turns every notebook off.
+	if settings.Consistency == nil && c.state.AI != nil {
+		settings.Consistency = c.state.AI.Consistency
+	}
 	modes, err := c.normalizeConsistency(settings.Consistency)
 	if err != nil {
 		return AISettings{}, err
