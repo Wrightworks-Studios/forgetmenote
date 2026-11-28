@@ -1246,7 +1246,7 @@ class ExportSnapshots:
             raise ValueError('Intervals must be positive')
         retention_rules(config.get('retention'), **SNAPSHOT_RETENTION)
         configured_destination(config, self.state_dir, timeout, [self.exports], 'n' * 64)
-        self.names, self.active, self.broken, self.refs, self.noted = [], {}, {}, {}, set()
+        self.names, self.active, self.broken, self.refs, self.noted, self.resuming = [], {}, {}, {}, set(), set()
         self.reconcile_at, self.error, self.reported = 0, None, None
 
     def note(self, key, message, *args):
@@ -1273,8 +1273,22 @@ class ExportSnapshots:
         return sorted(names)
 
     def backup(self, name):
-        return SnapshotBackup({**self.config, 'repository': str(self.exports / (name + '.git')),
-                               'state_dir': str(self.state_dir / name), 'notebook': name}, subfolder=True)
+        backup = SnapshotBackup({**self.config, 'repository': str(self.exports / (name + '.git')),
+                                 'state_dir': str(self.state_dir / name), 'notebook': name}, subfolder=True)
+        if name in self.resuming:
+            self.resuming.discard(name)
+            if backup.blocked:
+                logging.info('Resuming the snapshots of %s', name)
+                backup.blocked, backup.error = False, None
+        return backup
+
+    def resume(self):
+        """--resume: clear the block of every notebook present now when the
+        worker first attaches it, as for one repository, and its status keeps
+        the change. Snapshots never block a notebook themselves: a block comes
+        from another worker's state, and one that a notebook appearing later
+        brings stays for the operator to review."""
+        self.resuming = set(self.notebooks())
 
     def tick(self, once=False):
         """Observe every notebook and snapshot those due, or with once every
@@ -1889,8 +1903,11 @@ def main():
         if args.resume:
             if managed:
                 raise ValueError('Resume managed backups through Notebook settings')
-            backup.blocked = False
-            backup.error = None
+            if isinstance(backup, ExportSnapshots):
+                backup.resume()
+            else:
+                backup.blocked = False
+                backup.error = None
         if args.verify:
             # Read-only, so it runs beside the worker that holds the state lock.
             if not hasattr(backup, 'verify'):

@@ -1473,6 +1473,32 @@ class AllNotebooksTest(ExportTest):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertFalse(state.exists(), '--verify made the state directory')
 
+    def test_resume_unblocks_the_notebooks_present_at_start(self):
+        # A blocked state carried over, as from a Git push worker's state directory.
+        def block(name):
+            (self.root / 'state' / name).mkdir(parents=True, exist_ok=True)
+            (self.root / 'state' / name / 'status.json').write_text(json.dumps({'status': 'error', 'blocked': True}))
+        block('team')
+        result = self.run_worker('--once')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual((self.commits('notes'), self.commits('team')), ([self.initial], []))
+        self.assertTrue(self.status('team')['blocked'])
+        self.assertIn('resume', self.status()['notebooks']['team']['error'])
+        result = self.run_worker('--once', '--resume')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.commits('team'), [self.team_head])
+        self.assertFalse(self.status('team')['blocked'])
+        self.assertEqual(self.status()['status'], 'synced')
+        self.assertEqual(self.run_worker('--once').returncode, 0, 'the resumed state did not persist')
+        # Only the notebooks there when the operator resumed: a later one stays blocked.
+        block('later')
+        worker = self.worker()
+        worker.resume()
+        self.new_export('later')
+        self.assertFalse(worker.tick(once=True))
+        self.assertEqual(self.commits('later'), [])
+        self.assertTrue(self.status('later')['blocked'])
+
     def test_purges_and_retention_stay_within_each_notebook(self):
         worker = self.worker()
         self.assertTrue(worker.tick(once=True))

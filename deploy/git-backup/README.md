@@ -321,6 +321,9 @@ snapshot; each exits 1 when any notebook fails, or when `exports` holds none.
 `--verify` creates no state, not even a notebook's directory, so running it as
 another user beside the worker leaves nothing the worker cannot write; a notebook
 the worker has no state for yet is reported as not backed up yet and fails it.
+Snapshots never block a notebook, but a notebook's `status.json` can carry
+`"blocked": true` over from a Git push worker's state; `--resume` clears it for
+every notebook present when the worker starts, as for one repository.
 
 ## Managed drive snapshots
 
