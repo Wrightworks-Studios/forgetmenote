@@ -179,7 +179,13 @@ test('actual automatic citation sidecar reaches the compact badge and prepares a
   }
 });
 
-test('actual administrator enables and disables reviews for every notebook', async ({page}) => {
+// A run confirms the comparisons the server counted before it buys any.
+async function checkConsistency(dialog) {
+  await dialog.getByRole('button', {name: 'Check consistency', exact: true}).click();
+  await expect(dialog).toContainText(/This check makes \d+ comparisons?/);
+  await dialog.getByRole('button', {name: 'Start check', exact: true}).click();
+}
+test('actual administrator sets each notebook consistency mode and a manual run confirms its count', async ({page}) => {
   test.setTimeout(90000);
   const fixture = await providerFixture();
   let app;
@@ -190,31 +196,58 @@ test('actual administrator enables and disables reviews for every notebook', asy
       chatConfig: fixture.chatConfig,
       env: fixture.env
     });
+    for (const [path, time] of [
+      ['Morning.md', '09:00'],
+      ['Later.md', '11:00']
+    ])
+      await app.api('/p/default/api/note', {
+        path,
+        content: '# Workshop\nThe workshop opens at ' + time + ' on weekdays.\n',
+        revision: ''
+      });
     await app.login(page, 'password');
     await page.goto(app.origin + '/?project=default&folder=');
     const admin = await openAIControls(page);
-    await admin.getByLabel('Notebook reviews and automatic checks').check();
+    const mode = admin.getByLabel('Consistency checks in My notes');
+    await expect(mode).toBeDisabled();
+    await admin.getByLabel('Notebook reviews and consistency checks').check();
+    await expect(mode).toHaveValue('off');
     await saveAIControls(admin);
     await admin.getByRole('button', {name: 'Close', exact: true}).click();
     await page.locator('#review-open').click();
     await page.locator('#judgments-review-open').click();
     const review = page.getByRole('dialog', {name: 'Review', exact: true});
-    await expect(review).toContainText('Automatic checks: Enabled');
-    await expect(review.getByRole('button', {name: 'Check now', exact: true})).toBeEnabled();
+    await expect(review).toContainText('Consistency checks: Off · Set in Administration → AI features.');
+    await expect(review).toContainText('An administrator can turn them on in Administration → AI features.');
+    await expect(review.getByRole('button', {name: 'Check consistency', exact: true})).toBeDisabled();
     await review.getByRole('button', {name: 'Close', exact: true}).click();
     await openAIControls(page);
-    await admin.getByLabel('Notebook reviews and automatic checks').uncheck();
+    await mode.selectOption('manual');
     await saveAIControls(admin);
     await admin.getByRole('button', {name: 'Close', exact: true}).click();
     await page.locator('#review-open').click();
     await page.locator('#judgments-review-open').click();
-    await expect(review).toContainText('Automatic checks: Disabled');
-    await expect(review.getByRole('button', {name: 'Check now', exact: true})).toBeDisabled();
+    await expect(review).toContainText('Consistency checks: Manual');
+    await review.getByRole('button', {name: 'Check consistency', exact: true}).click();
+    await expect(review).toContainText('This check makes 3 comparisons of passages in 2 saved Notes.');
+    expect(fixture.judgments).toHaveLength(0);
+    await review.getByRole('button', {name: 'Start check', exact: true}).click();
+    await expect(review).toContainText('consistency · completed', {timeout: 20000});
+    expect(fixture.judgments).toHaveLength(3);
+    await review.getByRole('button', {name: 'Close', exact: true}).click();
+    await openAIControls(page);
+    await admin.getByLabel('Notebook reviews and consistency checks').uncheck();
+    await expect(mode).toBeDisabled();
+    await saveAIControls(admin);
+    await admin.getByRole('button', {name: 'Close', exact: true}).click();
+    await page.locator('#review-open').click();
+    await page.locator('#judgments-review-open').click();
+    await expect(review.getByRole('button', {name: 'Check consistency', exact: true})).toBeDisabled();
     const notebook = await page.request.get(app.origin + '/p/default/api/judgments/settings'),
       personal = await page.request.get(app.origin + '/api/judgments/settings');
-    expect((await notebook.json()).settings.autoChecks).toBe(false);
+    expect((await notebook.json()).settings.consistency).toBe('off');
     expect((await personal.json()).settings.consent).toBe(false);
-    expect(fixture.judgments).toHaveLength(0);
+    expect(fixture.judgments).toHaveLength(3);
   } finally {
     await app?.close();
     await fixture.close();
@@ -280,9 +313,10 @@ test('actual consistency job publishes paired notification, marks read and resol
         content: '# Workshop\nThe workshop opens at ' + time + ' on weekdays.\n',
         revision: ''
       });
+    await post('/p/default/api/judgments/settings', {consistency: 'manual'});
     await page.goto(app.origin + '/?project=default&folder=');
     let dialog = await openChecks();
-    await expect(dialog.getByRole('button', {name: 'Check now', exact: true})).toBeDisabled();
+    await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeDisabled();
     expect(fixture.judgments).toHaveLength(0);
     await dialog.getByRole('button', {name: 'Close', exact: true}).click();
     const denied = await page.request.post(app.origin + '/p/default/api/judgments/jobs', {
@@ -293,7 +327,7 @@ test('actual consistency job publishes paired notification, marks read and resol
     expect(fixture.judgments).toHaveLength(0);
     await post('/api/judgments/settings', {consent: true, rerank: false, citations: false});
     dialog = await openChecks();
-    await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+    await checkConsistency(dialog);
     await expect(dialog).toContainText('consistency · completed', {timeout: 20000});
     await expect(dialog).toContainText('Possible contradiction');
     expect(fixture.judgments).toHaveLength(3);
@@ -498,7 +532,7 @@ test('actual paged job results load explicitly and preserve earlier results afte
     await dialog.getByRole('button', {name: 'Load more results', exact: true}).click();
     await delayed.started;
     await dialog.getByRole('button', {name: 'All checks', exact: true}).click();
-    await expect(dialog.getByRole('button', {name: 'Check now', exact: true})).toBeVisible();
+    await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeVisible();
     await delayed.release();
     await expect(dialog.locator('.judgments-card')).toHaveCount(0);
     await dialog.getByRole('button', {name: /^audit · completed/}).click();
@@ -661,13 +695,14 @@ test('actual Stop permanently cancels a check and offers a new review instead of
       revision: ''
     });
     await post('/api/judgments/settings', {consent: true, rerank: false, citations: false});
+    await post('/p/default/api/judgments/settings', {consistency: 'manual'});
     await page.goto(app.origin + '/?project=default&folder=');
     const dialog = await openChecks();
     const created = page.waitForResponse(
       response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/p/default/api/judgments/jobs'
     );
-    await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+    await checkConsistency(dialog);
     const stopped = await (await created).json();
     await started;
     await dialog.getByRole('button', {name: 'Stop check', exact: true}).click();
@@ -676,12 +711,12 @@ test('actual Stop permanently cancels a check and offers a new review instead of
     await expect(dialog.getByRole('button', {name: 'Continue check', exact: true})).toHaveCount(0);
     await expect(dialog).toContainText('Start a new review to check the notebook again.');
     await dialog.getByRole('button', {name: 'Start new review', exact: true}).click();
-    await expect(dialog.getByRole('button', {name: 'Check now', exact: true})).toBeEnabled();
+    await expect(dialog.getByRole('button', {name: 'Check consistency', exact: true})).toBeEnabled();
     const recreated = page.waitForResponse(
       response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/p/default/api/judgments/jobs'
     );
-    await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+    await checkConsistency(dialog);
     const fresh = await (await recreated).json();
     expect(fresh.id).not.toBe(stopped.id);
     await expect(dialog).toContainText('consistency · completed', {timeout: 15000});
@@ -711,13 +746,14 @@ test('actual paused check can still Continue after a transient provider failure'
       revision: ''
     });
     await post('/api/judgments/settings', {consent: true, rerank: false, citations: false});
+    await post('/p/default/api/judgments/settings', {consistency: 'manual'});
     await page.goto(app.origin + '/?project=default&folder=');
     const dialog = await openChecks();
     const created = page.waitForResponse(
       response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/p/default/api/judgments/jobs'
     );
-    await dialog.getByRole('button', {name: 'Check now', exact: true}).click();
+    await checkConsistency(dialog);
     const job = await (await created).json();
     await expect(dialog).toContainText('consistency · paused', {timeout: 15000});
     await dialog.getByRole('button', {name: 'Continue check', exact: true}).click();
@@ -859,7 +895,7 @@ test('organizer duplicate cleanup survives restart and automatic settings remain
       generation: automatic.settings.generation,
       policy: {tags: true, vocabulary: ['calibration']}
     });
-    expect((await get('/p/default/api/judgments/settings')).settings.autoChecks).toBe(false);
+    expect((await get('/p/default/api/judgments/settings')).settings.consistency).toBe('off');
     expect((await get('/p/default/api/judgments/organization')).settings.enabled).toBe(true);
     expect(fixture.judgments).toHaveLength(paid);
     // The automatic run after its two-minute quiet period is covered in Go by

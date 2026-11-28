@@ -72,12 +72,36 @@ from the old note; ordinary unsupported source quotations retain their strict ch
 
 ## Consistency and notifications
 
-Start a consistency review explicitly. Automatic checking is off by default and
-requires a notebook Owner to enable it. Automatic work is attributed to that
-account and rechecks its current access. Committed content changes are debounced;
-review bookkeeping alone must not trigger another scan. Only passages whose text is
-new since the last automatic review are checked, so a small edit to a long note
-checks that part, and moving a note checks nothing.
+Every notebook has a consistency mode, shown in **Review → Notebook checks →
+Consistency**:
+
+- **Off**, the default for existing and new notebooks, makes no consistency check.
+  The **Check consistency** button is unavailable and says where the mode is set;
+  the server refuses to start or continue a consistency check for every caller.
+- **Manual** checks only when someone with Comment permission selects **Check
+  consistency**. The dialog first shows how many comparisons the check will make,
+  counted with the check's own candidate preparation (no paid call, no recorded
+  usage), and starts only after **Start check**. If the notebook changes so the
+  count no longer matches, the start is refused and the dialog asks to count again.
+- **Automatic** also checks committed changes. Turning it on records the current
+  notes as the baseline; it does not review the existing library. Committed
+  content changes are debounced; review bookkeeping alone must not trigger another
+  scan. Only passages whose text is new since the last automatic review are
+  checked, so a small edit to a long note checks that part, and moving a note
+  checks nothing. Automatic work is attributed to the account that turned it on
+  and rechecks its current access.
+
+Once the instance AI policy is adopted, Administrators set each notebook's mode in
+**Administration → AI features**, and **Notebook reviews and consistency checks**
+is the ceiling: with it off, no notebook is checked. Before adoption, a notebook
+Owner chooses the mode in the Consistency section. Turning a notebook off stops its
+consistency checks at their next comparison, Continue is refused, and their
+results stay readable. A check someone queued is paused with the reason, so
+Continue resumes it once the notebook is Manual or Automatic again. Leaving
+Automatic cancels the automatic checks still waiting, with the reason: an
+automatic check queued before automatic checks were last turned off never runs,
+even after they are turned on again with a new baseline, and cancelled checks are
+removed with the rest of the check history.
 
 Consistency reviews examine active committed notes, excluding Archives, Drafts
 and Trash. They compare candidate passages in context, including dates, entities,

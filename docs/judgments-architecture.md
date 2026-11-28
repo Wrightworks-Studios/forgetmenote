@@ -4,8 +4,8 @@ The decision service supplies typed judgments for retrieval, citation checks, co
 extraction audits, organization suggestions, and optional Quicknotes routing. The
 Go gateway owns consent, permissions, freshness, durable work, and guarded
 mutations. A judgment never supplies authorization. Remote processing requires
-operator configuration and personal consent; automatic notebook reviews also
-require an Owner opt-in.
+operator configuration and personal consent; consistency checks also require the
+notebook's consistency mode, which starts off.
 
 ## Operator configuration
 
@@ -250,15 +250,44 @@ operator reload updates that borrower before retiring the previous service.
 
 ## Durable notebook reviews
 
-The project APIs are `POST /api/judgments/jobs`, `GET /api/judgments/jobs`,
-`GET /api/judgments/jobs/{id}`, and `POST /api/judgments/jobs/{id}/continue|cancel`, under the
+The project APIs are `POST /api/judgments/jobs`, `POST /api/judgments/jobs/preview`,
+`GET /api/judgments/jobs`, `GET /api/judgments/jobs/{id}`, and
+`POST /api/judgments/jobs/{id}/continue|cancel`, under the
 usual `/p/{project}` prefix. Creation requires Comment permission, personal
 remote-processing consent, `kind` (`consistency`, `audit`, or `organization`), and
-an idempotent `operationId`. Optional inputs are `sources: [{path, revision}]`,
-`destinations: [path]`, and `tags: [string]`. Reusing an operation with a different
-request conflicts. Job control belongs to the initiating account or a current
-notebook Owner; execution always rechecks the original stable account identity.
-Read permission governs job summaries and result disclosure.
+an idempotent `operationId`; a consistency check also requires the notebook's
+consistency mode to be manual or automatic. Optional inputs are `sources: [{path, revision}]`,
+`destinations: [path]`, `tags: [string]` and `expectedWork`. Preview takes the same
+input without `operationId`, passes the same admission, runs the job's own
+candidate preparation and returns `{kind, total, notes}`: the comparisons a run
+would make. It stores nothing, makes no paid call and records no usage. A
+creation whose `expectedWork` differs from its prepared work fails with a conflict
+before anything is stored, so a confirmed count is the count bought. Reusing an
+operation with a different request conflicts. Job control belongs to the
+initiating account or a current notebook Owner; execution always rechecks the
+original stable account identity. Read permission governs job summaries and result
+disclosure.
+
+`GET /p/{project}/api/judgments/settings` returns the notebook's consistency mode
+as `settings.consistency` (`off`, `manual` or `automatic`), `managed` and
+`canManage`. Before the instance AI policy is adopted, an Owner sets the mode with
+`POST {"consistency": mode}`; afterwards the policy's per-notebook mode applies and
+the POST is refused with HTTP 409 `consistency_managed`, checked again while the
+notebook's record is held, so it changes nothing the policy armed. A mode
+of off refuses creation, preview and Continue of consistency checks with HTTP 409
+`consistency_off`, and every paid comparison rechecks it, so a running check stops
+at its next comparison. The scheduler never launches a queued consistency check
+the mode no longer admits; it settles it durably instead, so refused checks
+neither fill the queue it reads nor hold places under the 2,000-job limit. A
+person's check is paused with the reason, for Continue once the mode admits it.
+An automatic check, which no later mode admits, is cancelled with the reason, so
+job retention removes it like other finished checks; the hourly maintenance pass
+(and the first after a start) does the same for automatic checks that are
+paused, or that a stopped gateway left running. A running check is never settled
+while a runner on any gateway may hold it: that runner's own admission stops it
+before its next paid comparison and pauses it, and a running check is taken as
+left behind only once no runner has checkpointed it for ten minutes (a run
+yields every two minutes). Results stay readable until then.
 
 Jobs have queued, running, paused, completed, cancelled, or failed states. One
 concrete execution slot loads and advances a review at a time; source preparation
@@ -271,15 +300,36 @@ buying the same judgment again. Restart leaves an interrupted in-flight review
 available for explicit continuation; already queued work is picked up by the
 scheduler. Model changes require a fresh review instead of mixing model versions.
 
-The judgment orchestration records live by name in the `jev_records` table. The job
-record `jobs/{id}.json` is a version-2 metadata record with stable identity,
-source hashes/classifications, inventory fingerprint, ordered work, cursor,
-verdicts, and the current mutation intent. It contains no accumulated result
-excerpts. Each completed comparison first writes a version-1 checksummed
-`results/{id}-{index}.json` record, then advances the metadata cursor. Both have a 4 MiB per-record resource bound. Lost or malformed result records fail disclosure instead of
-inventing successful output. Result storage survives restart and belongs in a
-database restore. The shared usage ledger remains independently authoritative
-for attempted remote calls, including unknown costs.
+The judgment orchestration records live by name in the `jev_records` table. A job
+is two records, so a checkpoint rewrites only what a run changes. Its plan
+`plans/{id}.json`, written once in the transaction that creates the job, holds
+what runs never change: the notes the job reads with their hashes and
+classifications, the ordered work as planned and, for an organization run, its
+selected notes, targets, scope and paths as planned. The job record
+`jobs/{id}.json`, version 3,
+holds the rest: stable identity, inventory fingerprint, state, counts and
+cursor, the work at the cursor as it stands (its attempt, verdict and current
+mutation intent) and, for an organization run, what each applied action changed
+in its notes and paths since the plan. Neither contains accumulated result
+excerpts; a completed comparison's verdict lives in its result. Each completed
+comparison first writes a version-1 checksummed `results/{id}-{index}.json`
+record, then advances the cursor in the job record. A review's checkpoint so
+writes about a kilobyte however much work the job plans, where the whole job,
+about 200 bytes per planned comparison, was rewritten before; an organization
+run's also carries the changes of its applied actions. The job record and its
+plan are read together in one query and written only under the job record's
+lock, and a list of jobs reads each with its plan in its single query. Every
+record has a 4 MiB resource bound. Lost or malformed result records fail disclosure instead of
+inventing successful output. A version-2 job record from an earlier release,
+which holds the whole job, reads, lists, pages and continues as it is; its first
+change (a checkpoint, Continue or cancellation) writes its notes and work as
+its plan and the rest as a version-3 record, in one transaction. Earlier
+releases cannot read version-3 jobs, and their job lists and notifications fail
+on one: do not downgrade against this data. Job retention and notebook purge
+treat a plan as part of its job; a purge redacts both under the job record's
+lock, so a version-2 job converting meanwhile is redacted whichever runs first. Plans and results survive restart and belong
+in a database restore. The shared usage ledger remains independently
+authoritative for attempted remote calls, including unknown costs.
 
 Job list responses contain summaries. Job detail accepts `offset` and `limit`
 (default 50, maximum 100) and returns `results`, `resultOffset`, `resultTotal`, and
@@ -308,9 +358,13 @@ which note is correct. Resolve, dismiss, or mark intentional uses the existing
 review decision boundary; intentional is a dismissal disposition. Any correction
 requires the existing reviewed proposal flow.
 
-Automatic consistency is off by default. Owner opt-in records the current active
-inventory and its revision as its baseline rather than launching an initial full
-review. A 30-second scanner waits for about two minutes of stable committed
+Automatic consistency runs only in a notebook whose mode is automatic. Turning it
+on records the current active inventory, its revision and the time as its baseline
+rather than launching an initial full review; under the instance policy the
+instance account records it when an Administrator saves the mode, and only shared
+(ordinary) notebooks can be automatic. Any other mode clears the baseline, so
+turning automatic checks on again records a new one, and an automatic check queued
+before the recorded time never runs. A 30-second scanner waits for about two minutes of stable committed
 changes, then checks only new passages against current candidates under the
 enabling account's current Owner role and personal consent. A passage is new when
 its text was not in a changed or removed note at the baseline revision, so a
@@ -321,6 +375,21 @@ notes whole once. Successful coverage advances the
 baseline; paused failures await an explicit retry. Disabled/deleted accounts,
 revoked Owner authority, revoked consent, disabled operator service, local-only,
 or changed source content prevent transmission or publication.
+
+Notebook settings records written before modes have only `autoChecks`. One an
+Owner turned on reads as automatic; one the earlier instance policy turned on for
+every notebook (enabled by the instance account) reads as off, and the first
+policy synchronization after the upgrade clears its baseline. Neither the upgrade
+nor a later mode change starts or resumes a check: the first scheduler pass
+cancels the queued, paused and interrupted automatic checks of such notebooks
+with the reason, and setting a notebook to manual or automatic again does not
+revive them.
+
+The policy synchronization runs once per scheduler pass and after each policy
+save. Only it arms and stops the instance's automatic checks, so after one pass
+at a policy revision has checked every shared notebook, later passes at that
+revision read only the settings of notebooks the policy checks automatically;
+with none, an idle pass reads nothing.
 
 ## Extraction and organization
 

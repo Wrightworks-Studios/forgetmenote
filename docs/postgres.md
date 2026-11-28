@@ -100,7 +100,11 @@ The locks that once guarded one process now hold for the instance:
   reloaded catalog lists.
 - The scheduled sweep of unused content blocks takes `TryExclusive` on
   `notestore-block-sweep`, so one gateway at a time sweeps
-  ([notebook content](#notebook-content)).
+  ([notebook content](#notebook-content)). A purge's removal of the blocks it
+  freed waits for that key with `pg.DB.Shared`, and an instance capture
+  (`admin capture`) holds it exclusively as a session lock on a connection of
+  its own for its whole run, so neither a sweep nor a purge removes a block
+  the capture's snapshot uses ([live capture](backups.md#live-capture)).
 - A conversation's deletion takes its conversation lock with `TryExclusive` and
   a citation check holds it with `pg.DB.Shared`, so a deletion through one
   gateway answers 409 while another checks that conversation's citations, and
@@ -339,6 +343,13 @@ last ten minutes.
 
 A [purge](purge.md) removes the blocks only it used right after its transaction
 commits, even if the request that started it has ended, and tries again twice.
+That removal first waits for a running block sweep or
+[instance capture](backups.md#live-capture) to end, within the same
+five minutes as its attempts; if they run out, it leaves its blocks to the next
+sweep and says so in its warnings. A gateway whose scheduled sweep finds the
+lock held, by another gateway's sweep, a purge's removal or a capture, tries
+again 15 minutes later instead of a day later, so a capture at the hour of its
+sweep every day cannot keep it from running.
 Blocks that removal could not delete, those a write put before it was refused,
 for example as a conflict, and those of a deleted notebook (a failed import, or
 a creation the catalog did not publish) stay in blob storage until the scheduled
@@ -423,7 +434,9 @@ backups. Some refusals ask the operator to act first:
   an instance with `personal-connections/credentials.enc` needs that
   configuration when it imports or exports.
 - Files the file-based release never reads, such as lock files and the
-  temporaries an interrupted write left, stay behind, as do a source job's
+  temporaries an interrupted write left, stay behind (until
+  [`admin storage leftovers`](#reclaiming-the-file-based-releases-files)
+  removes them), as do a source job's
   conversion scratch, an interrupted admission or retirement (`.staging-<id>`,
   `.retired-<id>`) and a job directory without a manifest; a gateway whose
   data directory holds them removes them when it opens, as that release did.
@@ -449,6 +462,72 @@ copy the export over it. Removing first matters:
 a record deleted after the cutover would otherwise return from the files the
 import left in place. The export does not revoke a managed backup lease that is
 still active; its GitHub token expires within the hour it was minted for.
+
+### Reclaiming the file-based release's files
+
+The import copies files and leaves them where they are, so the stopped release
+can restart on them. Once the instance serves from Postgres no release reads
+them again: no capture copies them, a stopped backup of the data directory
+copies them every time, and no [purge](purge.md) reaches them, although they
+hold notebook text in proposals and semantic vectors and private chats. On an
+instance that ran for weeks before its cutover they can be a large share of
+the data directory (a notebook's `cache/semantic.bin` alone holds about 3 KB
+per passage). `forgetmenote admin storage leftovers` lists them, one JSON line
+per file with its `path`, `bytes`, `modified` time, `area`, `status` and
+`reason`, and a last `summary` line; `-apply` removes what it lists as `would
+remove`. Without `-apply` nothing changes, and the report runs beside a serving
+gateway; `-apply` takes the data directory's `catalog.lock`, so it refuses
+until every process of the instance, of any release, has stopped:
+
+```sh
+docker compose run --rm -T forgetmenote admin storage leftovers        # report
+docker compose stop forgetmenote
+docker compose run --rm -T forgetmenote admin storage leftovers -apply
+docker compose start forgetmenote
+```
+
+- **What goes.** A file the import reads, once the database holds its
+  records exactly as the file has them. The command imports each area again,
+  into a scratch org of a transaction it rolls back, so the importers
+  themselves decide which files those are, with their checks of today, and
+  compares each row the scratch import wrote with the instance's own: a
+  conversation, capture, judgment record, automation record, document or
+  logo by its key and content, the receipts of `activity.jsonl` and the
+  attempts of `jev/usage.json` all of them, a notebook's `semantic.bin` (or
+  the `semantic.json` converted for it) by its configuration and every one of
+  its vectors, and personal grants opened, since the import seals them anew.
+  So a record the database lacks, as one a file-based release wrote after the
+  import when it ran on the directory again, keeps its file, and so does one
+  the database changed since, such as a conversation continued after the
+  cutover or a catalog that changed. Beside those files go that release's
+  lock files and unfinished writes' temporaries (`chat/.lock`, `.chat-*`,
+  `jev/usage.lock`, `quicknotes/quicknotes.lock`, `automations/.pending-*`
+  and the like), a notebook's `cache/semantic.json` that it never read beside
+  a `semantic.bin` the database holds, and the directories this empties
+  (`chat/`, `jev/`, `quicknotes/`, `owner-state/`, `personal-connections/`, a
+  notebook's `proposal-archive/`).
+- **Migration baselines.** The catalog's `catalog.v1.json` and
+  `catalog.pre-*.json` hold no record of their own, so they go only once the
+  database shows it imported this directory: it must keep the newest receipt
+  of `catalog.json` exactly as the import wrote it. A receipt never changes
+  once written, and the database keeps the newest 10,000, so an instance that
+  started on these files without importing them, or a file-based release that
+  changed the catalog after the import, wrote another receipt under that
+  number. The summary's `proof` says which; when it is not shown, the
+  baselines stay.
+- **What stays.** Every file of an area that the import would refuse today,
+  each with the refusal; a file in an area's directory that no import reads;
+  source jobs and repository sources, whose files are blob objects and caches
+  of the current release (`repository-sources/<notebook>/state.json` stays,
+  a few kilobytes); `catalog.lock`, which serving gateways hold;
+  `automations/python`; each notebook's note map and history caches; and
+  everything else the current release, a capture or a restore reads.
+- **Recovery.** A rollback still runs `export-files` from the database, and
+  removes these files first anyway ([above](#moving-file-state)). Backups taken
+  before the cleanup still hold them. The catalog goes last, `catalog.json` at
+  the very end, and stays while a knowledge file stays, since the cleanup
+  finds those through it, or after a removal failed, so a cleanup that stopped
+  part way runs again.
 
 ## Outgoing paused
 
@@ -575,7 +654,7 @@ prepares and that baseline and reset snapshot with `CREATE DATABASE … TEMPLATE
 | Notebook authority | `authority.json` and `authority-stage.json` beside each working tree | `notebook_authority` rows (migration `0018`), written only over the version read |
 | File state | Every file above | `import-files` copies a stopped file-based instance into an empty database in one transaction, and `export-files` writes the rows back in the file-based formats, each reporting per-area file counts and digests (slice 7) |
 | Quicknotes | `quicknotes/<account>/` record and settings files, `quicknotes.lock` | `captures` rows, one per capture, and `capture_settings` rows, each written only over the version or generation it read; the routing scan runs on the lease holder and leaves captures another live gateway is saving, filing or routing (slices 4 and 5) |
-| Judgments | `jev/usage.json` under `usage.lock`, and named records under `jev/` | `jev_usage` rows keyed by attempt, so an attempt is reserved once across gateways and settled only by its reserver; a full ledger moves its oldest settled attempts into daily `jev_usage_totals`, which `export-files` leaves behind. `jev_records` by name. A record's read-modify-write runs in one transaction under the record's lock, which every write of it takes, so no gateway overwrites another's committed change; the scheduler runs on the lease holder (slices 4 and 5) |
+| Judgments | `jev/usage.json` under `usage.lock`, and named records under `jev/` | `jev_usage` rows keyed by attempt, so an attempt is reserved once across gateways and settled only by its reserver; a full ledger moves its oldest settled attempts into daily `jev_usage_totals`, which `export-files` leaves behind. `jev_records` by name. A record's read-modify-write runs in one transaction under the record's lock, which every write of it takes, so no gateway overwrites another's committed change; a job and its plan (`plans/<id>.json`, which `export-files` writes as `jev/plans/`) change together under the job record's lock; the scheduler runs on the lease holder (slices 4 and 5) |
 | Automations | `automations/config/jobs.json` and the run, effect, repair, alert and learning files of `automations/` | One versioned `automation-definitions` document and `automation_records` rows by the same names, each written only over the version read, so a write that outlives a dropped queue lock is refused rather than overwriting another gateway's; prepared Python environments stay in `automations/python` on each gateway, which prepares an installed package on first use. Queue changes are serialized across gateways by an advisory lock, each running run records its gateway, and only the runs of gateways that are gone return to the queue. Each gateway's claimer hands runs to its workers when a queue or job change is announced on `automation_queue`, with a five-second fallback scan; one gateway schedules (slices 4 and 5) |
 | Source jobs | `source-jobs/`: each job's `job.json` beside its original, page checkpoints, result and scratch | `source_jobs` rows hold manifests, and admission counts every gateway's jobs under one advisory lock. Each job's original, page checkpoints and result are objects in blob storage under their file paths, so gateways with disks of their own share them through S3, and any gateway reads, resumes and expires another's job; scratch stays in each gateway's `cache/source-jobs`. An upload's row commits, unserved, before its original is stored and retirement deletes rows before objects, so sweeps remove only retired jobs' objects (see [source job files](#source-job-files)). Each queued or running job records its gateway and attempt; opening and a periodic sweep interrupt only the jobs of gateways that are gone, and a run's writes are refused once another gateway resumed its job, whose later runs store their objects under their own attempt (slices 4 and 5) |
 | Repository sources | `repository-sources/<notebook>/state.json` beside each source's Git cache, index and retained evidence | One versioned `repository-sources` document per notebook, reread under the notebook's lock so another gateway's fence or release is seen before acting, and written only over the version read. The refresh scheduler, with its paid embedding and map enrichment, runs on the lease holder (slices 4 and 5). Each source's index generation, whose vectors and map labels were paid for, and its retained evidence are objects in blob storage under their file paths; with the default store they are the directory's own files, copied nowhere. A generation is stored whole, manifest last, before the document names it, and the one it replaced is removed once the document names its successor. A gateway lacking the named generation fetches it, checks it against its manifest and serves it; it fetches its own Git mirror of the named commit. Git mirrors, `index/current.json` and lexical indexes are each gateway's rebuildable cache. The import stores the generation `index/current.json` names and the evidence, and the export writes them back with that pointer |

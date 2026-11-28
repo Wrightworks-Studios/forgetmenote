@@ -16,12 +16,23 @@ func judgmentJobTime(job judgmentJob) time.Time {
 	return at
 }
 
-// scanJobs reads the stored jobs whose bodies contain fields in one query,
-// without judgmentState.mu. It skips and counts records that are not valid jobs,
-// and reports more when over judgmentJobLimit match, returning the first
-// judgmentJobLimit by name.
+// scanJobs reads the stored jobs whose records contain fields in one query,
+// without judgmentState.mu, for what a job's own record holds: a version-3
+// job comes without its notes and work. It skips and counts records that are
+// not valid jobs, and reports more when over judgmentJobLimit match,
+// returning the first judgmentJobLimit by name.
 func (j *judgmentState) scanJobs(fields map[string]any) (jobs []judgmentJob, invalid int, more bool, err error) {
-	bodies, err := j.records.ListMatching("jobs/", fields, judgmentJobLimit)
+	return j.listJobs(fields, false)
+}
+
+// listJobs is scanJobs reading, with planned, each job's plan in the same
+// query, for whole jobs.
+func (j *judgmentState) listJobs(fields map[string]any, planned bool) (jobs []judgmentJob, invalid int, more bool, err error) {
+	kind := ""
+	if planned {
+		kind = "plans"
+	}
+	bodies, err := j.records.ListWith("jobs/", kind, fields, judgmentJobLimit)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -35,7 +46,12 @@ func (j *judgmentState) scanJobs(fields map[string]any) (jobs []judgmentJob, inv
 			continue
 		}
 		var job judgmentJob
-		if err := body.Decode(&job); err != nil || validJudgmentJob(id, job) != nil {
+		if planned {
+			job, err = decodeJob(id, body)
+		} else if err = body.Decode(&job); err == nil {
+			err = validJudgmentRecord(id, job)
+		}
+		if err != nil {
 			invalid++
 			continue
 		}
@@ -44,9 +60,10 @@ func (j *judgmentState) scanJobs(fields map[string]any) (jobs []judgmentJob, inv
 	return jobs, invalid, more, nil
 }
 
-// jobs is scanJobs for a caller that must see every matching job.
+// jobs reads every stored job whose record contains fields, whole, for a
+// caller that must see each one.
 func (j *judgmentState) jobs(fields map[string]any) ([]judgmentJob, error) {
-	jobs, invalid, more, err := j.scanJobs(fields)
+	jobs, invalid, more, err := j.listJobs(fields, true)
 	switch {
 	case err != nil:
 		return nil, err

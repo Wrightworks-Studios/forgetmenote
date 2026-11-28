@@ -215,7 +215,7 @@ func (s *Service) createOrganizationJob(ctx context.Context, user, project strin
 			return empty, workspace.ErrForbidden
 		}
 	}
-	job := judgmentJob{Version: 2, ID: id, RequestHash: requestHash, Project: project, Owner: user, AccountID: account.ID, Kind: "organize", State: "queued", Automatic: automatic, Inventory: judgmentInventory(snapshot), Model: judge.Model(), Notes: []judgmentJobNote{}, Work: []judgmentJobWork{}, CreatedAt: chat.Now(), UpdatedAt: chat.Now(), Organization: &organizationRun{Input: request, Paths: map[string]string{}, Allowed: []string{}}}
+	job := judgmentJob{Version: judgmentJobVersion, ID: id, RequestHash: requestHash, Project: project, Owner: user, AccountID: account.ID, Kind: "organize", State: "queued", Automatic: automatic, Inventory: judgmentInventory(snapshot), Model: judge.Model(), Notes: []judgmentJobNote{}, Work: []judgmentJobWork{}, CreatedAt: chat.Now(), UpdatedAt: chat.Now(), Organization: &organizationRun{Input: request, Paths: map[string]string{}, Allowed: []string{}}}
 	job.Organization.ConsentGeneration, err = s.judgmentState.organizationConsentGeneration(user)
 	if err != nil {
 		return empty, err
@@ -390,7 +390,7 @@ func (s *Service) checkOrganizationJob(ctx context.Context, job judgmentJob, jud
 		}
 	}
 	s.judgmentState.mu.Lock()
-	current, err := s.judgmentState.readJob(job.ID)
+	current, err := s.judgmentState.readJobState(job.ID)
 	s.judgmentState.mu.Unlock()
 	if err == nil && current.Cancelled {
 		return context.Canceled

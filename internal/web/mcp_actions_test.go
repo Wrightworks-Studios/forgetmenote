@@ -298,6 +298,7 @@ func TestMCPActionParityInventory(t *testing.T) {
 		"GET /api/authority/status":              "notebook_authority_status", "POST /api/authority/preview": "preview_notebook_authority_change", "POST /api/authority/apply": "apply_notebook_authority_change", "POST /api/authority/cancel": "cancel_notebook_authority_change",
 		"GET /api/managed-backup": "managed_backup_status", "POST /api/managed-backup/control": "control_managed_backup",
 		"POST /api/managed-backup/connect": "interactive repository setup", "GET /api/managed-backup/choices": "interactive repository setup", "POST /api/managed-backup/select": "interactive repository setup", "POST /api/managed-backup/create": "interactive repository setup",
+		"POST /api/managed-backup/drive/connect": "interactive repository setup", "GET /api/managed-backup/drive/pending": "interactive repository setup", "POST /api/managed-backup/drive/enable": "interactive repository setup", "POST /api/managed-backup/drive/cancel": "interactive repository setup",
 		"POST /api/retrieval":               "search_repository_sources",
 		"POST /api/repository/index-config": "configure_repository_index",
 		"GET /api/repository/map":           "repository_source_map",
@@ -305,7 +306,7 @@ func TestMCPActionParityInventory(t *testing.T) {
 		"GET /api/repository": "repository_source_status", "GET /api/repository/tree": "repository_source_tree", "GET /api/repository/file": "repository_source_file", "GET /api/repository/changes": "repository_source_changes", "POST /api/repository/refresh": "refresh_repository_source", "POST /api/repository/capture": "retain_repository_citation",
 		// Repository sharing consent and connection management require Owner access.
 		"POST /api/repository/connect": "interactive repository setup", "GET /api/repository/choices": "interactive repository setup", "POST /api/repository/select": "interactive repository setup", "POST /api/repository/control": "interactive repository setup",
-		"POST /api/judgments/jobs": "interactive personal review", "GET /api/judgments/jobs": "interactive personal review", "GET /api/judgments/jobs/{job}": "interactive personal review",
+		"POST /api/judgments/jobs": "interactive personal review", "POST /api/judgments/jobs/preview": "interactive personal review", "GET /api/judgments/jobs": "interactive personal review", "GET /api/judgments/jobs/{job}": "interactive personal review",
 		"POST /api/judgments/jobs/{job}/continue": "interactive personal review", "POST /api/judgments/jobs/{job}/cancel": "interactive personal review",
 		// The former /api/jev paths serve the same judgments routes for one release.
 		"POST /api/jev/jobs": "interactive personal review", "GET /api/jev/jobs": "interactive personal review", "GET /api/jev/jobs/{job}": "interactive personal review",

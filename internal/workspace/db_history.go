@@ -411,6 +411,41 @@ func (n *dbNotebook) HistoryNotes(ctx context.Context, revision string, offset i
 	return result, err
 }
 
+// HistoryContents reads the note versions a history catalog names by blob
+// ID, for an engine that keeps the IDs and leaves their text to the store.
+// Each must be content some revision of the notebook held, which ReadBlobs
+// checks for all of them before it reads any; one it never held is
+// fs.ErrNotExist. Each is UTF-8 and within FMN_LIMIT_FILE_BYTES, as
+// HistoryNotes read it, and together they stay within limit bytes.
+func (n *dbNotebook) HistoryContents(ctx context.Context, blobs []string, limit int) (map[string]SnapshotFile, error) {
+	ids := make([]gitobj.ID, len(blobs))
+	for i, blob := range blobs {
+		if !revisionPattern.MatchString(blob) {
+			return nil, ErrForbidden
+		}
+		id, err := gitobj.ParseID(blob)
+		if err != nil {
+			return nil, ErrForbidden
+		}
+		ids[i] = id
+	}
+	files := make(map[string]SnapshotFile, len(blobs))
+	total := 0
+	err := n.notes.ReadBlobs(ctx, ids, func(i int, raw []byte) error {
+		total += len(raw)
+		if len(raw) > MaxFileBytes() || total > limit {
+			return fmt.Errorf("historical notes exceed their byte budget: %w", fs.ErrInvalid)
+		}
+		if !utf8.Valid(raw) {
+			return fmt.Errorf("historical note is not UTF-8: %w", fs.ErrInvalid)
+		}
+		metadata, _ := ParseMetadata(raw)
+		files[blobs[i]] = SnapshotFile{Hash: ContentHash(raw), Content: string(raw), Metadata: metadata}
+		return nil
+	})
+	return files, err
+}
+
 // historyDiff maps each path a revision changed to its postimage, nil for a
 // path it removed, as "git diff-tree --no-renames" lists them.
 func historyDiff(changes []notestore.Change) map[string]*notestore.Change {

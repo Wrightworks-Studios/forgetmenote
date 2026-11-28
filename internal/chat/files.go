@@ -274,3 +274,22 @@ func withoutHolders(record, recovery []byte) ([]byte, []byte, error) {
 	}
 	return raw, recovery, nil
 }
+
+// HeldFiles reports which of the conversation files that an import into
+// scratch read in tx the database holds exactly as they have them: both of a
+// conversation's files while its row holds their bytes.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	rows, err := filestate.Held(ctx, tx, "chat_conversations", db, scratch, []string{"account", "id"}, []string{"record", "recovery"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for _, rel := range read {
+		// chat/users/<account>/conversations/<id>/<file>
+		parts := strings.Split(rel, "/")
+		if len(parts) == 6 && parts[0] == chatFiles && parts[1] == "users" && parts[3] == "conversations" {
+			held[rel] = rows[parts[2]+"/"+parts[4]]
+		}
+	}
+	return held, nil
+}

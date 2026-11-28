@@ -28,7 +28,10 @@ import (
 // or only the one -notebook names. Each notebook's outcome is one JSON line;
 // any failure fails the command.
 func runStorageAdmin(args []string, stdout io.Writer) error {
-	usage := errors.New("usage: forgetmenote admin storage export [-data DIR] [-notebook ID] [-recreate] (stop the instance first)")
+	usage := errors.New("usage: forgetmenote admin storage export [-data DIR] [-notebook ID] [-recreate] (stop the instance first), or admin storage leftovers [-data DIR] [-apply]")
+	if len(args) > 0 && args[0] == "leftovers" {
+		return runLeftovers(args[1:], stdout)
+	}
 	if len(args) == 0 || args[0] != "export" {
 		return usage
 	}

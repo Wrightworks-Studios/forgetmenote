@@ -144,9 +144,13 @@ deleted to make room. No token quotas were added.
 
 ## Storage and rollback
 
-Organization extends the existing version-2 judgment job and version-1 settings records
-with optional typed organization fields. Old records remain readable and never
-enable new automatic behavior. Settings, baselines, suppression, jobs, results and
+Organization extends the judgment job (a version-3 record with its plan; see
+[judgment records](judgments-architecture.md#durable-notebook-reviews)) and the
+version-1 settings records with optional typed organization fields. The plan
+keeps the run's notes, selection, targets, scope and paths as planned, and the job record
+each applied action's note and path changes, applied in order when the run is
+read. Old records remain readable and never enable new automatic behavior.
+Settings, baselines, suppression, jobs, results and
 Undo intents are judgment records in the instance database; content and operation
 receipts live in each notebook's ordinary history. The catalog records
 per-project access epochs.

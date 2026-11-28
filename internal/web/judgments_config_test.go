@@ -84,6 +84,9 @@ func TestStandaloneJudgmentReviewsWithoutChatAndRequiresConsent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
 	input := `{"kind":"consistency","operationId":"standalone"}`
 	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs", input); w.Code < 400 {
 		t.Fatal("judgment review ran without personal consent", w.Body)

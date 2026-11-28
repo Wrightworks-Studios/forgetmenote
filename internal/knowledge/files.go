@@ -411,3 +411,47 @@ func tallyJSON(tally *filestate.Tally, rel string, raw []byte) error {
 	}
 	return err
 }
+
+// HeldFiles reports which of the knowledge files that an import into
+// scratch read in tx the database holds exactly as they have it: each
+// document while it is as the import wrote it, and a notebook's semantic.bin,
+// or the semantic.json converted for it, while its set has the same
+// configuration and holds every one of its vectors.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	dirs, err := engineDirs(ctx, scratch, tx)
+	if err != nil {
+		return nil, err
+	}
+	documents, err := filestate.Held(ctx, tx, "documents", db, scratch, []string{"kind", "id"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	sets, err := filestate.Held(ctx, tx, "knowledge_vector_sets", db, scratch, []string{"notebook"}, []string{"config_id", "dimensions"})
+	if err != nil {
+		return nil, err
+	}
+	vectors, err := filestate.Held(ctx, tx, "knowledge_vectors", db, scratch, []string{"notebook", "hash"}, []string{"vector"})
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]bool{}
+	for id, dir := range dirs {
+		for _, rel := range read {
+			name, ok := strings.CutPrefix(rel, dir+"/")
+			if !ok {
+				continue
+			}
+			switch proposal, archived := strings.CutPrefix(strings.TrimSuffix(name, ".json"), archiveDir+"/"); {
+			case name == stateFile:
+				held[rel] = documents[stateKind+"/"+id]
+			case name == retrievalFile:
+				held[rel] = documents[retrievalKind+"/"+id]
+			case archived:
+				held[rel] = documents[archiveKind+"/"+id+"/"+proposal]
+			case name == vectorFile || name == legacyVectorFile:
+				held[rel] = sets[id] && filestate.AllHeld(vectors, id+"/")
+			}
+		}
+	}
+	return held, nil
+}

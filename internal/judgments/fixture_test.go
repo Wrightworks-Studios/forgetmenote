@@ -90,7 +90,7 @@ func openJudgments(t testing.TB, c *catalog.Catalog, db *pg.DB, indexes *search.
 		InboxAIAllowed:          func(string, catalog.Project) error { return nil },
 		ProtectedInboxAIAllowed: func(string, string) error { return nil },
 		Preferences:             func(user string) (decision.Preferences, error) { return inst.policy.Preferences(user) },
-		SyncInstanceAI:          func(context.Context) {},
+		SyncInstanceAI:          func(ctx context.Context) { app.SyncInstanceConsistency(ctx) },
 		Quicknotes:              func() *quicknotes.Service { return nil },
 	})
 	if err != nil {
@@ -191,7 +191,8 @@ func usageLedger(t testing.TB, app *Service) *decision.Ledger {
 }
 
 // reviewFixture opens judgments with handler as its model, for an instance where
-// alice owns the default notebook with two notes and has consented.
+// alice owns the default notebook with two notes, has consented, and checks
+// its consistency manually.
 func reviewFixture(t *testing.T, handler http.HandlerFunc) *Service {
 	app := chatFixture(t)
 	if err := app.catalog.Member(catalog.Bootstrap, "default", "alice", "owner"); err != nil {
@@ -205,6 +206,9 @@ func reviewFixture(t *testing.T, handler http.HandlerFunc) *Service {
 		}
 	}
 	if w := proxyCall(app, "alice", "POST", "/api/judgments/settings", `{"consent":true,"rerank":true,"citations":true}`); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"manual"}`); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	return app

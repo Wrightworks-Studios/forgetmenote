@@ -49,9 +49,11 @@ func TestPurgedClearsWhatEveryEngineDerived(t *testing.T) {
 		t.Fatal("b's history:", pending, err)
 	}
 	cache := filepath.Join(a.dir, "cache", "history.json")
+	// The catalog names the versions that hold the secret; their text stays
+	// in the notes store.
 	stale, err := os.ReadFile(cache)
-	if err != nil || !bytes.Contains(stale, []byte(secret)) {
-		t.Fatal("the history cache was not written:", err)
+	if err != nil || bytes.Contains(stale, []byte(secret)) {
+		t.Fatal("the history cache was not written, or copies note text:", err)
 	}
 
 	scope := workspace.PurgeScope{Kind: workspace.PurgeText, Text: secret}
@@ -101,7 +103,7 @@ func TestPurgedClearsWhatEveryEngineDerived(t *testing.T) {
 	}
 	c.mu.Lock()
 	visibility, _ := store.HistoryVisibilityID(ctx)
-	c.loadHistory(visibility)
+	c.loadHistory(ctx, visibility)
 	loaded := len(c.history.Blobs)
 	c.mu.Unlock()
 	if loaded != 0 {

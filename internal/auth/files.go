@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"slices"
 
 	"forgetmenote/internal/filestate"
 	"forgetmenote/internal/pg"
@@ -83,4 +84,14 @@ func ExportFiles(ctx context.Context, db *pg.DB, q pg.Querier, out *filestate.Ta
 	}
 	tally.Add(stateFile, canonical)
 	return tally.Sum(), nil
+}
+
+// HeldFiles reports whether the database holds oauth.json, read by an import
+// into scratch in tx, exactly as the import wrote it.
+func HeldFiles(ctx context.Context, tx pgx.Tx, db, scratch *pg.DB, read []string) (map[string]bool, error) {
+	documents, err := filestate.Held(ctx, tx, "documents", db, scratch, []string{"kind", "id"}, []string{"body"})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]bool{stateFile: slices.Contains(read, stateFile) && documents[stateKind+"/"+stateID]}, nil
 }

@@ -161,10 +161,7 @@ export function initJudgments({api,post,getUser,getProject,getProjects=()=>[],op
  function renderChecks(savedJobs) {
   reviewBody.replaceChildren();const id=getProject().id,enabled=personal.available&&!personal.localOnly&&(personal.reviews??personal.settings?.consent);
   if(!enabled){reviewBody.append(el('p',personal.localOnly?'Remote checks are disabled by local-only policy.':'Ask an administrator to enable notebook reviews.'));reviewBody.append(action('AI feature status',()=>{review.dialog.close();return openSettings();}));}
-  const consistency=el('section');consistency.append(el('h3','Consistency'),el('p','Checks selected passages in saved Notes.','small'));
-  const check=action('Check now',()=>startJob({kind:'consistency'}));check.disabled=!enabled||!canComment(id);consistency.append(check);
-  consistency.append(el('p','Automatic checks: '+(notebook.settings?.autoChecks?'Enabled':'Disabled')+' · Managed in Administration.','small'));
-  reviewBody.append(consistency);
+  reviewBody.append(consistencySection(id,enabled));
   const organizer=el('section');organizer.append(el('h3','Organize Notes'));
   organizer.append(action('Organize existing notes',()=>organizationForm(),review,''));reviewBody.append(organizer);
   for(const [kind,title,description] of [['audit','Extraction audit','Compare selected source revisions with destination notes.'],['organization','Organization suggestions','Suggest tags, links, and duplicates for review.']]) {
@@ -173,6 +170,36 @@ export function initJudgments({api,post,getUser,getProject,getProjects=()=>[],op
   const section=el('section');section.append(el('h3','Recent checks'));if(!savedJobs.length)section.append(el('p','No checks yet.','small'));
   for(const job of savedJobs){jobs.set(job.id,job);section.append(action(`${job.kind} · ${job.state} · ${job.examined || 0}/${job.total || 0}`,()=>loadJob(job.id)));}reviewBody.append(section);
   reviewBody.append(action('Open findings and proposed changes',async()=>{await openReview(id);}));
+ }
+ // The notebook's consistency mode: an Owner chooses it here until the instance
+ // policy is adopted, then Administration does. Off leaves the check unusable.
+ function consistencySection(id,enabled) {
+  const section=el('section'),mode=notebook.settings?.consistency||'off',labels={off:'Off',manual:'Manual',automatic:'Automatic'};
+  section.append(el('h3','Consistency'),el('p','Compares selected passages in saved Notes. Each comparison is one paid judgment.','small'));
+  if(notebook.canManage&&!notebook.managed) {
+   const label=el('label','Consistency checks'),select=el('select');select.setAttribute('aria-label','Consistency checks');
+   for(const value of ['off','manual','automatic']){const option=el('option',labels[value]);option.value=value;select.append(option);}
+   select.value=mode;label.append(select);section.append(label,el('p','Manual checks only when someone selects Check consistency. Automatic also checks saved changes.','small'));
+   select.onchange=async()=>{const t=token(),version=reviewVersion;select.disabled=true;
+    try{await post(notebookPath(id)+'/api/judgments/settings',{consistency:select.value},requestOptions());if(checksActive(t,version))await openChecks();}
+    catch(e){if(checksActive(t,version)){select.value=mode;select.disabled=false;}failChecks(e,t,()=>checksActive(t,version));}};
+  }else section.append(el('p',`Consistency checks: ${labels[mode]||mode} · ${notebook.managed?'Set in Administration → AI features.':'A notebook Owner chooses this.'}`,'small'));
+  const check=action('Check consistency',()=>confirmConsistency());check.disabled=!enabled||!canComment(id)||mode==='off';section.append(check);
+  if(mode==='off')section.append(el('p','Consistency checks are off in this notebook. '+(notebook.managed?'An administrator can turn them on in Administration → AI features.':notebook.canManage?'Choose Manual or Automatic to check it.':'Ask a notebook Owner to turn them on.'),'small'));
+  return section;
+ }
+ // Before a run starts, show what it will buy: the server counts the comparisons
+ // with the run's own preparation, without a paid call.
+ async function confirmConsistency() {
+  const t=token(),id=project,version=++reviewVersion;jobTimer?.stop();selectedJob='';currentJob=null;jobRequest++;
+  const current=()=>checksActive(t,version);reviewBody.replaceChildren(el('h3','Check consistency'),el('p','Counting comparisons…'));
+  try {
+   const preview=await post(notebookPath(id)+'/api/judgments/jobs/preview',{kind:'consistency'},requestOptions());if(!current())return;
+   const total=preview.total||0,notes=preview.notes||0,actions=el('div',undefined,'judgments-actions');reviewBody.replaceChildren(el('h3','Check consistency'));
+   if(!total)reviewBody.append(el('p','Nothing to compare: the saved Notes of this notebook hold no passages to check.'));
+   else{reviewBody.append(el('p',`This check makes ${total} comparison${total===1?'':'s'} of passages in ${notes} saved Note${notes===1?'':'s'}. Each comparison is one judgment by the configured decision provider.`));actions.append(action('Start check',()=>startJob({kind:'consistency',expectedWork:total}),review,''));}
+   actions.append(action('Back to checks',openChecks));reviewBody.append(actions);
+  }catch(e){if(current())reviewBody.replaceChildren(el('h3','Check consistency'),action('Back to checks',openChecks));failChecks(e,t,current);}
  }
  async function startJob(body) {
   const t=token(),id=getProject()?.id,version=reviewVersion,key=id+'/'+JSON.stringify(body);

@@ -22,6 +22,9 @@ type judgmentState struct {
 	closed         bool
 	active         map[string]context.CancelFunc
 	wg             sync.WaitGroup
+	// consistencySynced is the instance policy revision at which this
+	// gateway's consistency sync last checked every shared notebook.
+	consistencySynced uint64
 }
 type judgmentPreferences = decision.Preferences
 type judgmentUserSettings struct {
@@ -52,9 +55,16 @@ type judgmentNotebookSettings struct {
 	ObservedAt       string            `json:"observedAt,omitempty"`
 	Version          int               `json:"version"`
 	Notebook         string            `json:"notebook"`
-	AutoChecks       bool              `json:"autoChecks"`
-	EnabledBy        string            `json:"enabledBy,omitempty"`
-	AccountID        string            `json:"accountId,omitempty"`
+	// Consistency is the mode the notebook's Owner chose. A record from
+	// before modes has none and reads as its AutoChecks (mode).
+	Consistency string `json:"consistency,omitempty"`
+	// AutoChecks reports that automatic checks run, as EnabledBy from
+	// Baseline, since EnabledAt: an automatic check queued before then
+	// never runs.
+	AutoChecks bool   `json:"autoChecks"`
+	EnabledBy  string `json:"enabledBy,omitempty"`
+	AccountID  string `json:"accountId,omitempty"`
+	EnabledAt  string `json:"enabledAt,omitempty"`
 }
 
 // initState opens the records and starts the state a restart replaces.

@@ -80,9 +80,17 @@ type Engine struct {
 	historyDirty       bool
 	historyLoaded      bool
 	historySync        func(string) error
-	wake               chan struct{}
-	stop               chan struct{}
-	done               chan struct{}
+	// historyCheckpoint is when the history catalog was last written.
+	historyCheckpoint time.Time
+	// historyGeneration counts the resets of what the engine derived, so a
+	// catalog load that released mu sees one that happened meanwhile.
+	historyGeneration uint64
+	// historyRead reads the text of the versions a loaded catalog names,
+	// Store.HistoryContents unless a test holds it.
+	historyRead func(ctx context.Context, blobs []string, limit int) (map[string]workspace.SnapshotFile, error)
+	wake        chan struct{}
+	stop        chan struct{}
+	done        chan struct{}
 	// batchDeadline bounds one worker batch, including owner reads; tests
 	// shorten it.
 	batchDeadline time.Duration

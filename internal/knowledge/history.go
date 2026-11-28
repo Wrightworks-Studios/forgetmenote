@@ -8,9 +8,12 @@ import (
 	"forgetmenote/internal/capacity"
 	"forgetmenote/internal/workspace"
 	"io"
+	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +23,14 @@ import (
 func maxHistoryBytes() int    { return capacity.HistoryBytes.Limit() }
 func maxHistoryVersions() int { return capacity.HistoryBytes.Limit() / 128 }
 
-const historyCacheVersion = 3 // Rebuild projections made before container classification.
+// historyCacheVersion 4 keeps each historical version's blob ID and leaves
+// its text to the notes store; version 3 copied every version's text.
+const historyCacheVersion = 4
+
+// historyCheckpointEvery is how often a scan in progress checkpoints its
+// catalog. A scan that completes or stops always does, so a restart repeats at
+// most this much of a scan.
+const historyCheckpointEvery = 30 * time.Second
 
 func ownerSyncError(err error) bool {
 	return errors.Is(err, workspace.ErrOwnerUnavailable) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
@@ -65,87 +75,128 @@ type historyVersion struct {
 	Revisions []workspace.HistoryRevision `json:"revisions"`
 }
 type historyCache struct {
-	Version      int                               `json:"version"`
-	Visibility   string                            `json:"visibility"`
-	Head         string                            `json:"head"`
-	Target       string                            `json:"target"`
-	Completed    string                            `json:"completed"`
-	Queue        []workspace.HistoryRevision       `json:"queue"`
-	Cursor       int                               `json:"cursor"`
-	ChangeCursor int                               `json:"changeCursor"`
-	Scanned      int                               `json:"scanned"`
-	Blobs        map[string]workspace.SnapshotFile `json:"blobs"`
-	Versions     map[string]historyVersion         `json:"versions"`
+	Version      int                         `json:"version"`
+	Visibility   string                      `json:"visibility"`
+	Head         string                      `json:"head"`
+	Target       string                      `json:"target"`
+	Completed    string                      `json:"completed"`
+	Queue        []workspace.HistoryRevision `json:"queue"`
+	Cursor       int                         `json:"cursor"`
+	ChangeCursor int                         `json:"changeCursor"`
+	Scanned      int                         `json:"scanned"`
+	// Blobs holds each version's text by blob ID. The catalog file keeps only
+	// the IDs its Versions name, and loading it reads the text from the notes
+	// store, which holds every version.
+	Blobs    map[string]workspace.SnapshotFile `json:"-"`
+	Versions map[string]historyVersion         `json:"versions"`
 	// Purge is the notebook's latest purge when the cache was written; a
-	// cache from before a later purge holds purged text and is not loaded.
+	// cache from before a later purge names purged versions and is not loaded.
 	Purge string `json:"purge,omitempty"`
+	// bytes counts Blobs' text and records Versions' revisions, as they are
+	// added, so a batch checks its budget without counting them again.
+	bytes, records int
 }
 
-func (e *Engine) loadHistory(visibility string) {
+// loadHistory installs the catalog file's checkpoint, reading the text of
+// the versions it names from the notes store, or an empty catalog when the
+// file is missing, invalid or from before a purge, which a scan then builds
+// again. It fails when the store cannot answer, keeping the file, and as a
+// conflict when the catalog, the notebook's purge or its visibility changed
+// while it read the text; either way the catalog stays unloaded. The caller
+// holds mu and historyScan; mu is released for that read, which may reach
+// FMN_LIMIT_HISTORY_BYTES.
+func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	if e.historyLoaded && e.history.Visibility == visibility {
-		return
+		return nil
 	}
 	e.historyLoaded = true
 	e.historyFailure = ""
 	e.history = historyCache{Version: historyCacheVersion, Visibility: visibility, Blobs: map[string]workspace.SnapshotFile{}, Versions: map[string]historyVersion{}}
-	f, err := os.Open(filepath.Join(e.dir, "cache", "history.json"))
+	file := filepath.Join(e.dir, "cache", "history.json")
+	f, err := os.Open(file)
 	if err != nil {
-		return
+		return nil
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, int64(maxHistoryBytes())*2+1))
 	var cache historyCache
 	if err != nil || len(raw) > maxHistoryBytes()*2 || json.Unmarshal(raw, &cache) != nil {
-		return
+		return nil
 	}
 	if cache.Purge != e.state.Purge {
 		// Written before a purge, as on a gateway that was down during it: it
-		// holds purged text.
+		// names purged versions.
 		_ = os.Remove(filepath.Join(e.dir, "cache", "history.json"))
-		return
+		return nil
 	}
-	if cache.Version != historyCacheVersion || cache.Visibility != e.history.Visibility || cache.Blobs == nil || cache.Versions == nil || len(cache.Versions) > maxHistoryVersions() || cache.Cursor < 0 || cache.Cursor > len(cache.Queue) {
-		return
+	if cache.Version != historyCacheVersion || cache.Visibility != e.history.Visibility || cache.Versions == nil || len(cache.Versions) > maxHistoryVersions() || cache.Cursor < 0 || cache.Cursor > len(cache.Queue) {
+		return nil
 	}
 	if cache.ChangeCursor < 0 || len(cache.Queue) > maxHistoryBytes()/64 {
-		return
+		return nil
 	}
 	for _, revision := range []string{cache.Head, cache.Target, cache.Completed} {
 		if revision != "" && !historyRevisionValid(revision) {
-			return
+			return nil
 		}
 	}
 	for _, revision := range cache.Queue {
 		if !historyRevisionValid(revision.Revision) {
-			return
+			return nil
 		}
 	}
-	total := 0
-	for id, blob := range cache.Blobs {
-		total += len(blob.Content)
-		if !historyRevisionValid(id) || total > maxHistoryBytes() || workspace.ContentHash([]byte(blob.Content)) != blob.Hash {
-			return
-		}
-		blob.Metadata, _ = workspace.ParseMetadata([]byte(blob.Content))
-		blob.Priority = 0
-		cache.Blobs[id] = blob
-	}
-	records := 0
+	blobs := map[string]bool{}
 	for id, version := range cache.Versions {
-		records += len(version.Revisions)
-		if len(version.Revisions) == 0 || records > maxHistoryBytes()/64 || id != workspace.ContentHash([]byte(version.Path+"\x00"+version.Blob)) {
-			return
+		cache.records += len(version.Revisions)
+		if len(version.Revisions) == 0 || cache.records > maxHistoryBytes()/64 || !historyRevisionValid(version.Blob) || id != workspace.ContentHash([]byte(version.Path+"\x00"+version.Blob)) {
+			return nil
 		}
 		for _, revision := range version.Revisions {
 			if !historyRevisionValid(revision.Revision) {
-				return
+				return nil
 			}
 		}
-		if _, ok := cache.Blobs[version.Blob]; !ok {
-			return
-		}
+		blobs[version.Blob] = true
 	}
-	e.history = cache
+	read := e.Store.HistoryContents
+	if e.historyRead != nil {
+		read = e.historyRead
+	}
+	// Until the text is installed the catalog is not loaded: status reports
+	// history as scanning, and another load waits for historyScan.
+	e.historyLoaded = false
+	generation := e.historyGeneration
+	e.mu.Unlock()
+	cache.Blobs, err = read(ctx, slices.Sorted(maps.Keys(blobs)), maxHistoryBytes())
+	e.mu.Lock()
+	// Meanwhile a purge may have reset what the engine derived or removed the
+	// file, as one on another gateway does, and the notebook's visibility may
+	// have changed.
+	current, statErr := os.Lstat(file)
+	if e.historyGeneration != generation || e.state.Purge != cache.Purge || statErr != nil || !sameKnowledgeFile(info, current) {
+		return fmt.Errorf("the history catalog changed while it was loaded; retry: %w", workspace.ErrConflict)
+	}
+	if now, visibilityErr := e.Store.HistoryVisibilityID(ctx); visibilityErr != nil || now != visibility {
+		return errors.Join(fmt.Errorf("note visibility changed while the history catalog was loaded; retry: %w", workspace.ErrConflict), visibilityErr)
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) || errors.Is(err, workspace.ErrForbidden) {
+		// A version the notebook does not hold, or text past the budget: the
+		// empty catalog stands, and a scan builds it again.
+		e.historyLoaded = true
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, blob := range cache.Blobs {
+		cache.bytes += len(blob.Content)
+	}
+	e.history, e.historyLoaded = cache, true
+	return nil
 }
 
 // syncHistory advances a fixed target in bounded commits and persists the cursor
@@ -170,7 +221,9 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 	if err != nil {
 		return err
 	}
-	e.loadHistory(visibility)
+	if err := e.loadHistory(ctx, visibility); err != nil {
+		return err
+	}
 	changed := false
 	status, err := e.Store.Status(ctx)
 	if err != nil {
@@ -223,10 +276,7 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 			e.historyLoaded = false
 			return fmt.Errorf("note visibility changed during a history batch; retry: %w", workspace.ErrConflict)
 		}
-		total := 0
-		for _, blob := range e.history.Blobs {
-			total += len(blob.Content)
-		}
+		total := e.history.bytes
 		added := map[string]workspace.SnapshotFile{}
 		versions := map[string]historyVersion{}
 		for _, file := range snapshot.Files {
@@ -246,10 +296,7 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 			versions[id] = version
 		}
 		newVersions := len(e.history.Versions)
-		records := len(snapshot.Files)
-		for _, version := range e.history.Versions {
-			records += len(version.Revisions)
-		}
+		records := e.history.records + len(snapshot.Files)
 		for id := range versions {
 			if _, exists := e.history.Versions[id]; !exists {
 				newVersions++
@@ -265,6 +312,7 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 		for id, version := range versions {
 			e.history.Versions[id] = version
 		}
+		e.history.bytes, e.history.records = total, records
 		e.history.ChangeCursor = snapshot.Next
 		if snapshot.Done {
 			e.history.Cursor++
@@ -276,6 +324,11 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 	}
 	if e.history.Cursor == len(e.history.Queue) {
 		e.history.Completed = e.history.Target
+	}
+	if e.history.Cursor > 0 {
+		// Only the revisions after the cursor remain to scan.
+		e.history.Queue = append([]workspace.HistoryRevision(nil), e.history.Queue[e.history.Cursor:]...)
+		e.history.Cursor = 0
 	}
 	if changed || e.historyPersistFailure != "" {
 		// Owner configuration can change between the immutable Git reads above.
@@ -290,7 +343,11 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 		}
 		e.historyDirty = true
 	}
-	if e.historyDirty {
+	// A checkpoint rewrites the whole catalog, so a long scan writes one now
+	// and then rather than after every batch, and always once it completes or
+	// stops.
+	stopped := e.history.Completed == e.history.Target || e.historyFailure != ""
+	if e.historyDirty && (stopped || e.historyPersistFailure != "" || time.Since(e.historyCheckpoint) >= historyCheckpointEvery) {
 		e.history.Purge = e.state.Purge
 		e.mu.Unlock()
 		err := persistWithDirectorySync(filepath.Join(e.dir, "cache", "history.json"), e.history, e.historySync)
@@ -300,6 +357,7 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 		} else {
 			e.historyDirty = false
 			e.historyPersistFailure = ""
+			e.historyCheckpoint = time.Now()
 		}
 	}
 	if e.history.Completed != status.Revision && e.historyFailure == "" {
