@@ -47,6 +47,7 @@ For operators:
 ### Other changes
 
 - Recoverable content durability, explicit application startup and complete cleanup.
+- Each notebook's history search catalog (`cache/history.json`) keeps blob IDs instead of copying every historical version's text, which the notes store already holds, and a scan checkpoints it at most every 30 seconds instead of rewriting it every 16 commits. Measured on a synthetic notebook of 2,000 revisions: 0.55 MB instead of 31.9 MB, 0.74 MB written by a full scan instead of 2.0 GB, and 3.4 s instead of 8.0 s to scan. A catalog written by an earlier release is rebuilt once. Search results are unchanged.
 - `forgetmenote admin storage leftovers` lists, and with `-apply` on a stopped instance removes, the file-based release's state files that `import-files` copied into the database (`catalog.json`, `knowledge.json`, `cache/semantic.bin`, `chat/`, `jev/` and the rest), with their locks, temporaries and catalog migration baselines. No release reads them, no capture copies them and no purge reaches them. It removes nothing unless the database keeps `catalog.json`'s newest receipt as the import wrote it, and keeps every file of an area the import would refuse today ([reclaiming the file-based release's files](docs/postgres.md#reclaiming-the-file-based-releases-files)).
 - Bounded live-edit notifications and append/replay/compaction; batched Git reads.
 - Isolated catalog clones, separate activity/logo storage and tested storage rollback.

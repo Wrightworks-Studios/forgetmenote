@@ -80,9 +80,11 @@ type Engine struct {
 	historyDirty       bool
 	historyLoaded      bool
 	historySync        func(string) error
-	wake               chan struct{}
-	stop               chan struct{}
-	done               chan struct{}
+	// historyCheckpoint is when the history catalog was last written.
+	historyCheckpoint time.Time
+	wake              chan struct{}
+	stop              chan struct{}
+	done              chan struct{}
 	// batchDeadline bounds one worker batch, including owner reads; tests
 	// shorten it.
 	batchDeadline time.Duration
