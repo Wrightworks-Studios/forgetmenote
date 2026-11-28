@@ -293,6 +293,14 @@ func TestInstanceAIConsistencyModesStartOffAndAreSetPerNotebook(t *testing.T) {
 	if err != nil || !settings.AutoChecks || settings.EnabledBy != catalog.Bootstrap || len(settings.Baseline) != 2 || calls.Load() != 0 {
 		t.Fatalf("automatic mode baseline: %+v %v after %d calls", settings, err, calls.Load())
 	}
+	for _, mode := range []string{"off", "manual", "automatic"} {
+		if w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"`+mode+`"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "consistency_managed") {
+			t.Fatalf("an Owner's %s under the policy: %d %s", mode, w.Code, w.Body.String())
+		}
+	}
+	if after, err := storedJudgmentSettings(app, "default"); err != nil || !after.AutoChecks || after.EnabledBy != catalog.Bootstrap || len(after.Baseline) != 2 {
+		t.Fatalf("an Owner changed the notebook the policy armed: %+v %v", after, err)
+	}
 	store, _ := app.catalog.Access("alice", "default", "edit")
 	doc, err := store.Read(context.Background(), "a.md", "")
 	if err != nil {

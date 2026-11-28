@@ -556,3 +556,44 @@ func TestEarlierAutomaticChecksReadAsTheirMode(t *testing.T) {
 		}
 	}
 }
+
+// Under an adopted instance policy an Owner cannot change a notebook's
+// consistency settings by any route: the POST is refused and the record the
+// policy's sync armed stays exactly as it was.
+func TestOwnerCannotChangeConsistencyUnderTheInstancePolicy(t *testing.T) {
+	app := reviewFixture(t, syntheticReviewAnswer)
+	config, _ := app.catalog.AISettings()
+	config.Reviews, config.Consistency = true, map[string]string{"default": catalog.ConsistencyAutomatic}
+	if _, err := app.catalog.SetAISettings(catalog.Bootstrap, config); err != nil {
+		t.Fatal(err)
+	}
+	app.SyncInstanceConsistency(context.Background())
+	record := func() string {
+		t.Helper()
+		var stored map[string]any
+		if err := app.Records().Read(NotebookName("default"), &stored); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(stored)
+		return string(raw)
+	}
+	armed := record()
+	if stored, _ := app.loadJudgmentNotebook("default"); !stored.AutoChecks || stored.EnabledBy != catalog.Bootstrap {
+		t.Fatalf("the policy did not arm the notebook: %+v", stored)
+	}
+	for _, mode := range []string{"off", "manual", "automatic"} {
+		if _, err := app.setConsistency(context.Background(), "default", "alice", mode); err == nil {
+			t.Fatalf("the Owner's write path set %s under the policy", mode)
+		}
+		w := proxyCall(app, "alice", "POST", "/p/default/api/judgments/settings", `{"consistency":"`+mode+`"}`)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "consistency_managed") {
+			t.Fatalf("an Owner's %s under the policy: %d %s", mode, w.Code, w.Body.String())
+		}
+		if after := record(); after != armed {
+			t.Fatalf("an Owner's %s changed the record the policy armed:\n%s\n%s", mode, armed, after)
+		}
+	}
+	if settings := consistencyOf(t, app, "alice", "default"); settings["managed"] != true || settings["canManage"] != false || modeOf(settings) != "automatic" {
+		t.Fatalf("settings under the policy: %v", settings)
+	}
+}

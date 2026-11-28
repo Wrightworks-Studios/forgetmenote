@@ -21,6 +21,7 @@ import (
 var (
 	errConsistencyOff          = webcore.Error{Status: http.StatusConflict, Code: "consistency_off", Message: "Consistency checks are off in this notebook, so this check does not run."}
 	errAutomaticConsistencyOff = webcore.Error{Status: http.StatusConflict, Code: "consistency_off", Message: "Automatic consistency checks of this notebook were turned off after this check was queued, so it does not run."}
+	errConsistencyManaged      = webcore.Error{Status: http.StatusConflict, Code: "consistency_managed", Message: "Administration sets this notebook's consistency checks under AI features."}
 	errConsistencyWorkChanged  = webcore.Error{Status: http.StatusConflict, Code: "conflict", Message: "The notebook changed after its comparisons were counted. Check consistency again to see the new count."}
 )
 
@@ -188,11 +189,27 @@ func queuedBefore(job judgmentJob, enabledAt string) bool {
 	return err != nil || createdErr != nil || created.Before(enabled)
 }
 
-// setConsistency records mode as user's choice for a notebook. Turning
-// automatic checks on takes the notebook's current notes as their baseline and
-// starts no check; any other mode stops them, so turning them on again takes a
-// new baseline.
+// setConsistency records mode as an Owner's choice for a notebook. Once the
+// instance policy is adopted only it sets modes, so the choice is refused,
+// here and again while the notebook's record is held.
 func (s *Service) setConsistency(ctx context.Context, project, user, mode string) (judgmentNotebookSettings, error) {
+	unmanaged := func() error {
+		if _, managed := s.catalog.AISettings(); managed {
+			return errConsistencyManaged
+		}
+		return nil
+	}
+	if err := unmanaged(); err != nil {
+		return judgmentNotebookSettings{}, err
+	}
+	return s.recordConsistency(ctx, project, user, mode, unmanaged)
+}
+
+// recordConsistency records mode for a notebook as user, once admit, run while
+// the record is held, allows it. Turning automatic checks on takes the
+// notebook's current notes as their baseline and starts no check; any other
+// mode stops them, so turning them on again takes a new baseline.
+func (s *Service) recordConsistency(ctx context.Context, project, user, mode string, admit func() error) (judgmentNotebookSettings, error) {
 	account, err := s.catalog.Account(user)
 	if err != nil {
 		return judgmentNotebookSettings{}, err
@@ -226,6 +243,9 @@ func (s *Service) setConsistency(ctx context.Context, project, user, mode string
 	defer s.judgmentState.mu.Unlock()
 	// Change the current record so concurrent organization updates survive.
 	return s.judgmentState.updateNotebook(project, func(n *judgmentNotebookSettings, _ bool) error {
+		if err := admit(); err != nil {
+			return err
+		}
 		if mode != catalog.ConsistencyAutomatic {
 			n.AutoChecks = false
 			n.Baseline, n.BaselineRevision, n.EnabledAt = nil, "", ""
@@ -289,11 +309,12 @@ func (s *Service) syncNotebookConsistency(ctx context.Context, policy catalog.AI
 	}
 	automatic := policy.ConsistencyMode(project) == catalog.ConsistencyAutomatic && s.catalog.OrdinaryNotebook(project)
 	instance := settings.AutoChecks && settings.EnabledBy == catalog.Bootstrap
+	policyOnly := func() error { return nil }
 	switch {
 	case automatic && !(instance && settings.Consistency == catalog.ConsistencyAutomatic):
-		_, err = s.setConsistency(ctx, project, catalog.Bootstrap, catalog.ConsistencyAutomatic)
+		_, err = s.recordConsistency(ctx, project, catalog.Bootstrap, catalog.ConsistencyAutomatic, policyOnly)
 	case !automatic && instance:
-		_, err = s.setConsistency(ctx, project, catalog.Bootstrap, catalog.ConsistencyOff)
+		_, err = s.recordConsistency(ctx, project, catalog.Bootstrap, catalog.ConsistencyOff, policyOnly)
 	}
 	return err
 }
