@@ -2,6 +2,7 @@ package judgments
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/decision"
@@ -22,18 +23,25 @@ func resultName(job string, index int) string { return fmt.Sprintf("results/%s-%
 // jobResultsPrefix starts the names of every result of job, and of no other job's.
 func jobResultsPrefix(id string) string { return "results/" + id + "-" }
 
+// resultHash is the checksum a result record keeps of its result.
+func resultHash(result judgmentJobResult) string {
+	raw, _ := json.Marshal(result)
+	return auth.Digest(string(raw))
+}
+
 func (s *Service) writeJudgmentResult(job judgmentJob, result judgmentJobResult) error {
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	current, err := s.judgmentState.readJobState(job.ID)
-	if err != nil {
-		return err
-	}
-	if current.Cancelled || current.Cursor != job.Cursor {
+	err := s.judgmentState.writeResult(job, judgmentResultRecord{Version: 1, Job: job.ID, Index: job.Cursor, Hash: resultHash(result), Result: result}, func(_ decision.Tx, current judgmentJob) error {
+		if current.Cancelled || current.Cursor != job.Cursor {
+			return decision.ErrInvalid
+		}
+		return nil
+	})
+	if errors.Is(err, errJudgmentJobPurged) {
 		return decision.ErrInvalid
 	}
-	raw, _ := json.Marshal(result)
-	return s.judgmentState.write(resultName(job.ID, job.Cursor), judgmentResultRecord{Version: 1, Job: job.ID, Index: job.Cursor, Hash: auth.Digest(string(raw)), Result: result})
+	return err
 }
 
 func (s *Service) readJudgmentResult(job judgmentJob, index int) (judgmentJobResult, error) {
@@ -48,8 +56,7 @@ func (s *Service) readJudgmentResult(job judgmentJob, index int) (judgmentJobRes
 }
 
 func checkJudgmentResult(job judgmentJob, index int, record judgmentResultRecord) (judgmentJobResult, error) {
-	raw, _ := json.Marshal(record.Result)
-	if record.Version != 1 || record.Job != job.ID || record.Index != index || record.Hash != auth.Digest(string(raw)) || record.Result.ID != auth.Digest(job.ID+fmt.Sprint(index)) || record.Result.Kind != job.Work[index].Kind || record.Result.Status == "" || len(record.Result.Evidence) == 0 {
+	if record.Version != 1 || record.Job != job.ID || record.Index != index || record.Hash != resultHash(record.Result) || record.Result.ID != auth.Digest(job.ID+fmt.Sprint(index)) || record.Result.Kind != job.Work[index].Kind || record.Result.Status == "" || len(record.Result.Evidence) == 0 {
 		return record.Result, decision.ErrStorage
 	}
 	return record.Result, nil

@@ -53,6 +53,9 @@ func (s *Service) checkJudgmentJob(ctx context.Context, job judgmentJob, judge *
 	if err == nil && current.Cancelled {
 		return context.Canceled
 	}
+	if err == nil && current.Fence != job.Fence {
+		return errJudgmentJobPurged
+	}
 	if err != nil && !errors.Is(err, chat.ErrNotFound) {
 		return err
 	}

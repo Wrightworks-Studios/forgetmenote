@@ -189,6 +189,11 @@ func (s *Service) createOrganizationJob(ctx context.Context, user, project strin
 		return empty, ctx.Err()
 	}
 	defer func() { <-s.judgmentState.prepare }()
+	// Before the notes, so a purge of the notebook meanwhile refuses the job.
+	fence, err := s.judgmentState.purgeFence(project)
+	if err != nil {
+		return empty, err
+	}
 	snapshot, err := store.SnapshotScoped(ctx, "", judgmentActiveScope())
 	if err != nil {
 		return empty, err
@@ -215,7 +220,7 @@ func (s *Service) createOrganizationJob(ctx context.Context, user, project strin
 			return empty, workspace.ErrForbidden
 		}
 	}
-	job := judgmentJob{Version: judgmentJobVersion, ID: id, RequestHash: requestHash, Project: project, Owner: user, AccountID: account.ID, Kind: "organize", State: "queued", Automatic: automatic, Inventory: judgmentInventory(snapshot), Model: judge.Model(), Notes: []judgmentJobNote{}, Work: []judgmentJobWork{}, CreatedAt: chat.Now(), UpdatedAt: chat.Now(), Organization: &organizationRun{Input: request, Paths: map[string]string{}, Allowed: []string{}}}
+	job := judgmentJob{Version: judgmentJobVersion, ID: id, RequestHash: requestHash, Project: project, Owner: user, AccountID: account.ID, Kind: "organize", State: "queued", Automatic: automatic, Inventory: judgmentInventory(snapshot), Model: judge.Model(), Notes: []judgmentJobNote{}, Work: []judgmentJobWork{}, CreatedAt: chat.Now(), UpdatedAt: chat.Now(), Fence: fence, Organization: &organizationRun{Input: request, Paths: map[string]string{}, Allowed: []string{}}}
 	job.Organization.ConsentGeneration, err = s.judgmentState.organizationConsentGeneration(user)
 	if err != nil {
 		return empty, err
@@ -394,6 +399,9 @@ func (s *Service) checkOrganizationJob(ctx context.Context, job judgmentJob, jud
 	s.judgmentState.mu.Unlock()
 	if err == nil && current.Cancelled {
 		return context.Canceled
+	}
+	if err == nil && current.Fence != job.Fence {
+		return errJudgmentJobPurged
 	}
 	if err != nil && !errors.Is(err, chat.ErrNotFound) {
 		return err

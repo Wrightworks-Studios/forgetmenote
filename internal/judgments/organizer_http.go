@@ -3,8 +3,8 @@ package judgments
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
@@ -258,27 +258,28 @@ func actionFromResult(result judgmentJobResult) (organizationAction, error) {
 	return action, err
 }
 
-// saveOrganizationResult writes the result at index. A caller that changes a
-// result it read passes that result as prior, and the write succeeds only over
-// it, so a change made through another gateway meanwhile is refused rather
-// than overwritten.
+// saveOrganizationResult writes the result at index of job as it was read. A
+// caller that changes a result it read passes that result as prior, and the
+// write succeeds only over it, so a change made through another gateway
+// meanwhile, a purge's included, is refused rather than overwritten.
 func (s *Service) saveOrganizationResult(job judgmentJob, index int, prior *judgmentJobResult, result judgmentJobResult) error {
-	raw, _ := json.Marshal(result)
-	next := judgmentResultRecord{Version: 1, Job: job.ID, Index: index, Hash: auth.Digest(string(raw)), Result: result}
+	next := judgmentResultRecord{Version: 1, Job: job.ID, Index: index, Hash: resultHash(result), Result: result}
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	if prior == nil {
-		return s.judgmentState.write(resultName(job.ID, index), next)
-	}
-	read, _ := json.Marshal(*prior)
-	var record judgmentResultRecord
-	return s.judgmentState.update(resultName(job.ID, index), &record, func(found bool) error {
-		if !found || record.Hash != auth.Digest(string(read)) {
+	err := s.judgmentState.writeResult(job, next, func(tx decision.Tx, _ judgmentJob) error {
+		if prior == nil {
+			return nil
+		}
+		var record judgmentResultRecord
+		if err := tx.Read(resultName(job.ID, index), &record); err != nil || record.Hash != resultHash(*prior) {
 			return workspace.ErrConflict
 		}
-		record = next
 		return nil
 	})
+	if errors.Is(err, errJudgmentJobPurged) {
+		return fmt.Errorf("%w: a purge of the notebook changed this run; reload it", workspace.ErrConflict)
+	}
+	return err
 }
 func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	user, err := s.hooks.Identity(r)

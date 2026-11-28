@@ -107,6 +107,9 @@ type judgmentJob struct {
 	// already applied to its notes and paths.
 	Current  *judgmentJobWork      `json:"current,omitempty"`
 	Advances []organizationAdvance `json:"advances,omitempty"`
+	// Fence is the purge of the notebook that last redacted the job
+	// (job_purge.go), or the notebook's purge fence when it was prepared.
+	Fence string `json:"fence,omitempty"`
 }
 
 func jobName(id string) string { return "jobs/" + id + ".json" }
@@ -258,6 +261,11 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 		return empty, ctx.Err()
 	}
 	defer func() { <-s.judgmentState.prepare }()
+	// Before the notes, so a purge of the notebook meanwhile refuses the job.
+	fence, err := s.judgmentState.purgeFence(project)
+	if err != nil {
+		return empty, err
+	}
 	job, err := buildJudgmentJob(ctx, store, input, changed, known)
 	if err != nil {
 		return empty, err
@@ -265,6 +273,7 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 	if input.ExpectedWork != nil && *input.ExpectedWork != len(job.Work) {
 		return empty, errConsistencyWorkChanged
 	}
+	job.Fence = fence
 	job.Version = judgmentJobVersion
 	job.ID = id
 	job.RequestHash = requestHash
