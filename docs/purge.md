@@ -194,9 +194,10 @@ One purge, holding the notebook's write lock:
    the new IDs wherever they appear. Judgment reviews and organization runs
    of the notebook that were queued or running, on whichever gateway, are
    stopped: one a person started is paused, with a message saying the purge
-   stopped it, and an automatic one is queued to run again by itself from
-   the notebook as the purge left it; one paused already stays paused and
-   keeps its message. What such a run read before the purge, a comparison it
+   stopped it; an automatic one is queued to run again by itself when the
+   purge left the notes it reads as they were, and otherwise fails, so the
+   notebook's next automatic check starts a new one from the notebook as the
+   purge left it; one paused already stays paused and keeps its message. What such a run read before the purge, a comparison it
    was paying for, a finding it was about to file or the outcome of an action
    it applied, is refused rather than written, so it cannot bring the content
    back, and a review prepared from the notebook before the purge is refused
@@ -204,7 +205,9 @@ One purge, holding the notebook's write lock:
    accounting. Continue resumes a paused review while the notes it reads are
    as they were; otherwise start a new one. An organization Undo or dismissal
    that a purge meets either does nothing and asks you to reload the run, or
-   is recorded as done. The bundles the gateway that runs the
+   is recorded as done; an Undo never changes notes a purge rewrote after it
+   read them. A purge that cannot redact all of them, for example while the
+   database fails, says how many it left, and running it again redacts them. The bundles the gateway that runs the
    purge is preparing or sending, for browser backup downloads and bundle
    exports, are deleted from its disk; another gateway's are deleted when
    its request ends, and a stopped gateway's when it next starts. A backup

@@ -40,12 +40,14 @@ var errJudgmentJobPurged = fmt.Errorf("%w: a purge of the notebook stopped the j
 
 // The messages of a job a purge stopped: one a person started, which the
 // purge pauses; one that was paused already, whose message, which may say
-// how to recover it, the note follows; and an automatic one, which the purge
-// queues to run again by itself.
+// how to recover it, the note follows; an automatic one whose notes the purge
+// left, which it queues to run again by itself; and an automatic one whose
+// notes it changed, which it fails.
 const (
 	judgmentPurgeMessage  = "A purge of the notebook stopped this run. Continue resumes it while its sources are as they were; otherwise start a new one for the notebook as it is now."
 	judgmentPurgeNote     = "A purge of the notebook ran since; Continue resumes this run only while its sources are as they were."
 	judgmentPurgeRequeued = "A purge of the notebook interrupted this automatic run; it continues by itself from the notebook as the purge left it."
+	judgmentPurgeChanged  = "A purge of the notebook changed the notes this automatic run read; the next automatic check starts a new run from the notebook as the purge left it."
 )
 
 func purgeFenceName(project string) string { return "purges/" + auth.Digest(project) + ".json" }
@@ -106,7 +108,8 @@ func (s *Service) purgeJudgmentRecords(ctx context.Context, notebook string, red
 				return after, nil
 			}
 			job.Fence = fence
-			stopJudgmentJobForPurge(&job)
+			live := !job.Cancelled && (job.State == "queued" || job.State == "running")
+			stopJudgmentJobForPurge(&job, !job.Automatic || !live || s.purgeLeftSources(ctx, job))
 			return json.Marshal(job)
 		case strings.HasPrefix(name, "results/") && !bytes.Equal(before, after):
 			var was, record judgmentResultRecord
@@ -124,18 +127,22 @@ func (s *Service) purgeJudgmentRecords(ctx context.Context, notebook string, red
 // runner, on any gateway, held it as it was. A job a person started pauses
 // for Continue. An automatic one is queued to run again by itself, with a
 // new attempt for the work its runner was doing, since nothing automatic
-// resumes a paused job: its notebook's automatic checks would otherwise stop
-// for good. A paused job stays paused, keeping its message.
-func stopJudgmentJobForPurge(job *judgmentJob) {
+// resumes a paused job, when the notes it read are as they were; otherwise
+// it fails, as a run of it could only pause, and the notebook's next
+// automatic check starts a new one. A paused job stays paused, keeping its
+// message.
+func stopJudgmentJobForPurge(job *judgmentJob, sourcesLeft bool) {
 	if job.Cancelled || job.State != "queued" && job.State != "running" && job.State != "paused" {
 		return
 	}
 	job.UpdatedAt = chat.Now()
 	switch {
 	case job.State == "paused":
-		if !strings.Contains(job.Message, judgmentPurgeNote) {
+		if !strings.Contains(job.Message, judgmentPurgeNote) && !strings.Contains(job.Message, judgmentPurgeMessage) {
 			job.Message = strings.TrimSpace(job.Message + " " + judgmentPurgeNote)
 		}
+	case job.Automatic && !sourcesLeft:
+		job.State, job.Message = "failed", judgmentPurgeChanged
 	case job.Automatic:
 		job.State, job.Message = "queued", judgmentPurgeRequeued
 		if job.Current != nil {
@@ -146,4 +153,38 @@ func stopJudgmentJobForPurge(job *judgmentJob) {
 	default:
 		job.State, job.Message = "paused", judgmentPurgeMessage
 	}
+}
+
+// purgeLeftSources reports whether the notes a job read are as they were in
+// the notebook as the purge left it: the review's pinned sources, or every
+// note an organization run reads, with the changes its own actions made.
+func (s *Service) purgeLeftSources(ctx context.Context, stored judgmentJob) bool {
+	job := stored
+	if stored.Version != 2 {
+		var err error
+		if job, err = s.judgmentState.readJob(stored.ID); err != nil {
+			return false
+		}
+	}
+	store, err := s.catalog.Access(job.Owner, job.Project, "read")
+	if err != nil {
+		return false
+	}
+	if job.Organization == nil {
+		return validateJudgmentSources(ctx, store, job) == nil
+	}
+	snapshot, err := store.SnapshotScoped(ctx, "", judgmentActiveScope())
+	if err != nil {
+		return false
+	}
+	current := map[string]string{}
+	for _, file := range snapshot.Files {
+		current[file.Path] = file.Hash
+	}
+	for _, note := range job.Notes {
+		if current[note.Path] != note.Hash {
+			return false
+		}
+	}
+	return true
 }

@@ -360,14 +360,27 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	outcomes := []map[string]any{}
 	// What Undo and dismissal change outside the run, the notes and the
 	// suppressed actions, is changed only while no purge has changed the run
-	// since it was read; what they did is then recorded on the results as
+	// or rewritten the notebook since they read them: each action is checked
+	// before it changes anything, which a purge refuses with a conflict, and
+	// an Undo's notes commit only to the history it read
+	// (ExpectIncarnation), the notebook's own fence against a purge that
+	// rewrites it meanwhile. What they did is recorded on the results as
 	// stored (markOrganizationResult).
+	incarnation, err := store.Incarnation(r.Context())
+	if err != nil {
+		webcore.Fail(w, err)
+		return
+	}
 	unpurged := func() error {
 		stored, err := s.judgmentState.readJobState(job.ID)
 		if err != nil {
 			return err
 		}
-		if stored.Fence != job.Fence {
+		current, err := store.Incarnation(r.Context())
+		if err != nil {
+			return err
+		}
+		if stored.Fence != job.Fence || current != incarnation {
 			return errOrganizationPurged
 		}
 		return nil
@@ -454,12 +467,6 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		// Undo commits to the notes; a purge since the intent was recorded
-		// refuses it, and once committed it is recorded whatever runs after.
-		if e = unpurged(); e != nil {
-			outcomes = append(outcomes, map[string]any{"index": index, "error": e.Error()})
-			break
-		}
 		undo := *a.Undo
 		undo.Later = nil
 		seen := map[string]bool{}
@@ -474,7 +481,7 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		var restored workspace.OrganizationResult
 		e = s.catalog.WithProjectAuthority(user, job.Project, account.ID, "owner", s.catalog.Epoch(user), s.catalog.ProjectAccessEpoch(user, job.Project), func(authorized *workspace.Store) error {
 			var err error
-			restored, err = authorized.UndoOrganization(ctx, undo)
+			restored, err = authorized.UndoOrganization(workspace.ExpectIncarnation(ctx, incarnation), undo)
 			return err
 		})
 		if e != nil {
@@ -506,7 +513,8 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	// Reverse dependent actions can restore earlier evidence than an individual
 	// action saw (for example, a link applied after a tag). Suppress that restored
 	// evidence too, so Undo run does not immediately recreate the later action.
-	if command == "undo" {
+	// A run a purge changed meanwhile is not read again for it.
+	if command == "undo" && unpurged() == nil {
 		snapshot, e := store.SnapshotScoped(ctx, "", judgmentActiveScope())
 		if e != nil {
 			webcore.Fail(w, e)
