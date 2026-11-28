@@ -10,8 +10,8 @@ import (
 )
 
 // A purge redacts the judgment records of its notebook: those naming it as a
-// project or notebook at any depth, and its jobs' results; other notebooks'
-// records stay as they are.
+// project or notebook at any depth, and its jobs' plans and results; other
+// notebooks' records stay as they are.
 func TestRedactNotebookRedactsOnlyThatNotebooksRecords(t *testing.T) {
 	records, err := OpenRecords(pgtest.Org(t))
 	if err != nil {
@@ -22,10 +22,12 @@ func TestRedactNotebookRedactsOnlyThatNotebooksRecords(t *testing.T) {
 	for name, body := range map[string]any{
 		"jobs/" + job + ".json":           map[string]any{"project": "keys", "message": secret},
 		"results/" + job + "-0001.json":   map[string]any{"quote": secret},
+		"plans/" + job + ".json":          map[string]any{"notes": []any{map[string]any{"path": secret + ".md"}}},
 		"notebooks/digest.json":           map[string]any{"notebook": "keys", "baseline": secret},
 		"notifications/someone.json":      map[string]any{"items": []any{map[string]any{"project": "keys", "text": secret}}},
 		"jobs/" + other + ".json":         map[string]any{"project": "other", "message": secret},
 		"results/" + other + "-0001.json": map[string]any{"quote": secret},
+		"plans/" + other + ".json":        map[string]any{"notes": []any{map[string]any{"path": secret + ".md"}}},
 	} {
 		if err := records.Write(name, body); err != nil {
 			t.Fatal(err)
@@ -37,13 +39,13 @@ func TestRedactNotebookRedactsOnlyThatNotebooksRecords(t *testing.T) {
 		}
 		return bytes.ReplaceAll(raw, []byte(secret), []byte("[purged]")), true, nil
 	}
-	if n, err := records.RedactNotebook(t.Context(), "keys", redact, false); err != nil || n != 4 {
+	if n, err := records.RedactNotebook(t.Context(), "keys", redact, false); err != nil || n != 5 {
 		t.Fatal("dry run:", n, err)
 	}
-	if n, err := records.RedactNotebook(t.Context(), "keys", redact, true); err != nil || n != 4 {
+	if n, err := records.RedactNotebook(t.Context(), "keys", redact, true); err != nil || n != 5 {
 		t.Fatal("redact:", n, err)
 	}
-	for name, kept := range map[string]bool{"jobs/" + job + ".json": false, "results/" + job + "-0001.json": false, "notebooks/digest.json": false, "notifications/someone.json": false, "jobs/" + other + ".json": true, "results/" + other + "-0001.json": true} {
+	for name, kept := range map[string]bool{"jobs/" + job + ".json": false, "results/" + job + "-0001.json": false, "plans/" + job + ".json": false, "notebooks/digest.json": false, "notifications/someone.json": false, "jobs/" + other + ".json": true, "results/" + other + "-0001.json": true, "plans/" + other + ".json": true} {
 		var body map[string]any
 		if err := records.Read(name, &body); err != nil {
 			t.Fatal(name, err)

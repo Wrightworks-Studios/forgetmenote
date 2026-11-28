@@ -15,8 +15,8 @@ import (
 // RedactNotebook gives fn every record that belongs to notebook, as a
 // notebook purge cleans what quoted the purged content outside it: a record
 // that names the notebook as a project or notebook anywhere in its body, such
-// as its jobs, settings and citation checks, and the results of its jobs. fn
-// returns the record's new body and whether it changed. With write, each
+// as its jobs, settings and citation checks, and the plans and results of its
+// jobs. fn returns the record's new body and whether it changed. With write, each
 // changed record is written back under its lock, after fn runs again on the
 // body the lock found; otherwise nothing changes. It returns how many records
 // fn changed. A record fn refuses is left as it was; the others are still
@@ -38,11 +38,11 @@ func (j *Records) RedactNotebook(ctx context.Context, notebook string, fn func([
 	if err != nil {
 		return 0, ErrStorage
 	}
-	// A job's results name the job, not the notebook.
+	// A job's plan and results name the job, not the notebook.
 	var prefixes []string
 	for _, name := range names {
 		if id, ok := strings.CutPrefix(name, "jobs/"); ok {
-			prefixes = append(prefixes, "results/"+strings.TrimSuffix(id, ".json")+"-")
+			prefixes = append(prefixes, "results/"+strings.TrimSuffix(id, ".json")+"-", "plans/"+id)
 		}
 	}
 	if len(prefixes) > 0 {
