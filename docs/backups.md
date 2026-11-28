@@ -125,9 +125,11 @@ Instead of pushing to a Git remote, the [backup worker](../deploy/git-backup/REA
 can keep versioned snapshots. The application never uploads them; the worker does.
 
 - **Notebook snapshots** ([snapshot destinations](../deploy/git-backup/README.md#snapshot-destinations)):
-  verified Git bundles of one notebook's export in a folder or an
+  verified Git bundles of a notebook's export in a folder or an
   [rclone](../deploy/git-backup/README.md#rclone) remote, at most one per interval,
-  with daily and weekly retention. Each one restores with `git clone` or
+  with daily and weekly retention. One configuration covers one notebook or
+  [every notebook](../deploy/git-backup/README.md#every-notebook), including those
+  created later. Each one restores with `git clone` or
   **Import notebook** ([restoring snapshots](../deploy/git-backup/README.md#restoring-snapshots)).
 - **Drive snapshots** that people connect in Notebook settings run in the
   [managed worker](../deploy/git-backup/README.md#managed-drive-snapshots), with a
@@ -141,7 +143,8 @@ can keep versioned snapshots. The application never uploads them; the worker doe
 
 After a [purge](purge.md#what-a-purge-cannot-do), the worker deletes the snapshots
 taken before it once a newer one verifies. Snapshots of `inbox-*` and
-`assistant-*` notebooks send a person's private history off the machine.
+`assistant-*` notebooks send a person's private history off the machine; a
+configuration for every notebook leaves them out unless it sets `include_private`.
 
 ## Notebook export and import
 

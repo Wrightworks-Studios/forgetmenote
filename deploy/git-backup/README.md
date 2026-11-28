@@ -159,10 +159,11 @@ rules are the same as SSH mode. Instance recovery still needs full-volume backup
 
 ## Snapshot destinations
 
-`mode: "snapshot"` keeps versioned copies of one notebook's export in a folder
+`mode: "snapshot"` keeps versioned copies of a notebook's export in a folder
 (a NAS mount or a disk) or an [rclone](#rclone) remote (Dropbox, Google Drive, S3,
 SFTP and the rest, best through an encrypting `crypt` remote), instead of pushing
-a branch. As in SSH mode, each notebook has its own configuration file and unit:
+a branch. One configuration covers one notebook, as here, or
+[every notebook](#every-notebook):
 
 ```json
 {
@@ -219,6 +220,68 @@ manifest last. A day later it removes leftovers of interrupted uploads and
 deletions: `.partial` files, and data or manifests without the other. It never
 touches other files.
 
+### Every notebook
+
+With `exports`, the directory of the notebook exports, in place of `repository`,
+one configuration and one worker process snapshot every notebook to one
+destination, here an encrypted Google Drive:
+
+```json
+{
+  "mode": "snapshot",
+  "exports": "/data/exports",
+  "state_dir": "/backup/notebooks",
+  "destination": {"rclone": "gdrive-crypt:", "path": "ForgetMeNote/notebooks"},
+  "rclone_config": "/backup/rclone.conf",
+  "include_private": true,
+  "min_interval_seconds": 3600,
+  "retention": {"newest": 24, "daily": 30, "weekly": 52}
+}
+```
+
+`gdrive-crypt` is a `crypt` remote over a Drive remote in `rclone.conf`, which
+`rclone config --config rclone.conf` writes; keep its password and salt
+(`password2`) apart from the backup, since nothing restores without them:
+
+```ini
+[gdrive]
+type = drive
+scope = drive
+use_trash = false
+token = {"access_token": "...", "refresh_token": "...", "expiry": "..."}
+
+[gdrive-crypt]
+type = crypt
+remote = gdrive:ForgetMeNote-encrypted
+password = OBSCURED-PASSWORD
+password2 = OBSCURED-SALT
+```
+
+Every `NAME.git` directory in `exports` whose `NAME` is a notebook ID (lowercase
+letters, digits and hyphens, at most 64) is backed up as above, to `path/NAME` at
+the destination (for a folder, `NAME` inside it, which the first upload creates),
+with its state in `state_dir/NAME`. That is the layout of one configuration per
+notebook whose path ends in `/NAME`, so their snapshots carry on. Symlinks, the
+exporter's hidden staging directories and other names are skipped. Each notebook
+keeps every rule of a single-notebook configuration: debounce,
+`min_interval_seconds`, retention, [purges](#snapshots-and-purges) and the
+cleanup of leftovers.
+
+The worker lists `exports` every two seconds. A new notebook is picked up without
+a restart. A notebook whose export disappears, deleted or moved, is left alone,
+and so are its snapshots: the worker never deletes them for that. Git runs only
+when an export's `HEAD`, branch or `packed-refs` file changes, and for every
+notebook at each reconciliation (`reconcile_seconds`, 300), so idle notebooks cost
+little.
+
+One notebook's failure never stops the others. A corrupt export or a failed
+upload is logged, reported in its status and retried after `retry_seconds` (30),
+doubling up to `retry_max_seconds` (300), while the others carry on.
+
+`inbox-*` and `assistant-*` notebooks are left out, with a warning in the log,
+unless `include_private` is `true`; read [private notebooks](#private-notebooks)
+first.
+
 ### Snapshots and purges
 
 The snapshot worker never reads or removes `forgetmenote-purge.json`; the Git push
@@ -236,9 +299,10 @@ than kept in the Drive's trash.
 ### Private notebooks
 
 Listing an `inbox-*` (protected Inbox) or `assistant-*` (personal assistant and
-memory) export sends one person's private history off the machine, beyond the
-instance's sharing rules. Leave them out unless that person asked for it, and then
-use an encrypted destination only you control.
+memory) export, or setting `include_private` for [every notebook](#every-notebook),
+sends one person's private history off the machine, beyond the instance's sharing
+rules. Leave them out unless that person asked for it, and then use an encrypted
+destination only you control.
 
 ### Status and verification
 
@@ -248,6 +312,12 @@ deleted, and the latest error. `--verify --config PATH` downloads the newest
 snapshot into a temporary directory under the state directory, checks its size and
 SHA-256 against its manifest, verifies the bundle and compares its commit, and
 exits 0 or 1. It changes nothing, so it can run beside the worker.
+
+For [every notebook](#every-notebook), each notebook's `status.json` is in
+`state_dir/NAME`, and `state_dir/status.json` lists every current notebook's
+status, last snapshot and error, with `status` `error` when any notebook failed.
+`--once` snapshots every notebook and `--verify` checks every notebook's newest
+snapshot; each exits 1 when any notebook fails, or when `exports` holds none.
 
 ## Managed drive snapshots
 
@@ -460,6 +530,35 @@ out both to keep the secrets elsewhere. `./backup/instance.json`:
   "rclone_config": "/backup/rclone.conf",
   "retention": {"daily": 14, "weekly": 8}
 }
+```
+
+Snapshots of [every notebook](#every-notebook) take one more service, with the
+configuration that section shows as `./backup/notebooks.json`; it reads the
+exports at `/data/exports` through the read-only data mount:
+
+```yaml
+services:
+  notebook-backup:
+    extends:
+      file: compose.yaml
+      service: backup
+    command: ["--config", "/backup/notebooks.json"]
+  instance-backup:
+    extends:
+      file: compose.yaml
+      service: backup
+    command: ["--config", "/backup/instance.json"]
+```
+
+Each service needs its own `state_dir` (`/backup/state`, `/backup/notebooks` and
+`/backup/instance` here); they can share `./backup/rclone.conf`. Take and check
+the first snapshots before starting the services, then start only those you
+configured, without the managed `backup` service if nobody uses managed backups:
+
+```sh
+docker compose run --rm notebook-backup --config /backup/notebooks.json --once
+docker compose run --rm notebook-backup --config /backup/notebooks.json --verify
+docker compose --profile backup up -d notebook-backup instance-backup
 ```
 
 Release tooling builds and checks the application image; build the worker image
