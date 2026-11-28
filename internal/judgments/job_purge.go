@@ -124,19 +124,15 @@ func sourcesOf(job judgmentJob, left bool) purgeSources {
 
 // purgeSourcesOf reads, before the purge holds any of them, whether the notes
 // each queued or running automatic job of notebook reads are as the purge
-// left them: one snapshot of the notebook for each owner, compared with each
-// job's notes. A job it cannot read, a record that is no job included, is
-// left out, so the purge fails that job rather than run it on what it did
-// not check.
+// left them: one listing of the notebook's automatic jobs, then one snapshot
+// of the notebook for each owner, compared with each live job's notes. A job
+// it cannot read, a record that is no job included, is left out, so the
+// purge fails that job rather than run it on what it did not check.
 func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[string]purgeSources {
 	sources := map[string]purgeSources{}
-	var live []judgmentJob
-	for _, state := range []string{"queued", "running"} {
-		jobs, _, _, err := s.judgmentState.listJobs(map[string]any{"project": notebook, "automatic": true, "state": state, "cancelled": false}, true)
-		if err != nil {
-			continue
-		}
-		live = append(live, jobs...)
+	listed, _, _, err := s.judgmentState.scanJobs(map[string]any{"project": notebook, "automatic": true, "cancelled": false})
+	if err != nil {
+		return sources
 	}
 	type read struct {
 		store    *workspace.Store
@@ -144,7 +140,14 @@ func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[strin
 		err      error
 	}
 	reads := map[string]read{}
-	for _, job := range live {
+	for _, header := range listed {
+		if header.State != "queued" && header.State != "running" {
+			continue
+		}
+		job, err := s.judgmentState.readJob(header.ID)
+		if err != nil {
+			continue
+		}
 		r, ok := reads[job.Owner]
 		if !ok {
 			r.store, r.err = s.catalog.Access(job.Owner, job.Project, "read")
@@ -159,6 +162,21 @@ func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[strin
 		sources[job.ID] = sourcesOf(job, sourcesLeftIn(ctx, r.store, r.snapshot, job))
 	}
 	return sources
+}
+
+// afterPurgeFailures creates the automatic job of op, or, when a purge
+// failed the job op names, which nothing would start again for the same
+// notes, a job of op made distinct by that purge's fence, which no running
+// job of op shares.
+func afterPurgeFailures(op string, create func(op string) (judgmentJob, error)) (judgmentJob, error) {
+	job, err := create(op)
+	for range 3 {
+		if err != nil || job.State != "failed" || job.Message != judgmentPurgeChanged || job.Fence == "" {
+			break
+		}
+		job, err = create(op + "-" + job.Fence)
+	}
+	return job, err
 }
 
 // sourcesLeftIn reports whether the notes job reads are as snapshot has

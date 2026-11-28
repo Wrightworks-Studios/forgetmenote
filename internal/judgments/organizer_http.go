@@ -278,13 +278,18 @@ func (s *Service) saveOrganizationResult(job judgmentJob, index int, result judg
 // markOrganizationResult records what an Undo or dismissal did on the result
 // at index of job as stored, under the job's lock: change sees the stored
 // action and result, which a purge may have redacted since the run was read,
-// so recording an outcome never writes back what the purge erased, and a
-// purge cannot keep it from being recorded. It returns the action as stored.
-func (s *Service) markOrganizationResult(job judgmentJob, index int, change func(*organizationAction, *judgmentJobResult) error) (organizationAction, error) {
+// and whether a purge has stopped the job since (purged), so recording an
+// outcome never writes back what the purge erased, and a purge cannot keep
+// it from being recorded. It returns the action as stored.
+func (s *Service) markOrganizationResult(job judgmentJob, index int, change func(stored *organizationAction, result *judgmentJobResult, purged bool) error) (organizationAction, error) {
 	var marked organizationAction
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
 	err := s.judgmentState.records.Change(jobName(job.ID), func(tx decision.Tx) error {
+		var stored judgmentJob
+		if err := tx.Read(jobName(job.ID), &stored); err != nil {
+			return decision.ErrStorage
+		}
 		var record judgmentResultRecord
 		if err := tx.Read(resultName(job.ID, index), &record); err != nil {
 			return decision.ErrStorage
@@ -297,7 +302,7 @@ func (s *Service) markOrganizationResult(job judgmentJob, index int, change func
 		if err != nil {
 			return decision.ErrStorage
 		}
-		if err = change(&a, &result); err != nil {
+		if err = change(&a, &result, stored.Fence != job.Fence); err != nil {
 			return err
 		}
 		result.Details = organizationDetails(a)
@@ -438,7 +443,7 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			read := a.Status
-			if _, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult) error {
+			if _, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult, _ bool) error {
 				// Another gateway may have changed the action since.
 				if stored.Status != read || stored.Status == "applied" {
 					return workspace.ErrConflict
@@ -463,7 +468,7 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a.Undo == nil {
-			if a, e = s.markOrganizationResult(job, index, func(stored *organizationAction, _ *judgmentJobResult) error {
+			if a, e = s.markOrganizationResult(job, index, func(stored *organizationAction, _ *judgmentJobResult, _ bool) error {
 				if stored.Status != "applied" || stored.Request == nil || stored.Result == nil {
 					return workspace.ErrConflict
 				}
@@ -504,7 +509,7 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		summary := organizationTrashSummary(restored.TrashLinks, "Links reverted in notes in the Trash", "Notes in the Trash left as they are")
-		if a, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult) error {
+		if a, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult, purged bool) error {
 			// The notes are undone: recorded as undone already, through
 			// another gateway, it stays; any other change is a conflict.
 			if stored.Status == "undone" {
@@ -513,7 +518,13 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			if stored.Status != "applied" {
 				return workspace.ErrConflict
 			}
-			stored.UndoRevision, stored.Status, result.Status = restored.Revision, "undone", "undone"
+			stored.Status, result.Status = "undone", "undone"
+			if purged {
+				// The revision and the Trash notes it names are from before
+				// the purge, which may have erased them.
+				return nil
+			}
+			stored.UndoRevision = restored.Revision
 			if summary != "" {
 				stored.Reason = "Undone." + summary
 				result.Summary = stored.Reason
@@ -533,7 +544,14 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	// action saw (for example, a link applied after a tag). Suppress that restored
 	// evidence too, so Undo run does not immediately recreate the later action.
 	// A run a purge changed meanwhile is not read again for it.
-	if command == "undo" && unpurged() == nil {
+	var stale error
+	if command == "undo" {
+		if stale = unpurged(); stale != nil && !errors.Is(stale, errOrganizationPurged) {
+			webcore.Fail(w, stale)
+			return
+		}
+	}
+	if command == "undo" && stale == nil {
 		snapshot, e := store.SnapshotScoped(ctx, "", judgmentActiveScope())
 		if e != nil {
 			webcore.Fail(w, e)

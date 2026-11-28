@@ -525,7 +525,9 @@ func (s *Service) judgmentJobControl(w http.ResponseWriter, r *http.Request) {
 			webcore.Fail(w, err)
 			return
 		}
-		s.launchJudgmentJob(id, true)
+		if launched, ok := s.launchJudgmentJob(id, true); ok {
+			job = launched
+		}
 	}
 	webcore.JSON(w, publicJudgmentJob(job))
 }
@@ -547,18 +549,19 @@ func retryWork(work *judgmentJobWork) {
 
 // One durable review advances at a time. Provider concurrency alone would still
 // allow every queued review to load its full pinned source set into memory.
-func (s *Service) launchJudgmentJob(id string, explicit bool) {
+// It returns the job as it stored it, when it changed the job.
+func (s *Service) launchJudgmentJob(id string, explicit bool) (launched judgmentJob, ok bool) {
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
 	if s.judgmentState.closed || s.outgoing.Paused() {
-		return
+		return launched, false
 	}
 	if s.judgmentState.active["job:"+id] != nil {
 		if explicit {
 			// A runner a purge stopped may still be waiting for its paid call:
 			// the job is queued instead, and runs once that runner leaves, as its
 			// gateway then launches the next queued job.
-			s.judgmentState.updateJob(id, func(job *judgmentJob) error {
+			queued, err := s.judgmentState.updateJob(id, func(job *judgmentJob) error {
 				if job.Cancelled || job.State != "paused" {
 					return errJudgmentJobIdle
 				}
@@ -568,8 +571,9 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 				job.State, job.UpdatedAt = "queued", chat.Now()
 				return nil
 			})
+			return queued, err == nil
 		}
-		return
+		return launched, false
 	}
 	busy := false
 	for key := range s.judgmentState.active {
@@ -589,8 +593,11 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 		job.UpdatedAt = chat.Now()
 		return nil
 	})
-	if err != nil || busy {
-		return
+	if err != nil {
+		return launched, false
+	}
+	if busy {
+		return job, true
 	}
 	ctx, cancel := context.WithTimeout(s.judgmentState.ctx, judgmentBatch)
 	key := "job:" + id
@@ -607,6 +614,7 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 		}()
 		s.runJudgmentJob(ctx, job)
 	}()
+	return job, true
 }
 
 // launchNextJudgmentJob starts the longest-waiting queued job unless one runs on

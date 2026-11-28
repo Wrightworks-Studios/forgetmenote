@@ -66,13 +66,12 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 	if err != nil {
 		return 0, ErrStorage
 	}
-	changed, skipped, failedRecords := 0, 0, 0
+	changed, skipped, failed, unreached := 0, 0, 0, 0
 	var refusal, cause error
 	consecutive := 0
-	// failedHere says whether a transaction of the current record failed.
-	failedHere := false
-	// tally counts one transaction's outcome and reports whether to go on.
-	tally := func(written int, refused []error, err error) bool {
+	// tally counts one transaction's outcome, covering covered records, and
+	// reports whether to go on.
+	tally := func(written int, refused []error, covered int, err error) bool {
 		changed += written
 		for _, err := range refused {
 			skipped, refusal = skipped+1, err
@@ -81,20 +80,18 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 			consecutive = 0
 			return true
 		}
-		if !failedHere {
-			failedRecords++
-		}
-		failedHere, cause = true, err
+		failed, cause = failed+covered, err
 		consecutive++
 		return consecutive < redactFailures
 	}
-	reached := len(names)
+	// stopped are the names it did not reach, which it counts with their
+	// jobs' plans and results at the end.
+	var stopped []string
 	for i, name := range names {
 		if ctx.Err() != nil || consecutive >= redactFailures {
-			reached = i
+			stopped = names[i:]
 			break
 		}
-		failedHere = false
 		if !recordName(name) {
 			continue
 		}
@@ -105,7 +102,7 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 			if write {
 				found, err := members(ctx, j.db.Pool, "")
 				if err != nil {
-					tally(0, nil, ErrStorage)
+					tally(0, nil, 1, ErrStorage)
 					continue
 				}
 				if len(found) == 0 {
@@ -121,7 +118,7 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 				}
 			}
 			written, refused, _, _, err := j.redactMembers(ctx, name, members, "", fn, nil, write)
-			tally(written, refused, err)
+			tally(written, refused, 1, err)
 			continue
 		}
 		// A job's plan and results name the job, not the notebook. Its plan is
@@ -133,48 +130,91 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 		// all there to redact, in batches, each under the job's lock. When that
 		// first transaction fails the job is not finished, and its results,
 		// which its runner could still write, are not redacted either.
-		written, refused, _, _, err := j.redactMembers(ctx, name, jobAndPlan(j, name, "plans/"+id), "", fn, finish, write)
-		if !tally(written, refused, err) || err != nil {
+		prefix := "results/" + strings.TrimSuffix(id, ".json") + "-"
+		written, refused, read, _, err := j.redactMembers(ctx, name, jobAndPlan(j, name, "plans/"+id), "", fn, finish, write)
+		tally(written, refused, max(read, 1), err)
+		if err != nil {
+			unreached += j.countAfter(prefix, "")
 			continue
 		}
-		results := resultsOf(j, "results/"+strings.TrimSuffix(id, ".json")+"-")
+		results := resultsOf(j, prefix)
 		for after := ""; ; {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || consecutive >= redactFailures {
+				// The rest of this job's results it did not reach.
+				unreached += j.countAfter(prefix, after)
 				break
 			}
 			written, refused, read, last, err := j.redactMembers(ctx, name, results, after, fn, finish, write)
-			if !tally(written, refused, err) || read < redactBatch || last == "" {
+			tally(written, refused, read, err)
+			if err != nil && read == 0 {
+				// It read nothing: try the same batch again, within the
+				// failures in a row it allows.
+				continue
+			}
+			if read < redactBatch || last == "" {
 				break
 			}
 			after = last
 		}
-		if ctx.Err() != nil || consecutive >= redactFailures {
-			reached = i
-			break
-		}
+	}
+	if len(stopped) > 0 {
+		unreached += j.countUnits(stopped)
 	}
 	var errs []error
 	if skipped > 0 {
 		errs = append(errs, fmt.Errorf("%d judgment records cannot be redacted and are left as they are", skipped), refusal)
 	}
-	if failedRecords > 0 {
+	if failed > 0 {
 		if write {
-			errs = append(errs, fmt.Errorf("%d judgment records could not be redacted and keep what they quoted", failedRecords), cause)
+			errs = append(errs, fmt.Errorf("%d judgment records could not be redacted and keep what they quoted", failed), cause)
 		} else {
 			errs = append(errs, errors.New("some judgment records could not be read"))
 		}
 	}
-	if reached < len(names) {
+	if unreached > 0 {
 		what := "keep what they quoted"
 		if !write {
 			what = "are not counted"
 		}
-		errs = append(errs, fmt.Errorf("%d judgment records were not reached and %s", len(names)-reached, what))
+		errs = append(errs, fmt.Errorf("%d judgment records were not reached and %s", unreached, what))
 	}
 	if len(errs) > 0 {
 		return changed, errors.Join(errs...)
 	}
 	return changed, nil
+}
+
+// countAfter counts the records whose names start with prefix and come after
+// after, as a stopped redaction reports those it did not reach; one it cannot
+// count is no more than none.
+func (j *Records) countAfter(prefix, after string) int {
+	ctx, cancel := recordContext()
+	defer cancel()
+	var n int
+	if err := j.db.Pool.QueryRow(ctx, `SELECT count(*) FROM jev_records WHERE org = $1 AND name ^@ $2 AND name > $3`, j.db.Org, prefix, after).Scan(&n); err != nil {
+		return 0
+	}
+	return n
+}
+
+// countUnits counts names and, for each job among them, its plan and
+// results, or len(names) when it cannot count them.
+func (j *Records) countUnits(names []string) int {
+	var exact, prefixes []string
+	for _, name := range names {
+		exact = append(exact, name)
+		if id, ok := strings.CutPrefix(name, "jobs/"); ok {
+			exact = append(exact, "plans/"+id)
+			prefixes = append(prefixes, "results/"+strings.TrimSuffix(id, ".json")+"-")
+		}
+	}
+	ctx, cancel := recordContext()
+	defer cancel()
+	var n int
+	if err := j.db.Pool.QueryRow(ctx, `SELECT count(*) FROM jev_records WHERE org = $1 AND (name = ANY($2::text[]) OR name ^@ ANY($3::text[]))`, j.db.Org, exact, prefixes).Scan(&n); err != nil {
+		return len(names)
+	}
+	return n
 }
 
 // redactBatch is how many results of a job one transaction redacts, and

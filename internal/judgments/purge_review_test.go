@@ -105,7 +105,7 @@ func TestOrganizerUndoStopsWithAConflictWhenAPurgeMovesTheRun(t *testing.T) {
 	}
 	// An earlier Undo recorded the later action's intent.
 	account, _ := app.catalog.Account("alice")
-	if _, err = app.markOrganizationResult(job, 1, func(a *organizationAction, _ *judgmentJobResult) error {
+	if _, err = app.markOrganizationResult(job, 1, func(a *organizationAction, _ *judgmentJobResult, _ bool) error {
 		a.Undo = &workspace.OrganizationUndo{ID: job.ID + ":1", Action: *a.Request, Actor: job.AccountID, Executor: account.ID, Revision: a.Result.Revision}
 		return nil
 	}); err != nil {

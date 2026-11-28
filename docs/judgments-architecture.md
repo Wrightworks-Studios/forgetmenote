@@ -358,7 +358,10 @@ while the run's fence and the notebook's history are the ones they read,
 and answer a conflict otherwise; an Undo's notes commit only to the
 incarnation of the history it read, which a purge's rewrite ends under the
 notebook's write lock. What they did is recorded on the results as stored,
-which the purge may have redacted, so a purge between the two neither loses
+which the purge may have redacted, and only over the action as they read
+it; when a purge stopped the run between an Undo's commit and that record,
+it records only that the action is undone, without the revision or the
+Trash notes it held from before, so a purge between the two neither loses
 that record nor brings erased text back. A job prepared
 from the notebook before the purge and stored after it is refused: preparing
 a job reads the notebook's fence, `purges/{digest}.json`, before the notes,

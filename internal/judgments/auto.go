@@ -132,8 +132,9 @@ func (s *Service) scanJudgmentAutomatic(ctx context.Context, now time.Time) {
 			s.saveJudgmentAutoObservation(settings)
 			continue
 		}
-		input := JobInput{Kind: "consistency", OperationID: "automatic-" + judgmentInventory(snapshot)}
-		job, err := s.createJudgmentJob(ctx, settings.EnabledBy, project.ID, input, true, changed, known)
+		job, err := afterPurgeFailures("automatic-"+judgmentInventory(snapshot), func(op string) (judgmentJob, error) {
+			return s.createJudgmentJob(ctx, settings.EnabledBy, project.ID, JobInput{Kind: "consistency", OperationID: op}, true, changed, known)
+		})
 		if err != nil {
 			continue
 		}

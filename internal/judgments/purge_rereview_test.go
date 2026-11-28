@@ -88,7 +88,7 @@ func TestOrganizerDismissalRecordsOnlyOverTheActionItRead(t *testing.T) {
 		done <- proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/organization/dismiss", `{}`).Code
 	}()
 	waiting(1)
-	if _, err = gatewayOf(t, app).markOrganizationResult(job, 0, func(a *organizationAction, result *judgmentJobResult) error {
+	if _, err = gatewayOf(t, app).markOrganizationResult(job, 0, func(a *organizationAction, result *judgmentJobResult, _ bool) error {
 		a.Status, result.Status = "skipped", "skipped"
 		return nil
 	}); err != nil {
@@ -193,7 +193,7 @@ func TestOrganizerUndoRecordsTheBaselineBeforeItsResult(t *testing.T) {
 	}
 	// An earlier Undo recorded the intent; the result cannot be written now.
 	account, _ := app.catalog.Account("alice")
-	if _, err = app.markOrganizationResult(job, 0, func(a *organizationAction, _ *judgmentJobResult) error {
+	if _, err = app.markOrganizationResult(job, 0, func(a *organizationAction, _ *judgmentJobResult, _ bool) error {
 		a.Undo = &workspace.OrganizationUndo{ID: job.ID + ":0", Action: *a.Request, Actor: job.AccountID, Executor: account.ID, Revision: a.Result.Revision}
 		return nil
 	}); err != nil {
