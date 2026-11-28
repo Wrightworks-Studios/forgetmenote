@@ -329,20 +329,35 @@ on one: do not downgrade against this data. Job retention and notebook purge
 treat a plan as part of its job; a purge redacts a job, its plan and its
 results under the job record's lock, so a version-2 job converting meanwhile
 is redacted whichever runs first, and recomputes a redacted result's
-checksum, so the job still discloses it. The same transaction stops the job:
-it records the purge as the job's `fence` and pauses a live job with a message
-that says so. Every write by work that holds the job as it read it before (a
-run's checkpoints and results, a reconciled or undone organization action)
-runs under that lock and is refused once the fence moved; a runner takes the
-refusal as a cancellation, and the status check before each paid attempt and
-after its response sees the fence too, so a comparison in flight keeps its
-usage in the ledger but not its outcome. A job prepared from the notebook
-before the purge and stored after it is refused: preparing a job reads the
-notebook's fence, `purges/{digest}.json`, before the notes, storing it holds
-that fence shared, and the purge writes it before it lists the notebook's
-records. Continue resumes a paused job while its sources are as they were,
-without buying its finished comparisons again; a job whose sources the purge
-changed needs a new review. Plans and results survive restart and belong
+checksum, so the job still discloses it. The job and its plan are redacted
+in one transaction, its results after it in batches of 64, each its own
+transaction under the job's lock, so its transactions stay small however many
+results it has; a batch that fails leaves the job stopped, the
+purge reports it and goes on with the notebook's other records, and running
+it again redacts the rest. The first transaction stops the job: it records
+the purge as the job's `fence` and, when the job was queued or running,
+pauses one a person started with a message that says so, or queues an
+automatic one to run again by itself with a new attempt for its unfinished
+comparison, as nothing automatic resumes a paused job; a job paused already
+stays paused and keeps its message, followed by a note of the purge, and a
+job prepared since the purge moved the notebook's fence is left as it is.
+Every write by work that holds the job as it read it before (a run's
+checkpoints and results, a reconciled organization action) runs under that
+lock and is refused once the fence moved, so a write is either redacted with
+the job or refused; a runner takes the refusal as a cancellation, and the
+status check before each paid attempt and after its response sees the fence
+too, so a comparison in flight keeps its usage in the ledger but not its
+outcome. Undo and dismissal change the notes or the suppressed actions only
+while the run's fence is the one they read, and record what they did on the
+results as stored, which the purge may have redacted, so a purge between the
+two neither loses that record nor brings erased text back. A job prepared
+from the notebook before the purge and stored after it is refused: preparing
+a job reads the notebook's fence, `purges/{digest}.json`, before the notes,
+storing it holds that fence shared, and the purge writes it before it lists
+the notebook's records. Continue resumes a paused job while its sources are
+as they were, without buying its finished comparisons again, and queues it
+when the runner the purge stopped is still finishing its paid call on the
+same gateway; a job whose sources the purge changed needs a new review. Plans and results survive restart and belong
 in a database restore. The shared usage ledger remains independently
 authoritative for attempted remote calls, including unknown costs.
 

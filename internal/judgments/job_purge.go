@@ -38,8 +38,15 @@ import (
 // purge of the notebook stopped it; a runner takes it as a cancellation.
 var errJudgmentJobPurged = fmt.Errorf("%w: a purge of the notebook stopped the job", context.Canceled)
 
-// judgmentPurgeMessage is the message of a job a purge stopped.
-const judgmentPurgeMessage = "A purge of the notebook stopped this run. Continue resumes it while its sources are as they were; otherwise start a new one for the notebook as it is now."
+// The messages of a job a purge stopped: one a person started, which the
+// purge pauses; one that was paused already, whose message, which may say
+// how to recover it, the note follows; and an automatic one, which the purge
+// queues to run again by itself.
+const (
+	judgmentPurgeMessage  = "A purge of the notebook stopped this run. Continue resumes it while its sources are as they were; otherwise start a new one for the notebook as it is now."
+	judgmentPurgeNote     = "A purge of the notebook ran since; Continue resumes this run only while its sources are as they were."
+	judgmentPurgeRequeued = "A purge of the notebook interrupted this automatic run; it continues by itself from the notebook as the purge left it."
+)
 
 func purgeFenceName(project string) string { return "purges/" + auth.Digest(project) + ".json" }
 
@@ -94,10 +101,12 @@ func (s *Service) purgeJudgmentRecords(ctx context.Context, notebook string, red
 			if !decision.DecodeRecord(after, &job) {
 				return nil, decision.ErrStorage
 			}
-			job.Fence = fence
-			if !job.Cancelled && (job.State == "queued" || job.State == "running" || job.State == "paused") {
-				job.State, job.Message, job.UpdatedAt = "paused", judgmentPurgeMessage, chat.Now()
+			if job.Fence == fence {
+				// Prepared from the notebook as this purge leaves it.
+				return after, nil
 			}
+			job.Fence = fence
+			stopJudgmentJobForPurge(&job)
 			return json.Marshal(job)
 		case strings.HasPrefix(name, "results/") && !bytes.Equal(before, after):
 			var was, record judgmentResultRecord
@@ -109,4 +118,32 @@ func (s *Service) purgeJudgmentRecords(ctx context.Context, notebook string, red
 		}
 		return after, nil
 	})
+}
+
+// stopJudgmentJobForPurge ends the work of a job a purge redacted, whose
+// runner, on any gateway, held it as it was. A job a person started pauses
+// for Continue. An automatic one is queued to run again by itself, with a
+// new attempt for the work its runner was doing, since nothing automatic
+// resumes a paused job: its notebook's automatic checks would otherwise stop
+// for good. A paused job stays paused, keeping its message.
+func stopJudgmentJobForPurge(job *judgmentJob) {
+	if job.Cancelled || job.State != "queued" && job.State != "running" && job.State != "paused" {
+		return
+	}
+	job.UpdatedAt = chat.Now()
+	switch {
+	case job.State == "paused":
+		if !strings.Contains(job.Message, judgmentPurgeNote) {
+			job.Message = strings.TrimSpace(job.Message + " " + judgmentPurgeNote)
+		}
+	case job.Automatic:
+		job.State, job.Message = "queued", judgmentPurgeRequeued
+		if job.Current != nil {
+			retryWork(job.Current)
+		} else if job.Cursor < len(job.Work) {
+			retryWork(&job.Work[job.Cursor])
+		}
+	default:
+		job.State, job.Message = "paused", judgmentPurgeMessage
+	}
 }
