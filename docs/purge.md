@@ -207,8 +207,9 @@ One purge, holding the notebook's write lock:
    that a purge meets either does nothing and asks you to reload the run, or
    is recorded as done; an Undo never changes notes a purge rewrote after it
    read them. A judgment record a purge cannot redact, for example while the
-   database fails, or does not reach before its deadline, keeps what it
-   quoted; the receipt says so, and only an Admin is told how many. The bundles the gateway that runs the
+   database fails, or does not check before its deadline, is left as it is
+   and may still quote the content; the receipt says so, and only an Admin is
+   told how many. The bundles the gateway that runs the
    purge is preparing or sending, for browser backup downloads and bundle
    exports, are deleted from its disk; another gateway's are deleted when
    its request ends, and a stopped gateway's when it next starts. A backup
@@ -399,7 +400,8 @@ not do. Then:
   `.git`), `collaboration/`, `captures/` and `write-journal.json`. Re-take or
   delete every complete backup of the data directory that included them.
 - If the receipt warns that records outside the notebook could not all be
-  cleaned, those records keep what they quoted. The notebook no longer holds
+  cleaned, those records are left as they are and may still quote the
+  content. The notebook no longer holds
   the content, so an Owner's plan cannot find them again, and a note or
   versions purge cannot be planned again; an instance Admin who still has
   the erased text can find them with a text purge of it, as an Admin's plan

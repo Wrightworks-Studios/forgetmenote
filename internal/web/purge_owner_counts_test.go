@@ -293,7 +293,7 @@ func TestAnOwnerIsToldWithoutANumberOfJudgmentRecordsAPurgeCouldNotRedact(t *tes
 			}
 		}
 	}
-	if admin := strings.Join(app.purge.ReceiptFor("admin", receipt).Warnings, "\n"); !strings.Contains(admin, "1 judgment records could not be redacted and keep what they quoted") {
+	if admin := strings.Join(app.purge.ReceiptFor("admin", receipt).Warnings, "\n"); !strings.Contains(admin, "1 judgment records could not be redacted and may still quote the content") {
 		t.Fatalf("the Admin is not told how many: %q", admin)
 	}
 }

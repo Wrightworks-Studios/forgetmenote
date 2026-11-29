@@ -124,15 +124,20 @@ func sourcesOf(job judgmentJob, left bool) purgeSources {
 
 // purgeSourcesOf reads, before the purge holds any of them, whether the notes
 // each queued or running automatic job of notebook reads are as the purge
-// left them: one listing of the notebook's automatic jobs, then one snapshot
-// of the notebook for each owner, compared with each live job's notes. A job
-// it cannot read, a record that is no job included, is left out, so the
-// purge fails that job rather than run it on what it did not check.
+// left them: one listing of the notebook's automatic jobs in each of those
+// states, then one snapshot of the notebook for each owner, compared with
+// each live job's notes. A job it cannot read, a record that is no job or one
+// past what a listing returns included, is left out, so the purge fails that
+// job rather than run it on what it did not check.
 func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[string]purgeSources {
 	sources := map[string]purgeSources{}
-	listed, _, _, err := s.judgmentState.scanJobs(map[string]any{"project": notebook, "automatic": true, "cancelled": false})
-	if err != nil {
-		return sources
+	var listed []judgmentJob
+	// Queued first: a job its runner starts between the two is listed.
+	for _, state := range []string{"queued", "running"} {
+		jobs, _, _, err := s.judgmentState.scanJobs(map[string]any{"project": notebook, "automatic": true, "cancelled": false, "state": state})
+		if err == nil {
+			listed = append(listed, jobs...)
+		}
 	}
 	type read struct {
 		store    *workspace.Store
@@ -141,9 +146,6 @@ func (s *Service) purgeSourcesOf(ctx context.Context, notebook string) map[strin
 	}
 	reads := map[string]read{}
 	for _, header := range listed {
-		if header.State != "queued" && header.State != "running" {
-			continue
-		}
 		job, err := s.judgmentState.readJob(header.ID)
 		if err != nil {
 			continue

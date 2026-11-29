@@ -166,17 +166,17 @@ func (j *Records) redactNotebook(ctx context.Context, notebook string, fn func([
 	}
 	if failed > 0 {
 		if write {
-			errs = append(errs, fmt.Errorf("%d judgment records could not be redacted and keep what they quoted", failed), cause)
+			errs = append(errs, fmt.Errorf("%d judgment records could not be redacted and may still quote the content", failed), cause)
 		} else {
 			errs = append(errs, errors.New("some judgment records could not be read"))
 		}
 	}
 	if unreached > 0 {
-		what := "keep what they quoted"
+		what := "may still quote the content"
 		if !write {
 			what = "are not counted"
 		}
-		errs = append(errs, fmt.Errorf("%d judgment records were not reached and %s", unreached, what))
+		errs = append(errs, fmt.Errorf("%d judgment records were not checked and %s", unreached, what))
 	}
 	if len(errs) > 0 {
 		return changed, errors.Join(errs...)

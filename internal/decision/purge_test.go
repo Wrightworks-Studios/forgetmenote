@@ -166,8 +166,8 @@ func failRecordWrites(t *testing.T, records *Records, name string) func() {
 
 // A purge that cannot redact some of a job's results still finishes the job
 // and its plan and redacts the notebook's other records; it says how many
-// records keep what they quoted: those of each batch whose transaction
-// failed.
+// records could not be redacted and may still quote the content: those of
+// each batch whose transaction failed.
 func TestPurgeNotebookFinishesAJobWhoseResultsItCannotAllRedact(t *testing.T) {
 	// One batch of all seven results, or batches of two: one of them fails.
 	for batch, kept := range map[int]int{redactBatch: 7, 2: 2} {
@@ -199,7 +199,7 @@ func TestPurgeNotebookFinishesAJobWhoseResultsItCannotAllRedact(t *testing.T) {
 			}
 			failRecordWrites(t, records, fmt.Sprintf("results/%s-%08d.json", job, 4))
 			_, err = records.PurgeNotebook(t.Context(), "keys", redactingText(secret), finish)
-			if want := fmt.Sprintf("%d judgment records could not be redacted and keep what they quoted", kept); err == nil || !strings.Contains(err.Error(), want) {
+			if want := fmt.Sprintf("%d judgment records could not be redacted and may still quote the content", kept); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("the purge said %v, not %q", err, want)
 			}
 			for _, name := range []string{"jobs/" + job + ".json", "plans/" + job + ".json", "jobs/" + other + ".json", "notebooks/digest.json"} {
@@ -239,7 +239,7 @@ func TestPurgeNotebookStoppedInsideAJobCountsItsRecordsOnce(t *testing.T) {
 		records.db.Pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS fail_results_"+records.db.Org+" ON jev_records; DROP FUNCTION IF EXISTS fail_results_"+records.db.Org+"()")
 	})
 	_, err = records.PurgeNotebook(t.Context(), "keys", redactingText(secret), keepFinished)
-	for _, want := range []string{"3 judgment records could not be redacted and keep what they quoted", "2 judgment records were not reached and keep what they quoted"} {
+	for _, want := range []string{"3 judgment records could not be redacted and may still quote the content", "2 judgment records were not checked and may still quote the content"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("the purge said %v, not %q", err, want)
 		}
@@ -341,7 +341,7 @@ func TestPurgeNotebookLeavesTheResultsOfAJobItCannotFinish(t *testing.T) {
 	writeSecretJob(t, records, job, secret, 3)
 	failRecordWrites(t, records, "jobs/"+job+".json")
 	_, err = records.PurgeNotebook(t.Context(), "keys", redactingText(secret), keepFinished)
-	for _, want := range []string{"2 judgment records could not be redacted and keep what they quoted", "3 judgment records were not reached and keep what they quoted"} {
+	for _, want := range []string{"2 judgment records could not be redacted and may still quote the content", "3 judgment records were not checked and may still quote the content"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("the purge said %v, not %q", err, want)
 		}
@@ -353,7 +353,7 @@ func TestPurgeNotebookLeavesTheResultsOfAJobItCannotFinish(t *testing.T) {
 
 // A purge whose transactions keep failing stops soon, as one whose database
 // stalls stops at its deadline, and says that the records it did not reach
-// keep what they quoted.
+// may still quote the content.
 func TestPurgeNotebookStopsSoonWhenItsTransactionsFail(t *testing.T) {
 	const secret = "sk-live-jev-stalled-0123456789"
 	for _, stall := range []bool{false, true} {
@@ -376,7 +376,7 @@ func TestPurgeNotebookStopsSoonWhenItsTransactionsFail(t *testing.T) {
 			defer cancel()
 			began := time.Now()
 			_, err = records.PurgeNotebook(ctx, "keys", redactingText(secret), keepFinished)
-			if took := time.Since(began); err == nil || !strings.Contains(err.Error(), "judgment records were not reached and keep what they quoted") || took > 5*time.Second {
+			if took := time.Since(began); err == nil || !strings.Contains(err.Error(), "judgment records were not checked and may still quote the content") || took > 5*time.Second {
 				t.Fatalf("the purge took %v: %v", took, err)
 			}
 			stop()

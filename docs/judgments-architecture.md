@@ -336,8 +336,8 @@ results it has. A record the redaction refuses, or whose transaction fails,
 is left as it is, and when a job's own transaction fails its results are
 not redacted either, as its runner could still write them; after three
 failed transactions in a row, or at its deadline, the purge stops, leaving
-the records it did not reach as they are. Such records keep what they
-quoted, and the receipt says so, telling only an instance Admin how many.
+the records it did not check as they are. Such records may still quote the
+content, and the receipt says so, telling only an instance Admin how many.
 The first transaction stops the job: it records the purge as the
 job's `fence` and, when the job was queued or running, pauses one a person
 started with a message that says so; an automatic one is queued to run

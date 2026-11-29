@@ -3,17 +3,21 @@ package judgments
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"forgetmenote/internal/chat"
 	"forgetmenote/internal/workspace"
 )
 
 // An Undo a purge overtakes after its notes commit records only that the
 // action is undone: not the Trash-link summary or the revision it held from
-// before the purge, which the purge may have erased.
+// before the purge, which the purge may have erased, and answers without
+// that revision.
 func TestOrganizerUndoAPurgeOvertakesRecordsOnlyItsStatus(t *testing.T) {
 	app := reviewFixture(t, organizerChoiceAnswer)
 	ctx := context.Background()
@@ -42,9 +46,9 @@ func TestOrganizerUndoAPurgeOvertakesRecordsOnlyItsStatus(t *testing.T) {
 	// The Undo has moved the note back and records its baseline when the purge
 	// erases the Trash note's path from the run's records.
 	waiting, release := holdJudgmentRecordWrites(t, app, "NEW.name LIKE 'notebooks/%' AND NEW.body->'organization'->'baseline' ? 'a.md'")
-	done := make(chan int, 1)
+	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		done <- proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/organization/undo", `{}`).Code
+		done <- proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/organization/undo", `{}`)
 	}()
 	waiting(1)
 	erase := func(raw []byte) ([]byte, bool, error) {
@@ -57,7 +61,16 @@ func TestOrganizerUndoAPurgeOvertakesRecordsOnlyItsStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	<-done
+	w := <-done
+	var answer struct {
+		Outcomes []map[string]any `json:"outcomes"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &answer); w.Code != 200 || err != nil || len(answer.Outcomes) != 1 {
+		t.Fatal("the overtaken Undo answered", w.Code, w.Body.String())
+	}
+	if revision, ok := answer.Outcomes[0]["revision"]; ok {
+		t.Fatalf("the overtaken Undo answered the revision %v from before the purge: %s", revision, w.Body.String())
+	}
 	job, err := app.judgmentState.readJob(id)
 	if err != nil {
 		t.Fatal(err)
@@ -176,4 +189,24 @@ func TestOrganizerUndoFailsWhenItCannotReadItsRunAgain(t *testing.T) {
 		t.Fatal("an Undo that could not read its run again answered", code)
 	}
 	_ = workspace.ErrConflict
+}
+
+// Undo or dismissal marking an action whose run or result record is gone
+// meanwhile answers that it is not found, not a storage failure.
+func TestOrganizerMarkingAnActionWhoseRecordIsGoneAnswersNotFound(t *testing.T) {
+	app := reviewFixture(t, organizerChoiceAnswer)
+	id := appliedMove(t, app, "mark-removed")
+	job, err := app.judgmentState.readJob(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := func(*organizationAction, *judgmentJobResult, bool) error { return nil }
+	for _, name := range []string{resultName(id, 0), jobName(id)} {
+		if _, err = app.db.Pool.Exec(context.Background(), `DELETE FROM jev_records WHERE org = $1 AND name = $2`, app.db.Org, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = app.markOrganizationResult(job, 0, mark); !errors.Is(err, chat.ErrNotFound) {
+			t.Fatalf("marking with %s gone: %v", name, err)
+		}
+	}
 }

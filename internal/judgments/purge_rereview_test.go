@@ -3,12 +3,14 @@ package judgments
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
@@ -88,7 +90,7 @@ func TestOrganizerDismissalRecordsOnlyOverTheActionItRead(t *testing.T) {
 		done <- proxyCall(app, "alice", "POST", "/p/default/api/judgments/jobs/"+id+"/organization/dismiss", `{}`).Code
 	}()
 	waiting(1)
-	if _, err = gatewayOf(t, app).markOrganizationResult(job, 0, func(a *organizationAction, result *judgmentJobResult, _ bool) error {
+	if _, _, err = gatewayOf(t, app).markOrganizationResult(job, 0, func(a *organizationAction, result *judgmentJobResult, _ bool) error {
 		a.Status, result.Status = "skipped", "skipped"
 		return nil
 	}); err != nil {
@@ -177,6 +179,34 @@ func TestJudgmentPurgeRequeuesAnAutomaticJobBesideAnInvalidRecord(t *testing.T) 
 	}
 }
 
+// A live automatic job listed after more of the notebook's finished
+// automatic jobs than one listing returns is read like any other, and queued
+// to run again when its notes are as the purge left them.
+func TestJudgmentPurgeRequeuesAnAutomaticJobListedAfterManyFinishedOnes(t *testing.T) {
+	app, id, _ := automaticReviewInFlight(t)
+	finished := syntheticJudgmentJob("completed")
+	finished.Automatic, finished.UpdatedAt = true, chat.Now()
+	names, bodies := []string{}, []string{}
+	for i := range judgmentJobLimit + 1 {
+		// Named before the live job, whose ID is a digest.
+		finished.ID = fmt.Sprintf("%064x", i)
+		raw, err := json.Marshal(finished)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, bodies = append(names, jobName(finished.ID)), append(bodies, string(raw))
+	}
+	if _, err := app.db.Pool.Exec(context.Background(), `INSERT INTO jev_records (org, name, body) SELECT $1, name, body::jsonb FROM unnest($2::text[], $3::text[]) AS stored(name, body)`, app.db.Org, names, bodies); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.RedactRecords(context.Background(), "default", purgeRedaction, true); err != nil {
+		t.Fatal(err)
+	}
+	if job, err := app.judgmentState.readJobState(id); err != nil || job.State != "queued" {
+		t.Fatal("the automatic job listed after the finished ones:", job.State, job.Message, err)
+	}
+}
+
 // Undo records the notes' organization baseline as soon as it has undone
 // them, so a result it then cannot record leaves no automatic run to apply
 // the action again.
@@ -193,7 +223,7 @@ func TestOrganizerUndoRecordsTheBaselineBeforeItsResult(t *testing.T) {
 	}
 	// An earlier Undo recorded the intent; the result cannot be written now.
 	account, _ := app.catalog.Account("alice")
-	if _, err = app.markOrganizationResult(job, 0, func(a *organizationAction, _ *judgmentJobResult, _ bool) error {
+	if _, _, err = app.markOrganizationResult(job, 0, func(a *organizationAction, _ *judgmentJobResult, _ bool) error {
 		a.Undo = &workspace.OrganizationUndo{ID: job.ID + ":0", Action: *a.Request, Actor: job.AccountID, Executor: account.ID, Revision: a.Result.Revision}
 		return nil
 	}); err != nil {
