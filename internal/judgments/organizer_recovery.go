@@ -45,7 +45,7 @@ func (s *Service) reconcileOrganizationReceipt(ctx context.Context, store *works
 		return job, err
 	}
 	record := judgmentJobResult{ID: auth.Digest(job.ID + fmt.Sprint(job.Cursor)), Kind: job.Work[job.Cursor].Kind, Title: a.Kind + ": " + a.Path, Summary: a.Reason, Status: a.Status, Evidence: organizationEvidenceForAction(a), Details: organizationDetails(*a)}
-	if err = s.saveOrganizationResult(job, job.Cursor, nil, record); err != nil {
+	if err = s.saveOrganizationResult(job, job.Cursor, record); err != nil {
 		return job, err
 	}
 	job.Work[job.Cursor].Organization = &organizationAction{Kind: a.Kind, Path: a.Path, Target: a.Target, Key: a.Key, Status: a.Status}

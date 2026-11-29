@@ -3,14 +3,15 @@ package judgments
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -258,27 +259,72 @@ func actionFromResult(result judgmentJobResult) (organizationAction, error) {
 	return action, err
 }
 
-// saveOrganizationResult writes the result at index. A caller that changes a
-// result it read passes that result as prior, and the write succeeds only over
-// it, so a change made through another gateway meanwhile is refused rather
-// than overwritten.
-func (s *Service) saveOrganizationResult(job judgmentJob, index int, prior *judgmentJobResult, result judgmentJobResult) error {
-	raw, _ := json.Marshal(result)
-	next := judgmentResultRecord{Version: 1, Job: job.ID, Index: index, Hash: auth.Digest(string(raw)), Result: result}
+// errOrganizationPurged refuses work on an organization run a purge of its
+// notebook changed since it was read.
+var errOrganizationPurged = fmt.Errorf("%w: a purge of the notebook changed this run; reload it", workspace.ErrConflict)
+
+// saveOrganizationResult writes result, made from job as it was read, at
+// index: refused when a purge has changed the job since.
+func (s *Service) saveOrganizationResult(job judgmentJob, index int, result judgmentJobResult) error {
+	next := judgmentResultRecord{Version: 1, Job: job.ID, Index: index, Hash: resultHash(result), Result: result}
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	if prior == nil {
-		return s.judgmentState.write(resultName(job.ID, index), next)
+	err := s.judgmentState.writeResult(job, next, func(decision.Tx, judgmentJob) error { return nil })
+	if errors.Is(err, errJudgmentJobPurged) {
+		return errOrganizationPurged
 	}
-	read, _ := json.Marshal(*prior)
-	var record judgmentResultRecord
-	return s.judgmentState.update(resultName(job.ID, index), &record, func(found bool) error {
-		if !found || record.Hash != auth.Digest(string(read)) {
-			return workspace.ErrConflict
+	return err
+}
+
+// markOrganizationResult records what an Undo or dismissal did on the result
+// at index of job as stored, under the job's lock: change sees the stored
+// action and result, which a purge may have redacted since the run was read,
+// and whether a purge has stopped the job since (purged), so recording an
+// outcome never writes back what the purge erased, and a purge cannot keep
+// it from being recorded. It returns the action as stored and purged; a job
+// or result no longer stored is not found.
+func (s *Service) markOrganizationResult(job judgmentJob, index int, change func(stored *organizationAction, result *judgmentJobResult, purged bool) error) (organizationAction, bool, error) {
+	var marked organizationAction
+	purged := false
+	s.judgmentState.mu.Lock()
+	defer s.judgmentState.mu.Unlock()
+	read := func(tx decision.Tx, name string, value any) error {
+		err := tx.Read(name, value)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return chat.ErrNotFound
+		case err != nil:
+			return decision.ErrStorage
 		}
-		record = next
 		return nil
+	}
+	err := s.judgmentState.records.Change(jobName(job.ID), func(tx decision.Tx) error {
+		var stored judgmentJob
+		if err := read(tx, jobName(job.ID), &stored); err != nil {
+			return err
+		}
+		var record judgmentResultRecord
+		if err := read(tx, resultName(job.ID, index), &record); err != nil {
+			return err
+		}
+		result, err := checkJudgmentResult(job, index, record)
+		if err != nil {
+			return err
+		}
+		a, err := actionFromResult(result)
+		if err != nil {
+			return decision.ErrStorage
+		}
+		purged = stored.Fence != job.Fence
+		if err = change(&a, &result, purged); err != nil {
+			return err
+		}
+		result.Details = organizationDetails(a)
+		record.Result, record.Hash = result, resultHash(result)
+		marked = a
+		return tx.Write(resultName(job.ID, index), record)
 	})
+	return marked, purged, err
 }
 func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	user, err := s.hooks.Identity(r)
@@ -298,21 +344,30 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		webcore.Fail(w, workspace.ErrForbidden)
 		return
 	}
+	project := webcore.NotebookID(r.Context())
+	store, err := s.organizationNotebook(user, project, "owner")
+	if err != nil {
+		webcore.Fail(w, err)
+		return
+	}
+	// The history an Undo's notes may commit to is read before the run, so a
+	// purge's rewrite after it, which comes before the purge redacts the run,
+	// refuses the Undo however the two interleave.
+	incarnation, err := store.Incarnation(r.Context())
+	if err != nil {
+		webcore.Fail(w, err)
+		return
+	}
 	s.judgmentState.mu.Lock()
 	job, err := s.judgmentState.readJob(r.PathValue("job"))
 	active := s.judgmentState.active["job:"+job.ID] != nil
 	s.judgmentState.mu.Unlock()
-	if err != nil || job.Project != webcore.NotebookID(r.Context()) || job.Organization == nil {
+	if err != nil || job.Project != project || job.Organization == nil {
 		webcore.Fail(w, chat.ErrNotFound)
 		return
 	}
 	if active || job.State == "queued" {
 		webcore.Fail(w, errors.New("cancel or finish organization before Undo or dismissal"))
-		return
-	}
-	store, err := s.organizationNotebook(user, job.Project, "owner")
-	if err != nil {
-		webcore.Fail(w, err)
 		return
 	}
 	account, err := s.catalog.Account(user)
@@ -331,6 +386,28 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	outcomes := []map[string]any{}
+	// What Undo and dismissal change outside the run, the notes and the
+	// suppressed actions, is changed only while no purge has changed the run
+	// or rewritten the notebook since they read them: each action is checked
+	// before it changes anything, which a purge refuses with a conflict, and
+	// an Undo's notes commit only to the history it read
+	// (ExpectIncarnation), the notebook's own fence against a purge that
+	// rewrites it meanwhile. What they did is recorded on the results as
+	// stored (markOrganizationResult), only over the action as they read it.
+	unpurged := func() error {
+		stored, err := s.judgmentState.readJobState(job.ID)
+		if err != nil {
+			return err
+		}
+		current, err := store.Incarnation(r.Context())
+		if err != nil {
+			return err
+		}
+		if stored.Fence != job.Fence || current != incarnation {
+			return errOrganizationPurged
+		}
+		return nil
+	}
 	// Only actions touching the same files can explain intervening history. Keep
 	// the actual committed file inventory, including replayed action results.
 	later := map[string][]workspace.OrganizationUndo{}
@@ -349,7 +426,6 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			webcore.Fail(w, e)
 			return
 		}
-		prior := record
 		a, e := actionFromResult(record)
 		if e != nil {
 			webcore.Fail(w, e)
@@ -370,16 +446,25 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 				outcomes = append(outcomes, map[string]any{"index": index, "error": "Use Undo for an applied action."})
 				continue
 			}
+			if e = unpurged(); e != nil {
+				webcore.Fail(w, e)
+				return
+			}
 			if a.Key != "" {
 				if e = s.suppressOrganization(job.Project, "dismissed", a.Key); e != nil {
 					webcore.Fail(w, e)
 					return
 				}
 			}
-			a.Status = "dismissed"
-			record.Status = a.Status
-			record.Details = organizationDetails(a)
-			if e = s.saveOrganizationResult(job, index, &prior, record); e != nil {
+			read := a.Status
+			if _, _, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult, _ bool) error {
+				// Another gateway may have changed the action since.
+				if stored.Status != read || stored.Status == "applied" {
+					return workspace.ErrConflict
+				}
+				stored.Status, result.Status = "dismissed", "dismissed"
+				return nil
+			}); e != nil {
 				webcore.Fail(w, e)
 				return
 			}
@@ -388,18 +473,27 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		if a.Status != "applied" || a.Request == nil || a.Result == nil {
 			continue
 		}
+		if e = unpurged(); e != nil {
+			webcore.Fail(w, e)
+			return
+		}
 		if e = s.suppressOrganization(job.Project, "undone", a.Key); e != nil {
 			webcore.Fail(w, e)
 			return
 		}
 		if a.Undo == nil {
-			a.Undo = &workspace.OrganizationUndo{ID: job.ID + ":" + strconv.Itoa(index), Action: *a.Request, Actor: job.AccountID, Executor: account.ID, Revision: a.Result.Revision}
-			record.Details = organizationDetails(a)
-			if e = s.saveOrganizationResult(job, index, &prior, record); e != nil {
+			if a, _, e = s.markOrganizationResult(job, index, func(stored *organizationAction, _ *judgmentJobResult, _ bool) error {
+				if stored.Status != "applied" || stored.Request == nil || stored.Result == nil {
+					return workspace.ErrConflict
+				}
+				if stored.Undo == nil {
+					stored.Undo = &workspace.OrganizationUndo{ID: job.ID + ":" + strconv.Itoa(index), Action: *stored.Request, Actor: job.AccountID, Executor: account.ID, Revision: stored.Result.Revision}
+				}
+				return nil
+			}); e != nil {
 				webcore.Fail(w, e)
 				return
 			}
-			prior = record
 		}
 		undo := *a.Undo
 		undo.Later = nil
@@ -415,26 +509,43 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 		var restored workspace.OrganizationResult
 		e = s.catalog.WithProjectAuthority(user, job.Project, account.ID, "owner", s.catalog.Epoch(user), s.catalog.ProjectAccessEpoch(user, job.Project), func(authorized *workspace.Store) error {
 			var err error
-			restored, err = authorized.UndoOrganization(ctx, undo)
+			restored, err = authorized.UndoOrganization(workspace.ExpectIncarnation(ctx, incarnation), undo)
 			return err
 		})
 		if e != nil {
 			outcomes = append(outcomes, map[string]any{"index": index, "error": e.Error()})
 			continue
 		}
-		a.UndoRevision = restored.Revision
-		a.Status = "undone"
-		if summary := organizationTrashSummary(restored.TrashLinks, "Links reverted in notes in the Trash", "Notes in the Trash left as they are"); summary != "" {
-			a.Reason = "Undone." + summary
-			record.Summary = a.Reason
-		}
-		record.Status = "undone"
-		record.Details = organizationDetails(a)
+		// The notes are undone: their baseline first, so a result that cannot
+		// be recorded leaves no automatic run to undo the Undo.
 		if e = s.recordOrganizationBaseline(job.Project, &restored); e != nil {
 			webcore.Fail(w, e)
 			return
 		}
-		if e = s.saveOrganizationResult(job, index, &prior, record); e != nil {
+		summary := organizationTrashSummary(restored.TrashLinks, "Links reverted in notes in the Trash", "Notes in the Trash left as they are")
+		var overtaken bool
+		if a, overtaken, e = s.markOrganizationResult(job, index, func(stored *organizationAction, result *judgmentJobResult, purged bool) error {
+			// The notes are undone: recorded as undone already, through
+			// another gateway, it stays; any other change is a conflict.
+			if stored.Status == "undone" {
+				return nil
+			}
+			if stored.Status != "applied" {
+				return workspace.ErrConflict
+			}
+			stored.Status, result.Status = "undone", "undone"
+			if purged {
+				// The revision and the Trash notes it names are from before
+				// the purge, which may have erased them.
+				return nil
+			}
+			stored.UndoRevision = restored.Revision
+			if summary != "" {
+				stored.Reason = "Undone." + summary
+				result.Summary = stored.Reason
+			}
+			return nil
+		}); e != nil {
 			webcore.Fail(w, e)
 			return
 		}
@@ -442,12 +553,25 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 			webcore.Fail(w, e)
 			return
 		}
+		if overtaken {
+			// Its revision is from before the purge.
+			outcomes = append(outcomes, map[string]any{"index": index})
+			continue
+		}
 		outcomes = append(outcomes, map[string]any{"index": index, "revision": restored.Revision})
 	}
 	// Reverse dependent actions can restore earlier evidence than an individual
 	// action saw (for example, a link applied after a tag). Suppress that restored
 	// evidence too, so Undo run does not immediately recreate the later action.
+	// A run a purge changed meanwhile is not read again for it.
+	var stale error
 	if command == "undo" {
+		if stale = unpurged(); stale != nil && !errors.Is(stale, errOrganizationPurged) {
+			webcore.Fail(w, stale)
+			return
+		}
+	}
+	if command == "undo" && stale == nil {
 		snapshot, e := store.SnapshotScoped(ctx, "", judgmentActiveScope())
 		if e != nil {
 			webcore.Fail(w, e)

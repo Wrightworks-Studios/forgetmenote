@@ -635,3 +635,35 @@ func TestRewriteDropsSignatures(t *testing.T) {
 	}
 	export(t, n)
 }
+
+// A change decided from one incarnation of the history commits only while
+// the notebook has it: once a purge starts another, the change is refused.
+func TestApplyExpectingAnIncarnationAPurgeEndedIsRefused(t *testing.T) {
+	e := newEnv(t, notestore.Options{})
+	n := e.create("notes")
+	secret := newSecret(t)
+	leakyHistory(t, n, secret)
+	_, before, err := n.StoredIncarnation(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = n.Rewrite(e.ctx, 3, "purge", redact(secret), purgeOptions()); err != nil {
+		t.Fatal(err)
+	}
+	head, err := n.Head(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := notestore.ChangeSet{ExpectHead: &head.Commit, ExpectIncarnation: &before, Subject: "Decided before the purge", Author: ada, Files: []notestore.FileChange{write("keep.md", "Decided before.\n")}}
+	if _, err = n.Apply(e.ctx, cs); !errors.Is(err, notestore.ErrConflict) {
+		t.Fatal("a change decided before the purge:", err)
+	}
+	_, after, err := n.StoredIncarnation(e.ctx)
+	if err != nil || after == before {
+		t.Fatal("the purge kept the incarnation", after, err)
+	}
+	cs.ExpectIncarnation = &after
+	if _, err = n.Apply(e.ctx, cs); err != nil {
+		t.Fatal("a change decided after the purge:", err)
+	}
+}

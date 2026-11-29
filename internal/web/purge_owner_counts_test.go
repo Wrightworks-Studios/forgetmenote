@@ -250,3 +250,50 @@ func TestAnOwnerIsToldWithoutANumberThatRecordsCouldNotBeRedacted(t *testing.T) 
 	told("the Owner, of judgment records", app.purge.ReceiptFor("keeper", judgments).Warnings, "some judgment records, perhaps other people's, cannot be redacted", "1 judgment records")
 	told("the Admin, of judgment records", app.purge.ReceiptFor("admin", judgments).Warnings, "1 judgment records cannot be redacted", "perhaps")
 }
+
+// What a purge says of judgment records it could not redact, which keep what
+// they quoted, names how many only to an instance Admin.
+func TestAnOwnerIsToldWithoutANumberOfJudgmentRecordsAPurgeCouldNotRedact(t *testing.T) {
+	app, _ := fixture(t)
+	ctx := context.Background()
+	if err := app.catalog.SetUser(catalog.Bootstrap, catalog.User{ID: "admin", Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	const secret = "sk-live-owner-deleted-0123456789"
+	job := strings.Repeat("e", 64)
+	records := app.judgments.Records()
+	if err := records.Write("jobs/"+job+".json", map[string]any{"version": 2, "project": "default", "owner": "reader", "message": secret}); err != nil {
+		t.Fatal(err)
+	}
+	trigger := "fail_owner_counts_" + strings.ReplaceAll(app.db.Org, "-", "_")
+	if _, err := app.db.Pool.Exec(ctx, "CREATE FUNCTION "+trigger+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected write failure'; END $$"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.db.Pool.Exec(ctx, "CREATE TRIGGER "+trigger+" BEFORE INSERT OR UPDATE ON jev_records FOR EACH ROW WHEN (NEW.org = '"+app.db.Org+"' AND NEW.name = 'jobs/"+job+".json') EXECUTE FUNCTION "+trigger+"()"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		app.db.Pool.Exec(context.Background(), "DROP TRIGGER IF EXISTS "+trigger+" ON jev_records; DROP FUNCTION IF EXISTS "+trigger+"()")
+	})
+	redact := func(raw []byte) ([]byte, bool, error) {
+		if !strings.Contains(string(raw), secret) {
+			return raw, false, nil
+		}
+		return []byte(strings.ReplaceAll(string(raw), secret, "[purged]")), true, nil
+	}
+	_, err := app.judgments.RedactRecords(ctx, "default", redact, true)
+	if err == nil {
+		t.Fatal("a judgment record the purge could not redact is not reported")
+	}
+	receipt := purgehttp.Receipt{Actor: "keeper", Warnings: []string{"Some records outside the notebook could not be cleaned: judgment records: " + err.Error()}}
+	for _, warning := range app.purge.ReceiptFor("keeper", receipt).Warnings {
+		for _, word := range strings.Fields(warning) {
+			if strings.Trim(word, ".,;:") != "" && strings.Trim(word, "0123456789") == "" {
+				t.Fatalf("the Owner is told a number: %q", warning)
+			}
+		}
+	}
+	if admin := strings.Join(app.purge.ReceiptFor("admin", receipt).Warnings, "\n"); !strings.Contains(admin, "1 judgment records could not be redacted and may still quote the content") {
+		t.Fatalf("the Admin is not told how many: %q", admin)
+	}
+}

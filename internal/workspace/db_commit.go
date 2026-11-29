@@ -142,6 +142,9 @@ func (n *dbNotebook) applyChanges(ctx context.Context, base, summary string, cha
 	if op, ok := ctx.Value(operationKey{}).(operationIdentity); ok {
 		cs.OperationID, cs.RequestID = op.ID, op.Request
 	}
+	if inc, ok := ctx.Value(incarnationKey{}).(int64); ok {
+		cs.ExpectIncarnation = &inc
+	}
 	if key, ok := ctx.Value(captureMutationKey{}).(string); ok {
 		// A filing commits only while its receipt is in flight, so an abort
 		// that settled it on another gateway fences this commit.

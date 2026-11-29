@@ -107,6 +107,9 @@ type judgmentJob struct {
 	// already applied to its notes and paths.
 	Current  *judgmentJobWork      `json:"current,omitempty"`
 	Advances []organizationAdvance `json:"advances,omitempty"`
+	// Fence is the purge of the notebook that last redacted the job
+	// (job_purge.go), or the notebook's purge fence when it was prepared.
+	Fence string `json:"fence,omitempty"`
 }
 
 func jobName(id string) string { return "jobs/" + id + ".json" }
@@ -258,6 +261,11 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 		return empty, ctx.Err()
 	}
 	defer func() { <-s.judgmentState.prepare }()
+	// Before the notes, so a purge of the notebook meanwhile refuses the job.
+	fence, err := s.judgmentState.purgeFence(project)
+	if err != nil {
+		return empty, err
+	}
 	job, err := buildJudgmentJob(ctx, store, input, changed, known)
 	if err != nil {
 		return empty, err
@@ -265,6 +273,7 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 	if input.ExpectedWork != nil && *input.ExpectedWork != len(job.Work) {
 		return empty, errConsistencyWorkChanged
 	}
+	job.Fence = fence
 	job.Version = judgmentJobVersion
 	job.ID = id
 	job.RequestHash = requestHash
@@ -516,7 +525,9 @@ func (s *Service) judgmentJobControl(w http.ResponseWriter, r *http.Request) {
 			webcore.Fail(w, err)
 			return
 		}
-		s.launchJudgmentJob(id, true)
+		if launched, ok := s.launchJudgmentJob(id, true); ok {
+			job = launched
+		}
 	}
 	webcore.JSON(w, publicJudgmentJob(job))
 }
@@ -524,13 +535,45 @@ func (s *Service) judgmentJobControl(w http.ResponseWriter, r *http.Request) {
 // judgmentBatch is how long one run of a review lasts before it yields.
 const judgmentBatch = 2 * time.Minute
 
+// retryWork records a new attempt for work not yet judged, as Continue does,
+// so a retry never repeats an attempt the ledger may hold.
+func retryWork(work *judgmentJobWork) {
+	if work.Verdict != "" {
+		return
+	}
+	work.Attempt++
+	if a := work.Organization; a != nil && a.Answers == nil {
+		a.Attempted = false
+	}
+}
+
 // One durable review advances at a time. Provider concurrency alone would still
 // allow every queued review to load its full pinned source set into memory.
-func (s *Service) launchJudgmentJob(id string, explicit bool) {
+// It returns the job as it stored it, when it changed the job.
+func (s *Service) launchJudgmentJob(id string, explicit bool) (launched judgmentJob, ok bool) {
 	s.judgmentState.mu.Lock()
 	defer s.judgmentState.mu.Unlock()
-	if s.judgmentState.closed || s.judgmentState.active["job:"+id] != nil || s.outgoing.Paused() {
-		return
+	if s.judgmentState.closed || s.outgoing.Paused() {
+		return launched, false
+	}
+	if s.judgmentState.active["job:"+id] != nil {
+		if explicit {
+			// A runner a purge stopped may still be waiting for its paid call:
+			// the job is queued instead, and runs once that runner leaves, as its
+			// gateway then launches the next queued job.
+			queued, err := s.judgmentState.updateJob(id, func(job *judgmentJob) error {
+				if job.Cancelled || job.State != "paused" {
+					return errJudgmentJobIdle
+				}
+				if job.Cursor < len(job.Work) {
+					retryWork(&job.Work[job.Cursor])
+				}
+				job.State, job.UpdatedAt = "queued", chat.Now()
+				return nil
+			})
+			return queued, err == nil
+		}
+		return launched, false
 	}
 	busy := false
 	for key := range s.judgmentState.active {
@@ -540,11 +583,8 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 		if job.Cancelled || job.State == "completed" || job.State == "failed" || !explicit && job.State != "queued" {
 			return errJudgmentJobIdle
 		}
-		if explicit && job.State != "queued" && job.Cursor < len(job.Work) && job.Work[job.Cursor].Verdict == "" {
-			job.Work[job.Cursor].Attempt++
-			if a := job.Work[job.Cursor].Organization; a != nil && a.Answers == nil {
-				a.Attempted = false
-			}
+		if explicit && job.State != "queued" && job.Cursor < len(job.Work) {
+			retryWork(&job.Work[job.Cursor])
 		}
 		job.State = "running"
 		if busy {
@@ -553,8 +593,11 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 		job.UpdatedAt = chat.Now()
 		return nil
 	})
-	if err != nil || busy {
-		return
+	if err != nil {
+		return launched, false
+	}
+	if busy {
+		return job, true
 	}
 	ctx, cancel := context.WithTimeout(s.judgmentState.ctx, judgmentBatch)
 	key := "job:" + id
@@ -571,6 +614,7 @@ func (s *Service) launchJudgmentJob(id string, explicit bool) {
 		}()
 		s.runJudgmentJob(ctx, job)
 	}()
+	return job, true
 }
 
 // launchNextJudgmentJob starts the longest-waiting queued job unless one runs on

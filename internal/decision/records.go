@@ -154,6 +154,19 @@ func (t Tx) Read(name string, value any) error {
 	return nil
 }
 
+// ReadHeld is Read holding the named record's lock shared until the
+// transaction ends, so a writer of that record waits for this transaction,
+// and this one, started after the writer, reads what it wrote.
+func (t Tx) ReadHeld(name string, value any) error {
+	if !recordName(name) {
+		return ErrStorage
+	}
+	if _, err := t.tx.Exec(t.ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended('jev-record ' || $2 || ' ' || $1, 0))`, t.records.db.Org, name); err != nil {
+		return ErrStorage
+	}
+	return t.Read(name, value)
+}
+
 // Write is Records.Write in the transaction. Only the record Change named is
 // locked: write another only where every writer of it holds that lock.
 func (t Tx) Write(name string, value any) error {
@@ -278,7 +291,12 @@ func (j *Records) ListWith(prefix, kind string, fields map[string]any, limit int
 // that writes, so it fences the write: a write whose connection drops is
 // never committed.
 func (j *Records) locked(name string, write func(context.Context, pgx.Tx) error) error {
-	ctx, cancel := recordContext()
+	return j.lockedIn(context.Background(), name, write)
+}
+
+// lockedIn is locked within parent, which may end it sooner.
+func (j *Records) lockedIn(parent context.Context, name string, write func(context.Context, pgx.Tx) error) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, j.db.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('jev-record ' || $2 || ' ' || $1, 0))`, j.db.Org, name); err != nil {

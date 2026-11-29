@@ -326,8 +326,50 @@ change (a checkpoint, Continue or cancellation) writes its notes and work as
 its plan and the rest as a version-3 record, in one transaction. Earlier
 releases cannot read version-3 jobs, and their job lists and notifications fail
 on one: do not downgrade against this data. Job retention and notebook purge
-treat a plan as part of its job; a purge redacts both under the job record's
-lock, so a version-2 job converting meanwhile is redacted whichever runs first. Plans and results survive restart and belong
+treat a plan as part of its job; a purge redacts a job, its plan and its
+results under the job record's lock, so a version-2 job converting meanwhile
+is redacted whichever runs first, and recomputes a redacted result's
+checksum, so the job still discloses it. The job and its plan are redacted
+in one transaction, its results after it in batches of 64, each its own
+transaction under the job's lock, so its transactions stay small however many
+results it has. A record the redaction refuses, or whose transaction fails,
+is left as it is, and when a job's own transaction fails its results are
+not redacted either, as its runner could still write them; after three
+failed transactions in a row, or at its deadline, the purge stops, leaving
+the records it did not check as they are. Such records may still quote the
+content, and the receipt says so, telling only an instance Admin how many.
+The first transaction stops the job: it records the purge as the
+job's `fence` and, when the job was queued or running, pauses one a person
+started with a message that says so; an automatic one is queued to run
+again by itself, with a new attempt for its unfinished comparison, when the
+notes it reads are as the purge left them, as nothing automatic resumes a
+paused job, and otherwise fails, so the notebook's next automatic check
+starts a new one. A job paused already stays paused and keeps its message,
+followed once by a note of the purge, and a job prepared since the purge
+moved the notebook's fence is left as it is.
+Every write by work that holds the job as it read it before (a run's
+checkpoints and results, a reconciled organization action) runs under that
+lock and is refused once the fence moved, so a write is either redacted with
+the job or refused; a runner takes the refusal as a cancellation, and the
+status check before each paid attempt and after its response sees the fence
+too, so a comparison in flight keeps its usage in the ledger but not its
+outcome. Undo and dismissal change the notes or the suppressed actions only
+while the run's fence and the notebook's history are the ones they read,
+and answer a conflict otherwise; an Undo's notes commit only to the
+incarnation of the history it read, which a purge's rewrite ends under the
+notebook's write lock. What they did is recorded on the results as stored,
+which the purge may have redacted, and only over the action as they read
+it; when a purge stopped the run between an Undo's commit and that record,
+it records only that the action is undone, without the revision or the
+Trash notes it held from before, so a purge between the two neither loses
+that record nor brings erased text back. A job prepared
+from the notebook before the purge and stored after it is refused: preparing
+a job reads the notebook's fence, `purges/{digest}.json`, before the notes,
+storing it holds that fence shared, and the purge writes it before it lists
+the notebook's records. Continue resumes a paused job while its sources are
+as they were, without buying its finished comparisons again, and queues it
+when the runner the purge stopped is still finishing its paid call on the
+same gateway; a job whose sources the purge changed needs a new review. Plans and results survive restart and belong
 in a database restore. The shared usage ledger remains independently
 authoritative for attempted remote calls, including unknown costs.
 

@@ -104,10 +104,14 @@ func (s *Service) InvalidateOrganizationJobs() error {
 	return s.invalidateOrganizationJobs(func(judgmentJob) bool { return true })
 }
 
-// RedactRecords redacts a notebook's judgment records, or counts what it would
-// change when write is false.
+// RedactRecords redacts a notebook's judgment records, stopping the judgment
+// work that read them before, or counts what it would change when write is
+// false.
 func (s *Service) RedactRecords(ctx context.Context, notebook string, redact func([]byte) ([]byte, bool, error), write bool) (int, error) {
-	return s.judgmentState.records.RedactNotebook(ctx, notebook, redact, write)
+	if !write {
+		return s.judgmentState.records.RedactNotebook(ctx, notebook, redact, false)
+	}
+	return s.purgeJudgmentRecords(ctx, notebook, redact)
 }
 
 // OwnsJob reports whether user owns the stored job.

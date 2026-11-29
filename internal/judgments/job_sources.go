@@ -241,6 +241,12 @@ func validateJudgmentSources(ctx context.Context, store *workspace.Store, job ju
 	if err != nil {
 		return err
 	}
+	return validateJudgmentSourcesIn(ctx, store, job, snapshot)
+}
+
+// validateJudgmentSourcesIn is validateJudgmentSources against snapshot, the
+// store's active notes as read.
+func validateJudgmentSourcesIn(ctx context.Context, store *workspace.Store, job judgmentJob, snapshot workspace.Snapshot) error {
 	if judgmentInventory(snapshot) != job.Inventory {
 		return workspace.ErrConflict
 	}
