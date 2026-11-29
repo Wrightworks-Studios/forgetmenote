@@ -291,7 +291,12 @@ func (j *Records) ListWith(prefix, kind string, fields map[string]any, limit int
 // that writes, so it fences the write: a write whose connection drops is
 // never committed.
 func (j *Records) locked(name string, write func(context.Context, pgx.Tx) error) error {
-	ctx, cancel := recordContext()
+	return j.lockedIn(context.Background(), name, write)
+}
+
+// lockedIn is locked within parent, which may end it sooner.
+func (j *Records) lockedIn(parent context.Context, name string, write func(context.Context, pgx.Tx) error) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, j.db.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('jev-record ' || $2 || ' ' || $1, 0))`, j.db.Org, name); err != nil {

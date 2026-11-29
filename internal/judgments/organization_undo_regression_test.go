@@ -50,7 +50,7 @@ func TestOrganizerUndoLargeRunIgnoresUnrelatedLaterReceipts(t *testing.T) {
 	first.Result = &result
 	first.Status = "applied"
 	record := judgmentJobResult{ID: auth.Digest(job.ID + "0"), Kind: job.Work[0].Kind, Status: "applied", Evidence: evidence, Details: organizationDetails(first)}
-	if err = app.saveOrganizationResult(job, 0, nil, record); err != nil {
+	if err = app.saveOrganizationResult(job, 0, record); err != nil {
 		t.Fatal(err)
 	}
 	// Seed the already-undone independent activity rows directly. The only live
@@ -64,7 +64,7 @@ func TestOrganizerUndoLargeRunIgnoresUnrelatedLaterReceipts(t *testing.T) {
 		action.Undo = &workspace.OrganizationUndo{ID: action.Request.ID, Action: *action.Request, Actor: account.ID, Executor: account.ID, Revision: result.Revision}
 		action.UndoRevision = result.Revision
 		record = judgmentJobResult{ID: auth.Digest(job.ID + fmt.Sprint(i)), Kind: job.Work[i].Kind, Status: "undone", Evidence: []knowledge.JudgmentEvidence{{Path: action.Path}}, Details: organizationDetails(action)}
-		if err = app.saveOrganizationResult(job, i, nil, record); err != nil {
+		if err = app.saveOrganizationResult(job, i, record); err != nil {
 			t.Fatal(err)
 		}
 	}

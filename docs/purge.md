@@ -192,14 +192,24 @@ One purge, holding the notebook's write lock:
    them. A record that cannot be redacted and still read is left as it was,
    and the receipt says how many. Revisions those records cite are mapped to
    the new IDs wherever they appear. Judgment reviews and organization runs
-   of the notebook are paused, with a message saying the purge stopped them,
-   whichever gateway runs them: what such a run read before the purge, a
-   comparison it was paying for, a finding it was about to file or the
-   outcome of an action it applied, is refused rather than written, so it
-   cannot bring the content back, and a review prepared from the notebook
-   before the purge is refused when it would be stored. A comparison under
-   way keeps its usage in the accounting. Continue resumes a paused review
-   while the notes it reads are as they were; otherwise start a new one. The bundles the gateway that runs the
+   of the notebook that were queued or running, on whichever gateway, are
+   stopped: one a person started is paused, with a message saying the purge
+   stopped it; an automatic one is queued to run again by itself when the
+   purge left the notes it reads as they were, and otherwise fails, so the
+   notebook's next automatic check starts a new one from the notebook as the
+   purge left it; one paused already stays paused and keeps its message. What such a run read before the purge, a comparison it
+   was paying for, a finding it was about to file or the outcome of an action
+   it applied, is refused rather than written, so it cannot bring the content
+   back, and a review prepared from the notebook before the purge is refused
+   when it would be stored. A comparison under way keeps its usage in the
+   accounting. Continue resumes a paused review while the notes it reads are
+   as they were; otherwise start a new one. An organization Undo or dismissal
+   that a purge meets either does nothing and asks you to reload the run, or
+   is recorded as done; an Undo never changes notes a purge rewrote after it
+   read them. A judgment record a purge cannot redact, for example while the
+   database fails, or does not check before its deadline, is left as it is
+   and may still quote the content; the receipt says so, and only an Admin is
+   told how many. The bundles the gateway that runs the
    purge is preparing or sending, for browser backup downloads and bundle
    exports, are deleted from its disk; another gateway's are deleted when
    its request ends, and a stopped gateway's when it next starts. A backup
@@ -390,8 +400,12 @@ not do. Then:
   `.git`), `collaboration/`, `captures/` and `write-journal.json`. Re-take or
   delete every complete backup of the data directory that included them.
 - If the receipt warns that records outside the notebook could not all be
-  cleaned, run the same text purge again as an Admin: a plan that finds the
-  text only in those records redacts them.
+  cleaned, those records are left as they are and may still quote the
+  content. The notebook no longer holds
+  the content, so an Owner's plan cannot find them again, and a note or
+  versions purge cannot be planned again; an instance Admin who still has
+  the erased text can find them with a text purge of it, as an Admin's plan
+  searches those records for the text itself.
 - With several gateways, the purge rebuilds the export itself only when the
   gateway that runs it also runs the notebooks' Git export; otherwise its
   receipt says the export was not rebuilt, and the gateway that runs the

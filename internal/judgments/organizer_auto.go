@@ -101,8 +101,10 @@ func (s *Service) scanOrganizationNotebook(ctx context.Context, project string, 
 	// The snapshot and generation make scheduling idempotent even if saving the
 	// observation fails. A committed organizer action advances only its own paths.
 	key, _ := json.Marshal([]any{o.Generation, current})
-	input := JobInput{Kind: "organize", OperationID: "automatic-organize-" + auth.Digest(string(key)), Organization: &organizationInput{Mode: "apply", Scope: "all", Policy: o.Policy}}
-	job, err := s.createOrganizationJob(ctx, o.Owner, project, input, true, changed)
+	job, err := afterPurgeFailures("automatic-organize-"+auth.Digest(string(key)), func(op string) (judgmentJob, error) {
+		input := JobInput{Kind: "organize", OperationID: op, Organization: &organizationInput{Mode: "apply", Scope: "all", Policy: o.Policy}}
+		return s.createOrganizationJob(ctx, o.Owner, project, input, true, changed)
+	})
 	if err != nil {
 		return
 	}

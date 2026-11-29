@@ -554,9 +554,9 @@ func (s *Service) ReceiptFor(user string, receipt Receipt) Receipt {
 }
 
 // unredactedCount matches what chat.RedactProject and decision.RedactNotebook
-// say of the records they could not redact: how many of everyone's records
-// quoted the content, which only an Admin is told.
-var unredactedCount = regexp.MustCompile(`\b\d+ (chat transcripts|judgment records) cannot be redacted and are left as they are`)
+// say of the records they could not redact or did not check: how many of
+// everyone's records may quote the content, which only an Admin is told.
+var unredactedCount = regexp.MustCompile(`\b\d+ (chat transcripts|judgment records) (cannot be redacted and are left as they are|could not be redacted and may still quote the content|were not checked and may still quote the content|were not checked and are not counted)`)
 
 // withoutRecordCounts returns warnings with those counts replaced by a
 // sentence without a number.
@@ -566,7 +566,7 @@ func withoutRecordCounts(warnings []string) []string {
 	}
 	out := make([]string, len(warnings))
 	for i, warning := range warnings {
-		out[i] = unredactedCount.ReplaceAllString(warning, "some $1, perhaps other people's, cannot be redacted and are left as they are; only an instance Admin is told how many")
+		out[i] = unredactedCount.ReplaceAllString(warning, "some $1, perhaps other people's, $2; only an instance Admin is told how many")
 	}
 	return out
 }

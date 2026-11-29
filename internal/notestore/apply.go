@@ -54,6 +54,10 @@ type ChangeSet struct {
 	// revision commits: one settled meanwhile (SettleReceipt) fails the
 	// change set with a ConflictError.
 	Pending *ReceiptKey
+	// ExpectIncarnation, when set, is the incarnation of the history the
+	// change was decided from: a purge since, which starts a new one under
+	// the head's row lock, fails the change set with a ConflictError.
+	ExpectIncarnation *int64
 }
 
 // A ReceiptKey names an operation's receipt.
@@ -151,6 +155,9 @@ func (n *Notebook) Apply(ctx context.Context, cs ChangeSet) (CommitResult, error
 		head, inc, err := lockHead(ctx, tx, org, n.id)
 		if err != nil {
 			return err
+		}
+		if cs.ExpectIncarnation != nil && *cs.ExpectIncarnation != inc {
+			return &ConflictError{Reason: "the notebook was purged since the change was decided"}
 		}
 		if cs.OperationID != "" {
 			r, found, err := readReceipt(ctx, tx, org, n.id, commitReceipt, cs.OperationID)
