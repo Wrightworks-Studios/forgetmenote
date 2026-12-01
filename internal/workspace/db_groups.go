@@ -355,7 +355,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 		}
 		if a.Kind == "move" {
 			body := string(MarkdownBody(doc.Content))
-			if strings.Contains(body, "[[") || strings.Contains(body, "<a ") || strings.Contains(body, "<img ") {
+			if !IsArtifact(a.Path) && (strings.Contains(body, "[[") || strings.Contains(body, "<a ") || strings.Contains(body, "<img ")) {
 				return OrganizationResult{}, errors.New("unsupported outgoing references require manual relocation")
 			}
 			folder := path.Dir(a.Target)
@@ -424,7 +424,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 			}
 			addTrashMove(renames, changes, a.Path, trashed.Path)
 		}
-		// Read every committed Markdown path, including excluded and locked
+		// Read every committed note, including excluded and locked
 		// backlinks. Required out-of-scope repairs reject the whole action.
 		// Notes in the Trash are outside every scope: a move updates their
 		// links on a best-effort basis below, and a duplicate leaves them,
@@ -432,7 +432,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 		err := n.forEachCommittedContent(ctx, doc.Revision, func(p string) bool {
 			return IsNote(p) && p != a.Path && !IsTrash(p)
 		}, func(p string, content []byte) error {
-			if unsupportedReference(content, a.Path) {
+			if !IsArtifact(p) && unsupportedReference(content, a.Path) {
 				return fmt.Errorf("unresolved backlink in %s", p)
 			}
 			after := rewriteLinks(content, p, p, a.Path, a.Target)
@@ -467,7 +467,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 			// Incoming fragment links are safe only when the complete
 			// heading-bearing body is identical; a semantic duplicate
 			// judgment alone cannot prove anchors.
-			if a.Kind == "duplicate" && strings.Contains(string(content), "#") && !bytes.Equal(MarkdownBody(doc.Content), MarkdownBody(docs[a.Target].Content)) {
+			if a.Kind == "duplicate" && organizationFragmentBacklink(content, p, a.Path, a.Target) && !bytes.Equal(MarkdownBody(doc.Content), MarkdownBody(docs[a.Target].Content)) {
 				return errors.New("fragment references require identical retained headings and body")
 			}
 			changes[p] = after

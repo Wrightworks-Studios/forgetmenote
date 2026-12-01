@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"path"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/html"
 )
@@ -26,13 +27,27 @@ type artifactText struct {
 // Read static text without running the document. Token offsets let a duplicate
 // replace its identity without serializing or otherwise changing the HTML.
 func readArtifact(raw []byte) (artifactText, error) {
-	return scanArtifact(raw, nil, nil)
+	return scanArtifact(raw, nil)
 }
 
-func scanArtifact(raw []byte, link func(html.Token, int, int, int), visible func(int, int)) (artifactText, error) {
+func scanArtifact(raw []byte, link func(html.Token, int, int, int)) (artifactText, error) {
 	var out artifactText
 	var title, body strings.Builder
 	var skip string
+	var skipDepth int
+	var separator rune
+	// Keep inline words together and separate rows and paragraphs, so a
+	// visible table becomes citable text with its labels and values intact.
+	boundary := func(tag string) {
+		switch tag {
+		case "address", "article", "aside", "blockquote", "br", "caption", "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "tr", "ul":
+			separator = '\n'
+		case "td", "th":
+			if separator == 0 {
+				separator = ' '
+			}
+		}
+	}
 	inTitle := false
 	tokens := html.NewTokenizer(bytes.NewReader(raw))
 	offset := 0
@@ -43,16 +58,20 @@ func scanArtifact(raw []byte, link func(html.Token, int, int, int), visible func
 		switch kind {
 		case html.ErrorToken:
 			out.title = strings.Join(strings.Fields(title.String()), " ")
-			out.text = strings.Join(strings.Fields(body.String()), " ")
+			out.text = body.String()
 			return out, nil
 		case html.StartTagToken, html.SelfClosingTagToken:
 			t := tokens.Token()
 			if skip != "" {
+				if t.Data == skip {
+					skipDepth++
+				}
 				continue
 			}
+			boundary(t.Data)
 			switch t.Data {
 			case "script", "style", "template", "noscript":
-				skip = t.Data
+				skip, skipDepth = t.Data, 1
 			case "a", "fmn-embed":
 				if link != nil {
 					for i, a := range t.Attr {
@@ -91,9 +110,16 @@ func scanArtifact(raw []byte, link func(html.Token, int, int, int), visible func
 			}
 		case html.EndTagToken:
 			name, _ := tokens.TagName()
-			if string(name) == skip {
-				skip = ""
+			if skip != "" {
+				if string(name) == skip {
+					skipDepth--
+					if skipDepth == 0 {
+						skip = ""
+					}
+				}
+				continue
 			}
+			boundary(string(name))
 			if string(name) == "title" {
 				inTitle = false
 			}
@@ -101,15 +127,23 @@ func scanArtifact(raw []byte, link func(html.Token, int, int, int), visible func
 			if skip != "" {
 				continue
 			}
-			if visible != nil {
-				visible(start, offset)
-			}
 			if inTitle {
 				title.Write(tokens.Text())
 				continue
 			}
-			body.WriteByte(' ')
-			body.Write(tokens.Text())
+			for _, r := range string(tokens.Text()) {
+				if unicode.IsSpace(r) {
+					if separator == 0 {
+						separator = ' '
+					}
+					continue
+				}
+				if separator != 0 && body.Len() != 0 {
+					body.WriteRune(separator)
+				}
+				separator = 0
+				body.WriteRune(r)
+			}
 		}
 	}
 }
@@ -166,24 +200,15 @@ func noteExtension(p string) string { return path.Ext(p) }
 // ArtifactLinks lists notebook navigation and embed destinations in source order.
 func ArtifactLinks(raw []byte) []string {
 	var links []string
-	scanArtifact(raw, func(t html.Token, i, _, _ int) { links = append(links, t.Attr[i].Val) }, nil)
+	scanArtifact(raw, func(t html.Token, i, _, _ int) { links = append(links, t.Attr[i].Val) })
 	return links
 }
 
-// ArtifactHiddenRanges leaves only contiguous, citable spans of static text.
-func ArtifactHiddenRanges(raw []byte) [][2]int {
-	var hidden [][2]int
-	last := 0
-	scanArtifact(raw, nil, func(start, end int) {
-		if last < start {
-			hidden = append(hidden, [2]int{last, start})
-		}
-		last = end
-	})
-	if last < len(raw) {
-		hidden = append(hidden, [2]int{last, len(raw)})
-	}
-	return hidden
+// ArtifactPassageText is the visible text of a pinned HTML document. Both
+// passage splitting and citation display use offsets in this text.
+func ArtifactPassageText(content []byte) string {
+	a, _ := readArtifact(content)
+	return strings.TrimSpace(a.title + "\n\n" + a.text)
 }
 
 func SearchableNoteText(p, content string) string {
@@ -206,7 +231,7 @@ func rewriteArtifactLinks(raw []byte, oldNote, newNote, from, to string) []byte 
 		t.Attr[i].Val = value
 		out.WriteString(t.String())
 		last = end
-	}, nil)
+	})
 	if last == 0 {
 		return raw
 	}
@@ -285,7 +310,7 @@ func DocumentRangeExcerpts(p string, raw []byte, ranges [][2]int, query string) 
 	}
 	result := make([]string, len(ranges))
 	for i, bounds := range ranges {
-		result[i] = plainSearchExcerpt(html.UnescapeString(string(raw[bounds[0]:bounds[1]])), query)
+		result[i] = plainSearchExcerpt(string(raw[bounds[0]:bounds[1]]), query)
 	}
 	return result
 }

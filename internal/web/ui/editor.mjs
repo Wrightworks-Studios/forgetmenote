@@ -1,6 +1,6 @@
 import {isArtifact,isNote} from './artifact-path.mjs';
 export function noteTitle(note) {
-  const filename=(note.path || '').split('/').pop().replace(/\.md$/i,'');
+  const filename=(note.path || '').split('/').pop().replace(/\.(?:md|html)$/i,'');
   return note.metadata?.title || note.title || (filename === 'index' ? 'Overview' : filename);
 }
 
@@ -44,6 +44,13 @@ export function resolveLink(source, href) {
     }
   }
   return { path: parts.join("/"), hash };
+}
+
+export function citationTarget(source, href) {
+  const link = resolveLink(source, href);
+  if (!link) return null;
+  const revision = new URLSearchParams(href.split("#")[0].split("?")[1] || "").get("fmn-rev");
+  return revision && /^[a-f0-9]{40}$/.test(revision) ? { ...link, revision } : link;
 }
 
 export function notebookLink(href, origin=globalThis.location?.origin) {

@@ -3,12 +3,13 @@ package knowledge
 import (
 	"context"
 	"forgetmenote/internal/workspace"
+	"path"
 	"strings"
 )
 
-func trashID(path string) string {
-	if workspace.IsTrash(path) {
-		return strings.TrimSuffix(strings.TrimPrefix(path, "Trash/"), ".md")
+func trashID(p string) string {
+	if workspace.IsTrash(p) {
+		return strings.TrimSuffix(strings.TrimPrefix(p, "Trash/"), path.Ext(p))
 	}
 	return ""
 }

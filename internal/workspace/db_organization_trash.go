@@ -321,7 +321,7 @@ func (n *dbNotebook) planTrashLinks(ctx context.Context, revision string, origin
 		after := rewriteLinks(content, p, p, from, to)
 		// A link the rewriter does not recognise leaves the content as it
 		// was; only the parsed destinations show it reaches from.
-		unsupported := trashUnsupportedReference(content, from)
+		unsupported := !IsArtifact(p) && trashUnsupportedReference(content, from)
 		unsafe := verifyLinkTargets(content, after, p, p, from, to, ignore) != nil
 		if bytes.Equal(after, content) && !unsupported && !unsafe {
 			return

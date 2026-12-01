@@ -158,8 +158,8 @@ func (d artifactDataset) bind(filters map[string]any) (map[string]any, error) {
 
 func (s *Server) artifactData(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Path, Revision, Name string
-		Filters              map[string]any
+		Path, Revision, Name  string
+		Filters, EmbedFilters map[string]any
 	}
 	if !decode(w, r, &in) {
 		return
@@ -189,7 +189,16 @@ func (s *Server) artifactData(w http.ResponseWriter, r *http.Request) {
 		fail(w, webcore.Invalid(err.Error()))
 		return
 	}
-	args, err := d.bind(in.Filters)
+	filters := make(map[string]any, len(d.Filters))
+	for name := range d.Filters {
+		if value, ok := in.EmbedFilters[name]; ok {
+			filters[name] = value
+		}
+	}
+	for name, value := range in.Filters {
+		filters[name] = value
+	}
+	args, err := d.bind(filters)
 	if err != nil {
 		fail(w, webcore.Invalid(err.Error()))
 		return

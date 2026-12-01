@@ -256,3 +256,39 @@ func TestOrganizationUndoRefusesUnreadableReceipt(t *testing.T) {
 		t.Fatal("receipt read failure deleted the note", e)
 	}
 }
+
+func TestOrganizationMovesArtifactWithIncomingAndOutgoingLinks(t *testing.T) {
+	s := newTestStore(t)
+	ctx := organizationTestContext()
+	orgSave(t, s, "charts/guide.md", "# Guide")
+	orgSave(t, s, "charts/trend.html", `<a href="guide.md">Guide</a>`)
+	orgSave(t, s, "dest/index.md", "# Destination")
+	orgSave(t, s, "dashboard.html", `<fmn-embed src="charts/trend.html"></fmn-embed><a href="charts/guide.md">Guide</a>`)
+	a := OrganizationAction{ID: "run:move", Kind: "move", Path: "charts/trend.html", Target: "dest/trend.html", Sources: []MutationSource{orgSource(t, s, "charts/trend.html")}, Allowed: []string{"charts/trend.html", "dashboard.html"}, Folders: []string{"dest"}}
+	if _, err := s.Organize(ctx, a, true); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{"dashboard.html": "dest/trend.html", "dest/trend.html": "../charts/guide.md"} {
+		d, err := s.Read(ctx, p, "")
+		if err != nil || !strings.Contains(string(d.Content), want) {
+			t.Fatalf("%s: %s %v", p, d.Content, err)
+		}
+	}
+}
+
+func TestOrganizationMergesDuplicateLinkedFromStyledArtifact(t *testing.T) {
+	s := newTestStore(t)
+	ctx := organizationTestContext()
+	orgSave(t, s, "first.md", "# Summary\nNew wording.")
+	orgSave(t, s, "second.md", "# Summary\nOld wording.")
+	const source = `<style>p{color:#333}</style><a href="second.md">Summary</a>`
+	orgSave(t, s, "dashboard.html", source)
+	a := OrganizationAction{ID: "run:merge", Kind: "duplicate", Path: "second.md", Target: "first.md", Sources: []MutationSource{orgSource(t, s, "second.md"), orgSource(t, s, "first.md")}, Allowed: []string{"second.md", "dashboard.html"}}
+	if _, err := s.Organize(ctx, a, true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Read(ctx, "dashboard.html", "")
+	if err != nil || string(got.Content) != strings.Replace(source, "second.md", "first.md", 1) {
+		t.Fatal(string(got.Content), err)
+	}
+}

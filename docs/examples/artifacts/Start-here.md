@@ -1,6 +1,6 @@
 # Using the shared artifacts
 
-Open [Weekly delivery](weekly.html) or [Monthly delivery](monthly.html). Both dashboards embed the same [delivery chart](delivery-chart.html). Its bars show counts of completed deliveries by channel over the requested number of days. The chart labels its data source and shows when a live read completed. Sample counts are illustrative.
+Open [Weekly delivery](weekly.html) or [Monthly delivery](monthly.html). Both dashboards embed the same [delivery chart](delivery-chart.html). Its bars show counts of completed deliveries by channel over the requested number of days. The chart labels its data source and shows when a live read completed. Press **Refresh** in Read mode for a new reading. Sample counts are illustrative.
 
 In **New note**, choose **HTML artifact**. Give the note a title in its HTML source, then choose **Embed artifact** to insert the chart. Set the embed's `filters` attribute to `'{"days":7}'` or `'{"days":30}'`. Choose **Note link** for a link to a definition or another dashboard. Save and switch to Read to see the result. **Open original** takes you to the chart. **Context → References** lists references visible to you.
 

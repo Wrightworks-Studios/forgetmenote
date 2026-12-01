@@ -99,7 +99,7 @@ var revision = regexp.MustCompile(`^[a-f0-9]{40}$`)
 // far; the caller deletes the notebook.
 func ImportBundle(ctx context.Context, nb *notestore.Notebook, r io.Reader, l Limits) (notestore.Head, error) {
 	if l.Allowed == nil || l.IsNote == nil || l.NoteID == nil {
-		return notestore.Head{}, errors.New("gitexport: a bundle import needs Limits.Allowed and Limits.NoteID")
+		return notestore.Head{}, errors.New("gitexport: a bundle import needs Limits.Allowed, Limits.IsNote and Limits.NoteID")
 	}
 	if l.BundleBytes <= 0 {
 		l.BundleBytes = int64(capacity.BundleBytes.Limit())

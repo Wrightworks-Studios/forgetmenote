@@ -293,6 +293,12 @@ test('an HTML dashboard embeds a chart, links to its original and edits its sour
   await expect(page).toHaveURL(/note=charts%2Fsummary.html/);
   await page.locator('#mode').click();
   await expect(page.getByRole('textbox', {name: 'HTML content'})).toContainText('Summary chart');
+  await fillSource(page, '<nav><a href="chart.html">Chart link</a></nav><script>hiddenPreviewText</script>');
+  await page.locator('#mode').click();
+  await expect(page.locator('#preview')).toContainText('Unsaved preview');
+  await expect(page.locator('#preview')).toContainText('Chart link');
+  await expect(page.locator('#preview')).not.toContainText('hiddenPreviewText');
+  await expect(page.locator('#preview a, #preview iframe')).toHaveCount(0);
 });
 
 test('the starter dashboards share one chart and independently select weekly and monthly data', async ({page}) => {
@@ -349,7 +355,7 @@ test('the HTML editor creates a shared draft and inserts reusable notebook refer
   ).toBeVisible();
 });
 
-test('a visible dashboard follows a changed chart and preserves a pinned embed', async ({page}) => {
+test('a dashboard reads charts on open and Refresh, preserving a relative revision pin', async ({page}) => {
   const old = await api('/p/default/api/note', {
     path: 'chart.html',
     content: '<title>Series</title><p>First reading</p>',
@@ -358,21 +364,26 @@ test('a visible dashboard follows a changed chart and preserves a pinned embed',
   await api('/p/default/api/note', {
     path: 'compare.html',
     content:
-      '<title>Compare</title><fmn-embed src="chart.html"></fmn-embed><fmn-embed src="/?project=default&amp;note=chart.html&amp;revision=' +
+      '<title>Compare</title><fmn-embed src="chart.html"></fmn-embed><fmn-embed src="/chart.html?fmn-rev=' +
       old.revision +
       '"></fmn-embed>',
     revision: ''
   });
   await login(page);
+  await page.clock.install();
   await page.goto(origin + '/?project=default&note=compare.html');
   const shell = page.frameLocator('iframe[title="HTML artifact"]');
   const charts = shell.locator('iframe[title="Series"]');
-  await expect(charts).toHaveCount(2);
+  await expect(charts.first().contentFrame().locator('p')).toHaveText('First reading');
+  await expect(charts.last().contentFrame().locator('p')).toHaveText('First reading');
   await api('/p/default/api/note', {
     path: 'chart.html',
     content: '<title>Series</title><p>Second reading</p>',
     revision: old.revision
   });
-  await expect(charts.first().contentFrame().locator('p')).toHaveText('Second reading', {timeout: 25000});
+  await page.clock.fastForward('05:01');
+  await expect(charts.first().contentFrame().locator('p')).toHaveText('First reading');
+  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(charts.first().contentFrame().locator('p')).toHaveText('Second reading');
   await expect(charts.last().contentFrame().locator('p')).toHaveText('First reading');
 });

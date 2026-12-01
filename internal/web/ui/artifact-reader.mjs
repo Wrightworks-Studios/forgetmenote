@@ -1,10 +1,10 @@
 import {post, request, notebookPath} from './request.mjs';
-import {resolveLink} from './editor.mjs';
+import {citationTarget} from './editor.mjs';
 import {isArtifact, isNote} from './artifact-path.mjs';
 import {answerView} from './view-frames.mjs';
 
 function targetFor(project, path, href) {
-  const target = resolveLink(path, href);
+  const target = citationTarget(path, href);
   if (!target || target.external || (!isNote(target.path) && !target.noteId)) throw Error('Choose a notebook note.');
   return {
     project: target.project || project,
@@ -15,7 +15,7 @@ function targetFor(project, path, href) {
   };
 }
 
-function draftPreview(root, source) {
+function draftPreview(root, source, privateDraft) {
   // Parse in an inert template. Only static text and familiar layout elements
   // enter the preview. No private URL or active element leaves this document.
   const template = document.createElement('template');
@@ -26,6 +26,7 @@ function draftPreview(root, source) {
       ' '
     )
   );
+  const hidden = new Set(['script', 'style', 'template', 'noscript', 'title', 'iframe', 'object']);
   function copy(parent, into, depth) {
     if (depth > 64) return;
     for (const child of parent.childNodes) {
@@ -34,21 +35,23 @@ function draftPreview(root, source) {
         const el = document.createElement(child.localName);
         copy(child, el, depth + 1);
         into.append(el);
+      } else if (child.nodeType === Node.ELEMENT_NODE && !hidden.has(child.localName)) {
+        copy(child, into, depth + 1);
       }
     }
   }
   copy(template.content, output, 0);
   const message = document.createElement('p');
-  message.textContent = 'Private preview · Save to run scripts and load data.';
+  message.textContent = (privateDraft ? 'Private preview' : 'Unsaved preview') + ' · Save to run scripts and load data.';
   root.replaceChildren(message, output);
 }
 
 // One trusted layout document owns all the sandboxed frames in this artifact.
 // It can frame only this instance, independent of the surrounding reader's
 // video policy. An embedded chart and its parent cannot read each other's DOM.
-export function renderArtifact(root, {project, path, revision, source, openNote}) {
+export function renderArtifact(root, {project, path, revision, source, openNote, privateDraft = false}) {
   if (!revision) {
-    draftPreview(root, source);
+    draftPreview(root, source, privateDraft);
     return;
   }
   const refresh = document.createElement('button'),
@@ -66,9 +69,6 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
     states = new Set();
   let doc,
     top,
-    observer,
-    timer,
-    refreshing = false,
     onScreen = false;
   const active = () => shell.isConnected && root.contains(shell);
   const visible = () => active() && onScreen && !document.hidden;
@@ -127,9 +127,6 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
         ancestors: [...ancestors, key]
       });
     }
-    const interval = Number(parsed.content.querySelector('meta[name="fmn-refresh-seconds"]')?.content);
-    state.interval = Number.isFinite(interval) && interval > 0 ? Math.max(60, interval) * 1000 : 0;
-    state.loadedAt = Date.now();
     frame.src =
       notebookPath(note.project) + '/api/view?' + new URLSearchParams({path: note.path, revision: note.revision});
     box.prepend(frame);
@@ -177,7 +174,6 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
           });
         }
       );
-      if (!ref.revision) slot.child.head = Promise.resolve(child.revision);
     } catch (error) {
       if (states.has(state)) slot.el.textContent = error.status === 403 ? 'Artifact unavailable.' : error.message;
     }
@@ -211,7 +207,8 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
           path: state.path,
           revision: state.revision,
           name: args.name,
-          filters: {...state.filters, ...args.filters}
+          embedFilters: state.filters,
+          filters: args.filters
         },
         {signal: state.controller.signal}
       );
@@ -225,12 +222,6 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
       if (!navigator.userActivation.isActive) throw Error('Select a note link to open it.');
       await openNote(targetFor(state.project, state.path, args.href));
       return true;
-    }
-    if (name.startsWith('notes.')) {
-      state.head ??= request(notebookPath(state.project) + '/api/status', {
-        signal: state.controller.signal
-      }).then(status => status.revision);
-      await state.head;
     }
     return answerView(state, name, args);
   }
@@ -275,52 +266,6 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
     status.textContent = '';
     top = load({project, path, revision, content: source}, doc.body, [], {});
   };
-  async function check() {
-    if (!active()) {
-      clearInterval(timer);
-      observer?.disconnect();
-      intersection.disconnect();
-      remove(top);
-      return;
-    }
-    if (!visible() || refreshing) return;
-    if (!top) {
-      reload();
-      return;
-    }
-    refreshing = true;
-    try {
-      const heads = new Map();
-      for (const state of [...states]) {
-        if (state.interval && Date.now() - state.loadedAt >= state.interval) {
-          reload();
-          return;
-        }
-        if (state.head) {
-          if (!heads.has(state.project)) {
-            const latest = await request(notebookPath(state.project) + '/api/status', {
-              signal: state.controller.signal
-            });
-            heads.set(state.project, latest.revision);
-          }
-          if (states.has(state) && heads.get(state.project) !== (await state.head)) {
-            reload();
-            return;
-          }
-        }
-      }
-    } catch (error) {
-      if (active() && error.name !== 'AbortError') {
-        if (error.status === 404) reload();
-        else {
-          remove(top);
-          status.textContent = 'Artifact data unavailable.';
-        }
-      }
-    } finally {
-      refreshing = false;
-    }
-  }
   const intersection = new IntersectionObserver(entries => {
     onScreen = entries.some(entry => entry.isIntersecting);
     if (visible() && doc && !top) reload();
@@ -330,12 +275,16 @@ export function renderArtifact(root, {project, path, revision, source, openNote}
     doc = shell.contentDocument;
     doc.body.style.margin = '0';
     shell.contentWindow.addEventListener('message', connect);
-    observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       shell.style.height = Math.max(60, doc.body.scrollHeight) + 'px';
     });
     observer.observe(doc.body);
     intersection.observe(shell);
-    timer = setInterval(check, 15000);
+    shell.contentWindow.addEventListener('pagehide', () => {
+      intersection.disconnect();
+      observer.disconnect();
+      remove(top);
+    }, {once: true});
   };
   refresh.onclick = reload;
   root.replaceChildren(refresh, status, shell);

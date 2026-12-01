@@ -25,6 +25,12 @@ func DisplayExcerpts(content []byte, passages []Passage, query string) ([]string
 			return nil, errors.New("display source differs from cited passage")
 		}
 	}
+	// Artifact passage offsets refer to static visible text. The note hash
+	// above still authenticates the complete original revision.
+	displaySource := content
+	if workspace.IsArtifact(passages[0].Path) {
+		displaySource = []byte(workspace.ArtifactPassageText(content))
+	}
 	if len(content) > 64<<10 {
 		ranges := make([][2]int, len(passages))
 		available := make([]bool, len(passages))
@@ -33,13 +39,13 @@ func DisplayExcerpts(content []byte, passages []Passage, query string) ([]string
 				continue
 			}
 			text := []byte(p.Text)
-			start := bytes.Index(content, text)
-			if start >= 0 && start == bytes.LastIndex(content, text) {
+			start := bytes.Index(displaySource, text)
+			if start >= 0 && start == bytes.LastIndex(displaySource, text) {
 				ranges[i] = [2]int{start, start + len(text)}
 				available[i] = true
 			}
 		}
-		out := workspace.DocumentRangeExcerpts(passages[0].Path, content, ranges, query)
+		out := workspace.DocumentRangeExcerpts(passages[0].Path, displaySource, ranges, query)
 		for i, ok := range available {
 			if !ok {
 				out[i] = workspace.UnavailableExcerpt
@@ -108,7 +114,7 @@ func DisplayExcerpts(content []byte, passages []Passage, query string) ([]string
 			return nil, errors.New("display passage differs from cited note")
 		}
 	}
-	return workspace.DocumentRangeExcerpts(passages[0].Path, content, ranges, query), nil
+	return workspace.DocumentRangeExcerpts(passages[0].Path, displaySource, ranges, query), nil
 }
 
 // Git's supported object formats hash the same canonical blob framing. This

@@ -3,16 +3,10 @@ import {closeSettingsPage} from './settings-pages.mjs';
 import {openDialog} from './overlay.mjs';
 import {feedback} from './feedback.mjs';
 import {originalURL} from './sources.mjs';
-import { resolveLink } from "./editor.mjs";
+import { citationTarget } from "./editor.mjs";
 import {$,installHTML,contentElement,element as el,actionButton,keepTyped} from './dom.mjs';
 import {notebookPath,assetURL} from './request.mjs';
 import {moduleOn} from './state.mjs';
-function citationTarget(source, href) {
-  const link = resolveLink(source, href);
-  if (!link) return null;
-  const revision = new URLSearchParams(href.split("#")[0].split("?")[1] || "").get("fmn-rev");
-  return revision && /^[a-f0-9]{40}$/.test(revision) ? { ...link, revision } : link;
-}
 function lineDiff(before, after) {
   const a = before.split("\n"), b = after.split("\n");
   if (a.length * b.length > 25e4) return [...a.map((text) => ({ kind: "removed", text })), ...b.map((text) => ({ kind: "added", text }))];

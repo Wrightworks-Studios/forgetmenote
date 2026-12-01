@@ -121,7 +121,7 @@ func TestArtifactEmbedsAreBacklinksAndCodeIsNotAPassage(t *testing.T) {
 			if strings.Contains(p.Text, "internalQuery") {
 				t.Fatal(p)
 			}
-			found = found || p.Text == "Actual series"
+			found = found || strings.Contains(p.Text, "Actual series")
 		}
 	}
 	if !found {

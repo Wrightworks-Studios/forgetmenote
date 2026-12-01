@@ -37,6 +37,7 @@ func TestArtifactDatasetReadsAsViewer(t *testing.T) {
 	app.dataConnections = manager
 	source := `<title>Summary</title>
 <script type="application/json" data-fmn-dataset>{"name":"delivery","connection":"metrics","operation":"read","arguments":{"days":{"$filter":"days"}},"filters":{"days":[7,30]}}</script>
+<script type="application/json" data-fmn-dataset>{"name":"fixed","connection":"metrics","operation":"read","arguments":{"days":30}}</script>
 <script type="application/json" data-fmn-dataset>{"name":"change","connection":"metrics","operation":"change","arguments":{}}</script>`
 	note, err := store.Save(t.Context(), "summary.html", []byte(source), "", "owner")
 	if err != nil {
@@ -51,9 +52,9 @@ func TestArtifactDatasetReadsAsViewer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := func(name string, days int, want int) {
+	read := func(name string, filters map[string]any, want int) {
 		t.Helper()
-		body, _ := json.Marshal(map[string]any{"path": "summary.html", "revision": note.Revision, "name": name, "filters": map[string]any{"days": days}})
+		body, _ := json.Marshal(map[string]any{"path": "summary.html", "revision": note.Revision, "name": name, "filters": filters, "embedFilters": map[string]any{"days": 30, "title": "Monthly"}})
 		if name == "change" {
 			body, _ = json.Marshal(map[string]any{"path": "summary.html", "revision": note.Revision, "name": name})
 		}
@@ -73,16 +74,18 @@ func TestArtifactDatasetReadsAsViewer(t *testing.T) {
 	if _, err := store.Save(t.Context(), "summary.html", []byte("<title>Edited</title>"), note.Revision, "owner"); err != nil {
 		t.Fatal(err)
 	}
-	read("delivery", 30, 200)
-	read("delivery", 90, 400)
-	read("undeclared", 30, 400)
-	read("change", 0, 403)
+	read("delivery", nil, 200)
+	read("fixed", nil, 200)
+	read("delivery", map[string]any{"title": "Weekly"}, 400)
+	read("delivery", map[string]any{"days": 90}, 400)
+	read("undeclared", nil, 400)
+	read("change", nil, 403)
 	grant.Users = map[string][]string{}
 	if _, err := app.catalog.SetConnectionAccess(catalog.Bootstrap, grant); err != nil {
 		t.Fatal(err)
 	}
-	read("delivery", 30, 403)
-	if calls.Load() != 1 {
+	read("delivery", nil, 403)
+	if calls.Load() != 2 {
 		t.Fatalf("upstream calls: %d", calls.Load())
 	}
 }
