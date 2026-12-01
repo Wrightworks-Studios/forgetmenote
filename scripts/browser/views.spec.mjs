@@ -1,3 +1,4 @@
+import {checkArtifactAppearance} from './artifact-appearance.mjs';
 import {readFile} from 'node:fs/promises';
 import {editorText, fillSource} from './editor-text.mjs';
 import {test, expect} from '@playwright/test';
@@ -391,80 +392,7 @@ test('a dashboard reads charts on open and Refresh, preserving a relative revisi
   await expect(charts.last().contentFrame().locator('p')).toHaveText('First reading');
 });
 
-test('HTML dashboards and embedded charts follow reader appearance and preserve authored styles', async ({page}) => {
-  await api('/p/default/api/note', {
-    path: 'appearance-chart.html',
-    revision: '',
-    content:
-      '<title>Plot</title><style>.series {color:rebeccapurple; font-family:monospace}</style><p class="series">Series A</p><button>Details</button><output></output><script>document.addEventListener("fmn-appearancechange", () => document.querySelector("output").textContent = document.documentElement.dataset.fmnTheme)</script>'
-  });
-  await api('/p/default/api/note', {
-    path: 'appearance.html',
-    revision: '',
-    content:
-      '<title>Report</title><h1>Report</h1><a href="appearance-chart.html">Chart</a><fmn-embed src="appearance-chart.html"></fmn-embed>'
-  });
-  await page.emulateMedia({colorScheme: 'light'});
-  await login(page);
-  await page.goto(origin + '/?project=default&note=appearance.html');
-  const shell = page.frameLocator('iframe[title="HTML artifact"]');
-  const report = shell.frameLocator('iframe[title="appearance.html"]');
-  const chart = shell.frameLocator('iframe[title="Plot"]');
-  const open = shell.getByRole('link', {name: 'Open original'});
-  await expect(open).toBeVisible();
-  // Use the actual reader settings while the frames are still on screen.
-  await page.locator('#account-actions-toggle').click();
-  await page.locator('#account-open').click();
-  await page.locator('#reading-font').selectOption('onest');
-  await page.locator('#font-size').selectOption('22px');
-  for (const [theme, scheme] of [
-    ['dark', 'dark'],
-    ['parchment', 'light'],
-    ['light', 'light']
-  ]) {
-    await page.locator('#theme input[value=' + theme + ']').check();
-    const palette = await page.evaluate(() => {
-      const color = name => {
-        const probe = document.createElement('span');
-        probe.style.color = 'var(--' + name + ')';
-        document.body.append(probe);
-        const result = getComputedStyle(probe).color;
-        probe.remove();
-        return result;
-      };
-      return {text: color('text'), paper: color('surface'), accent: color('accent')};
-    });
-    for (const frame of [report, chart]) {
-      await expect(frame.locator('body')).toHaveCSS('background-color', palette.paper);
-      await expect(frame.locator('body')).toHaveCSS('color', palette.text);
-      await expect(frame.locator('body')).toHaveCSS('font-family', /Onest/);
-      await expect(frame.locator('body')).toHaveCSS('font-size', '22px');
-      await expect(frame.locator('html')).toHaveCSS('color-scheme', scheme);
-    }
-    await expect(report.locator('a')).toHaveCSS('color', palette.accent);
-    await expect(shell.locator('a')).toHaveCSS('color', palette.accent);
-    await expect(chart.locator('output')).toHaveText(theme);
-    await expect(chart.locator('.series')).toHaveCSS('color', 'rgb(102, 51, 153)');
-    await expect(chart.locator('.series')).toHaveCSS('font-family', 'monospace');
-  }
-  await page.locator('#reading-font').selectOption('serif');
-  await page.keyboard.press('Escape');
-  await expect(open).toBeVisible();
-  await expect(chart.locator('body')).toHaveCSS('font-family', /Source Serif 4/);
-  await expect
-    .poll(() =>
-      chart.locator('body').evaluate(async el => {
-        const faces = await el.ownerDocument.fonts.load('italic 18px "Source Serif 4"');
-        return faces.some(face => face.status === 'loaded');
-      })
-    )
-    .toBe(true);
-  await expect
-    .poll(() =>
-      report.locator('body').evaluate(async el => {
-        const faces = await el.ownerDocument.fonts.load('18px Onest');
-        return faces.some(face => face.status === 'loaded');
-      })
-    )
-    .toBe(true);
-});
+test(
+  'HTML dashboards and embedded charts follow reader appearance and preserve authored styles',
+  checkArtifactAppearance
+);

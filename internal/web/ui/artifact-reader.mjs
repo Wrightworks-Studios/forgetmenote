@@ -2,7 +2,7 @@ import {post, request, notebookPath} from './request.mjs';
 import {citationTarget} from './editor.mjs';
 import {isArtifact, isNote} from './artifact-path.mjs';
 import {answerView} from './view-frames.mjs';
-import {readerAppearance, readerFonts} from './artifact-appearance.mjs';
+import {installShellFont, readerAppearance, readerFonts} from './artifact-appearance.mjs';
 
 function targetFor(project, path, href) {
   const target = citationTarget(path, href);
@@ -296,7 +296,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       for (const state of states) state.port?.postMessage({appearance});
     };
     applyAppearance();
-    for (const face of document.fonts) doc.fonts.add(face);
+    installShellFont(doc).catch(() => {}); // The chrome can use its system sans fallback.
     const preferences = new MutationObserver(applyAppearance);
     preferences.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-reading-font', 'style']});
     preferences.observe(document.body, {attributes: true, attributeFilter: ['class', 'style']});

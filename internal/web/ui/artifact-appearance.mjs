@@ -4,12 +4,13 @@ import serif from './fonts/SourceSerif4-Roman.woff2';
 import italic from './fonts/SourceSerif4-Italic.woff2';
 
 export function readerAppearance(reader) {
-  const style = getComputedStyle(reader);
+  const style = getComputedStyle(document.documentElement);
   const tokens = {};
   for (const name of ['bg', 'surface', 'text', 'muted', 'border', 'accent', 'ui-font', 'reading-font', 'brand-font']) {
     tokens[name] = style.getPropertyValue('--' + name).trim();
   }
-  tokens['reading-size'] = reader.matches('.prose') ? style.fontSize : style.getPropertyValue('--reading-size').trim();
+  tokens['reading-size'] = reader.matches('.prose') && document.body.classList.contains('focus-mode')
+    ? getComputedStyle(reader).fontSize : style.getPropertyValue('--reading-size').trim();
   tokens['color-scheme'] = style.colorScheme;
   return {theme: document.documentElement.dataset.theme, tokens};
 }
@@ -32,4 +33,12 @@ export function readerFonts() {
     return [];
   });
   return fonts;
+}
+
+export async function installShellFont(doc) {
+  const ui = (await readerFonts()).find(font => font.family === 'Onest');
+  if (ui && doc.defaultView) {
+    const face = new FontFace(ui.family, await ui.file.arrayBuffer(), {weight: '100 900'});
+    doc.fonts.add(face);
+  }
 }
