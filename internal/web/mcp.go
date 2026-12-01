@@ -92,7 +92,7 @@ func (s *Server) mcpHandler() http.Handler {
 		return result.Entries, err
 	})
 	addProjectTool(s, server, "read_note", "Read a note and revision in one project. Use its current revision to save. Optional revision reads history.", "read", s.readNote)
-	addProjectTool(s, server, "save_note", "Create or update a Markdown (.md) or complete HTML artifact (.html) note with a local Git commit. Requires Edit access. Read first and pass the revision; empty revision is only for a new note. Reconcile conflicts with the user; never blindly overwrite.", "edit", s.saveNote)
+	addProjectTool(s, server, "save_note", "Create or update a Markdown (.md) or complete HTML artifact (.html) note with a local Git commit. Requires Edit access. Read first and pass the revision. An empty revision is only for a new note. Reconcile conflicts with the user. Saved HTML runs in the sandboxed notebook reader. Reuse charts with <fmn-embed>, add show-link for an optional source link, and use the reader’s Open in new tab action for the whole note.", "edit", s.saveNote)
 	addAction(s, server, &mcp.Tool{Name: "note_locks", Description: "Read project locks. A path returns locks applying to that note or folder, including inherited locks. Omit path to list all project locks. Owners and Admins can change locks with set_note_lock.", Annotations: readOnly}, func(ctx context.Context, in struct {
 		Project string `json:"project"`
 		Path    string `json:"path,omitempty"`

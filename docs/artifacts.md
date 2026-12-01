@@ -37,6 +37,8 @@ Theme-specific artwork can select the root by its `data-fmn-theme` value (`light
 
 **Note link** and **Embed artifact** insert notebook links, including stable identities when available. Relative note paths also work. An embed's optional `filters` JSON supplies values to its chart. A link with a revision shows that version of the chart's source. Each chart reads live data as the person viewing it. Directly linking a child does the same access check as opening it in a dashboard.
 
+The saved artifact’s **Open in new tab** action opens the whole note in the notebook reader. Embeds display their content without a link by default. To give readers a separate link to an embedded chart, add `show-link` to that embed, for example `<fmn-embed src="chart.html" show-link></fmn-embed>`. Its **Open original in new tab** link opens the chart and preserves any pinned revision.
+
 **Add dataset** inserts an inert JSON declaration based on the reader's available read-only operations. This declaration belongs to the saved revision. Use the actual operation name, schema and metric definition from discovery. The chart reads its named dataset and can handle a denied, empty or partial result in its own UI.
 
 ```html
