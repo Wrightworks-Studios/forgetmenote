@@ -117,3 +117,11 @@ body.comments-open #main { margin-right: 0; }
 #github-attribution-form input[type="email"] { width: 100%; }
 #github-attribution-form input[type="checkbox"] { width: auto; margin-right: 6px; }
 #account-status { font-size: var(--text-small); }
+
+body.artifact-standalone { display: block; }
+body.artifact-standalone > :not(#main,dialog),
+body.artifact-standalone #main > :not(#document,#feedback-tray,dialog),
+body.artifact-standalone #document > :not(#preview) { display: none !important; }
+body.artifact-standalone #main, body.artifact-standalone #preview { width: 100%; max-width: none; margin: 0; padding: 0; }
+body.artifact-standalone .note-view-bar { padding-inline: .75rem; }
+dialog[aria-label="Review shared data"] pre { max-height: 36vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

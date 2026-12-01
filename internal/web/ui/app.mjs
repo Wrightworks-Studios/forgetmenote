@@ -33,6 +33,8 @@ import {enhanceTables} from './tables.mjs';
 import {$,installHTML,contentElement} from './dom.mjs';
 import {isArtifact,isNote} from './artifact-path.mjs';
 import {openArtifactDataset} from './artifact-dataset.mjs';
+import {mountArtifactPreview, insertArtifactSnippet} from './artifact-editor.mjs';
+import {openStandalone} from './artifact-standalone.mjs';
 import {renderArtifact} from './artifact-reader.mjs';
 import {renderViews} from './view-frames.mjs';
 import {request as api,post,notebookPath,assetURL} from './request.mjs';
@@ -294,6 +296,7 @@ async function startLive(target,recovered=null) {
 }
 const noteEditor = new MarkdownEditor({
   artifact:()=>isArtifact(current?.path),
+  artifactPreview:(host,editor)=>mountArtifactPreview({host,editor,url:currentNotebook()+"/api/view/preview"}),
   host:$("editing"),root:$("note-editor"),pane:$("rendered-pane"),toolbar:$("formatting-tools"),hint:$("editor-hint"),
   visualButton:$("format-visual"),sourceButton:$("format-source"),splitButton:$("format-split"),
   commentSelection:()=>noteContext.startPassageComment(noteEditor.commentAnchor()),
@@ -432,6 +435,7 @@ addEventListener("pagehide",settleDraft);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")settleDraft();});
 function setMode(value) {
   editing = value;
+  $("artifact-snippet").hidden = !isArtifact(current?.path);
   $("artifact-embed").hidden = !isArtifact(current?.path);
   $("formatting-expand").hidden = isArtifact(current?.path);
   $("artifact-data").hidden = !isArtifact(current?.path) || !moduleOn(user,'data-connections');
@@ -476,9 +480,9 @@ function followEditorLink({href,wiki:name}) {
 }
 // `saved` is the note revision the HTML renders; without it the HTML is a
 // draft. A held draft's video links get no player (videosHeld).
-function showHTML(html, privatePreview=false, saved=null, held=privatePreview) {
+function showHTML(html, privatePreview=false, saved=null, held=privatePreview, historical=false) {
   if (isArtifact(current?.path)) {
-    renderArtifact($("preview"), {project:project.id,path:current.path,revision:saved?.revision,source:saved?.content ?? noteEditor.value,noteURL:routeURL({note:current.path}),privateDraft:privatePreview,openNote:openNotebookReference});
+    renderArtifact($("preview"), {project:project.id,path:current.path,revision:saved?.revision,source:saved?.content ?? noteEditor.value,noteURL:routeURL({note:current.path,revision:saved && (historical || saved.revision!==current.revision)?saved.revision:undefined}),authorityGeneration:project.authorityGeneration,editable:!historical && canEdit() && saved?.revision===current.revision,privateDraft:privatePreview,openNote:openNotebookReference});
     noteContext.previewRendered();
     return;
   }
@@ -930,7 +934,7 @@ const {smallScreen}=layout;
 const connection=initConnection({api,getContext,notice,onStatus:v=>{wiki.revisionChanged(v.revision);knowledge.refreshReview();}});
 const versions=initHistory({api,notice,state,getContext,noteView,noteEditor,dirty,canManage,canEdit,beginNavigation,setMode,remember,preview,countWords,
  retireView:()=>{++previewID;stopLive();},
- showRevision:old=>{showHTML(old.html,false,old);properties.showCover(old.metadata,old.revision);sourceBrowser.render({...old,editable:false});},
+ showRevision:old=>{showHTML(old.html,false,old,false,true);properties.showCover(old.metadata,old.revision);sourceBrowser.render({...old,editable:false});},
  openPurge:options=>purge.open(options)});
 const noteContext=initNoteContext({api,post,notice,getContext,noteEditor,setMode,dirty,canManage,canEdit,beginWrite,
  endWrite:()=>{saving=false;},refreshStatus:()=>connection.check(),references:(...args)=>knowledge.references(...args),onRoute:()=>appState.update({route:location.href}),
@@ -944,6 +948,7 @@ const protection=initProtection({api,post,getContext,canManage,dirty,beginWrite,
  restoreMode:()=>setMode(editing),openNote,refresh:()=>refreshNotebook()});
 const fileActions=initFileActions({api,post,notice,getContext,noteView,noteEditor,canManage,canEdit,dirty,beginWrite,endWrite:()=>{saving=false;},refresh:()=>refreshNotebook(),
  draftPaths:prefix=>browserDrafts.paths(prefix),classifyNote:properties.classifyNote,classifyFolder:properties.classifyFolder,moveToTrash:path=>trash.move(path),openProtection:node=>protection.open(node),openPurge:node=>purge.open({path:node.path}),openNote,openFolder});
+$("artifact-snippet").onchange=event=>{insertArtifactSnippet(noteEditor,event.target.value);event.target.value="";};
 $("artifact-embed").onclick=()=>notebookLinks.open(true);
 $("artifact-data").onclick=()=>{
   const note=current;
@@ -1133,6 +1138,11 @@ async function initialize() {
   renderProjects();
   $("admin-open").hidden = !user.admin;
   settings.initialize(user);
+  if(initialQuery.get("artifact")==="1"){
+    const selected=projects.find(p=>p.id===initialQuery.get("project"));
+    await openStandalone($("preview"),selected,initialQuery,canEdit(selected));
+    return;
+  }
   await restoreRoute(initialQuery);
   await restoreSearchRoute(initialQuery);
   routingReady=true;$("settings-open").disabled=!project;appState.update({route:location.href});
@@ -1393,6 +1403,7 @@ for(const button of document.querySelectorAll("[data-collection]"))button.onclic
  return openFolder("",true,selected!=="notes" && selected===collection?"notes":selected);
 };
 window.addEventListener("popstate",async event=>{
+ if(document.body.classList.contains('artifact-standalone'))return;
  const previous=currentRoute,query=new URLSearchParams(location.search),restoration={};
  // History installs several intermediate views; retain only the departing view,
  // before those installs collapse its layout, and never a pending restoration.

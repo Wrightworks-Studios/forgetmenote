@@ -21,7 +21,7 @@ func TestPackagesAreScopedPortableAndAllowlisted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.ID == two.ID || one.Version != "0.3.8" {
+	if one.ID == two.ID || one.Version != "0.3.10" {
 		t.Fatal(one, two)
 	}
 	renamed, _ := New(one.Origin, "Renamed instance")
@@ -38,7 +38,7 @@ func TestPackagesAreScopedPortableAndAllowlisted(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"assets/icon.png", "instance.json", "README.md"}
+			want := []string{"assets/icon.png", "instance.json", "README.md", "skills/port-artifact/SKILL.md"}
 			switch client {
 			case "codex":
 				want = append(want, "skills/workspace/SKILL.md", ".mcp.json", "plugin.json", "mcp.json", ".codex-plugin/plugin.json", "install.py")
@@ -355,11 +355,21 @@ func TestInstallerLifecyclePreservesOtherInstancesAndConfiguration(t *testing.T)
 	}
 	// A downloaded upgrade changes only this instance's package.
 	installed := filepath.Join(home, ".codex/plugins", one.ID)
-	// Upgrade the actually deployed 0.2.1 layout, which had no image asset.
+	// An existing companion may have only the original workspace skill.
+	legacy := readMap(t, filepath.Join(installed, "instance.json"))
+	legacy["version"] = "0.3.8"
+	writeJSON(t, filepath.Join(installed, "instance.json"), legacy)
+	if err := os.Remove(filepath.Join(installed, "skills/port-artifact/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	run("install", true)
+	// The deployed 0.2.1 layout also had no image asset.
+	if err := os.Remove(filepath.Join(installed, "skills/port-artifact/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(installed, "assets/icon.png")); err != nil {
 		t.Fatal(err)
 	}
-	legacy := readMap(t, filepath.Join(installed, "instance.json"))
 	legacy["version"] = "0.2.1"
 	writeJSON(t, filepath.Join(installed, "instance.json"), legacy)
 	os.WriteFile(filepath.Join(installed, "README.md"), []byte("old version"), 0600)
@@ -614,7 +624,7 @@ func TestAntigravityInstallerLifecyclePreservesOtherPluginsAndConfig(t *testing.
 	run(source, "install", true)
 	run(source, "install", true)
 	installed := filepath.Join(configDir, "plugins", one.ID)
-	for _, rel := range []string{"plugin.json", "mcp_config.json", "skills/forgetmenote-workspace/SKILL.md", "hooks.json", "hooks/memory.sh", "assets/icon.png", "instance.json", "README.md", "install.py"} {
+	for _, rel := range []string{"plugin.json", "mcp_config.json", "skills/forgetmenote-workspace/SKILL.md", "skills/port-artifact/SKILL.md", "hooks.json", "hooks/memory.sh", "assets/icon.png", "instance.json", "README.md", "install.py"} {
 		if _, err := os.Stat(filepath.Join(installed, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("missing installed file %s: %v", rel, err)
 		}

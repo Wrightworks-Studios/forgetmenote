@@ -76,3 +76,22 @@ func TestReusableArtifactMoveAndRestore(t *testing.T) {
 		}
 	}
 }
+
+func TestDataNoteMovePreservesDashboardBinding(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	const dataPath = "metrics/snapshot.md"
+	const dashboard = `<link rel="fmn-data" data-name="metrics" href="metrics/snapshot.md"><link rel="stylesheet" href="metrics/snapshot.md">`
+	orgSave(t, s, dataPath, "# Snapshot")
+	note, err := s.Save(ctx, "desk.html", []byte(dashboard), "", "editor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Move(ctx, dataPath, "reports/approved.md", note.Revision, "editor"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Read(ctx, "desk.html", "")
+	if err != nil || string(d.Content) != strings.Replace(dashboard, dataPath, "reports/approved.md", 1) {
+		t.Fatalf("dashboard binding after move: %s, %v", d.Content, err)
+	}
+}

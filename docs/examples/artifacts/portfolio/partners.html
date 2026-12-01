@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Partner portfolio</title>
+    <link rel="fmn-data" data-name="metrics" href="snapshot.md" />
+  </head>
+  <body>
+    <h2 id="heading">Portfolio</h2>
+    <p id="period"></p>
+    <div id="results"></div>
+    <script>
+      let snapshot,
+        route = {};
+      function show() {
+        if (!snapshot) return;
+        const selected = route.view === 'partners' && snapshot.partners.find((p) => p.id === route.item);
+        heading.textContent = selected ? selected.name : route.view === 'partners' ? 'Partners' : 'Portfolio';
+        period.textContent = snapshot.period + ' · ' + snapshot.source;
+        results.replaceChildren();
+        for (const partner of selected ? [selected] : snapshot.partners) {
+          const line = document.createElement('p'),
+            link = document.createElement('button');
+          link.textContent = partner.name;
+          link.onclick = () => fmn.route.go('partners', partner.id);
+          line.append(link, ' · ' + partner.deliveries + ' deliveries');
+          results.append(line);
+        }
+      }
+      document.addEventListener('fmn-routechange', (e) => {
+        route = e.detail;
+        show();
+      });
+      Promise.all([fmn.shared.read('metrics'), fmn.route.current()])
+        .then(([data, current]) => {
+          snapshot = data.value;
+          route = current;
+          show();
+        })
+        .catch((error) => {
+          results.textContent = error.message;
+        });
+    </script>
+  </body>
+</html>

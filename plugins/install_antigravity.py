@@ -13,6 +13,7 @@ BASE_FILES = {
     "plugin.json",
     "mcp_config.json",
     "skills/forgetmenote-workspace/SKILL.md",
+    "skills/port-artifact/SKILL.md",
     "instance.json",
     "README.md",
     "install.py",
