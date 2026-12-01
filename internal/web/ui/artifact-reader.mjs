@@ -56,7 +56,7 @@ function draftPreview(root, source, privateDraft) {
 // One trusted layout document owns all the sandboxed frames in this artifact.
 // It can frame only this instance, independent of the surrounding reader's
 // video policy. An embedded chart and its parent cannot read each other's DOM.
-export function renderArtifact(root, {project, path, revision, source, noteURL, openNote, privateDraft = false, editable = false, standalone = false}) {
+export function renderArtifact(root, {project, path, revision, source, noteURL, openNote, privateDraft = false, editable = false, standalone = false, authorityGeneration = 0}) {
   if (!revision) {
     draftPreview(root, source, privateDraft);
     return;
@@ -141,6 +141,7 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
       slots: [],
       bindings:new Map(),
       writable,
+      authorityGeneration,
       calls: 0,
       windowStart: Date.now(),
       controller: new AbortController()
@@ -240,7 +241,7 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
   async function call(state, name, args) {
     if (name === 'route.current') return state.project===project ? route : {view:'',item:''};
     if (name === 'route.go') {
-      if (state.project!==project || doc.activeElement!==state.frame || !navigator.userActivation.isActive || !validPart(args.view) || !validPart(args.item))
+      if (state.project!==project || !state.frame.getClientRects().length || !navigator.userActivation.isActive || !validPart(args.view) || !validPart(args.item))
         throw Error('Choose a dashboard section.');
       if(args.view!==route.view || args.item!==route.item) {
         applyRoute({view:args.view,item:args.item});
@@ -250,13 +251,13 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
     }
     if (name === 'shared.read') return sharedArtifactData(state,state.bindings.get(args.name),args,false,state.writable);
     if (name === 'shared.save') {
-      if (reviewing || doc.activeElement!==state.frame || !visible()) throw Error('Select the change to review it.');
+      if (reviewing || !state.frame.getClientRects().length || !visible()) throw Error('Select the change to review it.');
       reviewing = true;
       try { return await sharedArtifactData(state,state.bindings.get(args.name),args,true,state.writable); }
       finally { reviewing = false; }
     }
     if (name === 'file.download') {
-      if (doc.activeElement!==state.frame || !navigator.userActivation.isActive || !/^[a-z0-9_-]{1,80}\.(csv|json)$/i.test(args.name) ||
+      if (!state.frame.getClientRects().length || !navigator.userActivation.isActive || !/^[a-z0-9_-]{1,80}\.(csv|json)$/i.test(args.name) ||
           typeof args.text!=='string' || args.text.length>2*1024*1024) throw Error('Choose a CSV or JSON file to download.');
       const url=URL.createObjectURL(new Blob([args.text],{type:'application/octet-stream'}));
       const link=element('a',undefined,{href:url,download:args.name});

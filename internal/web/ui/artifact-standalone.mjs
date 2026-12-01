@@ -26,6 +26,7 @@ export async function openStandalone(root, notebook, query, canEdit) {
     noteURL: ref.url,
     editable: canEdit && !ref.revision,
     standalone: true,
+    authorityGeneration: notebook.authorityGeneration,
     openNote: async (note) => location.assign((await resolve(note)).url)
   });
 }

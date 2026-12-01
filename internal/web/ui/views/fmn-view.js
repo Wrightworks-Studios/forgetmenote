@@ -29,6 +29,12 @@
       send({id, call: name, args});
     });
   }
+  // The browser tracks transient activation in each sandbox. A sibling may
+  // keep DOM focus while a pointer activates a control in another frame.
+  function userCall(name,args) {
+    if (!navigator.userActivation.isActive) return Promise.reject(new Error('Choose a dashboard control first.'));
+    return call(name,args);
+  }
   function report() {
     const measured = Math.ceil(document.documentElement.getBoundingClientRect().height);
     if (framed && measured !== height) send({resize: (height = measured)});
@@ -108,9 +114,9 @@
     value: Object.freeze({
       ...(artifact
         ? {
-            route: Object.freeze({current:()=>call('route.current',{}),go:(view,item='')=>call('route.go',{view,item})}),
-            shared: Object.freeze({read:name=>call('shared.read',{name}),save:(name,revision,value)=>call('shared.save',{name,revision,value})}),
-            files: Object.freeze({download:(name,text)=>call('file.download',{name,text})}),
+            route: Object.freeze({current:()=>call('route.current',{}),go:(view,item='')=>userCall('route.go',{view,item})}),
+            shared: Object.freeze({read:name=>call('shared.read',{name}),save:(name,revision,value)=>userCall('shared.save',{name,revision,value})}),
+            files: Object.freeze({download:(name,text)=>userCall('file.download',{name,text})}),
             filters: () => call('artifact.filters', {}),
             data: Object.freeze({
               read: (name, filters = {}) => call('data.read', {name, filters})

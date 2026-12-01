@@ -64,11 +64,11 @@ export async function sharedArtifactData(state, binding, args, saving, editable)
   const {value, start, length} = dataBlock(doc.content);
   if (!saving) return {value, revision: doc.revision, editable: canWrite};
   const next = JSON.stringify(args.value, null, 2);
-  if (!next || next.length > 1024 * 1024) throw Error('Choose up to 1 MiB of JSON data.');
+  if (!next || new Blob([next]).size > 1024 * 1024) throw Error('Choose up to 1 MiB of JSON data.');
   const proposed = JSON.parse(next);
   if (signal.aborted || !(await review(state.project, doc.path, value, proposed, signal)))
     throw Error('Change canceled.');
   const content = doc.content.slice(0, start) + next + '\n' + doc.content.slice(start + length);
-  const saved = await post(base, {path: doc.path, revision: doc.revision, content}, {signal});
+  const saved = await post(base, {path: doc.path, revision: doc.revision, requireCheckpoint: true, authorityGeneration: state.authorityGeneration, content}, {signal});
   return {value: proposed, revision: saved.revision, editable: true};
 }

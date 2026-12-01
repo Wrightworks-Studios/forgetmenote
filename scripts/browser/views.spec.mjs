@@ -466,14 +466,16 @@ test('HTML authors preview styles and explicitly run unsaved scripts', async ({p
   await page.goto(origin + '/?project=default&note=studio.html');
   await page.locator('#mode').click();
   const draft =
-    '<style>h1 { color: rgb(1, 120, 90) }</style><h1>Draft</h1><script>document.querySelector("h1").textContent="Running draft"</script>';
+    '<style>h1 { color: rgb(1, 120, 90) }</style><h1>Draft</h1>' +
+    '<script type="application/json" data-fmn-preview>{"shared":{"metrics":{"total":42}}}</script>' +
+    '<script>fmn.shared.read("metrics").then(({value,editable})=>{document.querySelector("h1").textContent="Local total "+value.total+" · "+editable;});</script>';
   await fillSource(page, draft);
   await page.getByRole('button', {name: 'Preview', exact: true}).click();
   const preview = page.frameLocator('iframe[title="HTML editor preview"]').frameLocator('iframe');
   await expect(preview.locator('h1')).toHaveText('Draft');
   await expect(preview.locator('h1')).toHaveCSS('color', 'rgb(1, 120, 90)');
   await page.getByRole('button', {name: 'Run preview'}).click();
-  await expect(preview.locator('h1')).toHaveText('Running draft');
+  await expect(preview.locator('h1')).toHaveText('Local total 42 · false');
   await page.getByRole('button', {name: 'Source', exact: true}).click();
   expect(await editorText(page)).toBe(draft);
 });

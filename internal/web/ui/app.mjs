@@ -482,7 +482,7 @@ function followEditorLink({href,wiki:name}) {
 // draft. A held draft's video links get no player (videosHeld).
 function showHTML(html, privatePreview=false, saved=null, held=privatePreview, historical=false) {
   if (isArtifact(current?.path)) {
-    renderArtifact($("preview"), {project:project.id,path:current.path,revision:saved?.revision,source:saved?.content ?? noteEditor.value,noteURL:routeURL({note:current.path,revision:saved && (historical || saved.revision!==current.revision)?saved.revision:undefined}),editable:!historical && canEdit() && saved?.revision===current.revision,privateDraft:privatePreview,openNote:openNotebookReference});
+    renderArtifact($("preview"), {project:project.id,path:current.path,revision:saved?.revision,source:saved?.content ?? noteEditor.value,noteURL:routeURL({note:current.path,revision:saved && (historical || saved.revision!==current.revision)?saved.revision:undefined}),authorityGeneration:project.authorityGeneration,editable:!historical && canEdit() && saved?.revision===current.revision,privateDraft:privatePreview,openNote:openNotebookReference});
     noteContext.previewRendered();
     return;
   }
