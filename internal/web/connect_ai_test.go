@@ -84,7 +84,7 @@ func TestMCPIdentityUsesInstanceName(t *testing.T) {
 
 func TestConnectAIAuthenticatedPageAndPackage(t *testing.T) {
 	app, _ := fixture(t)
-	for _, path := range []string{"/account/connect", "/account/connect/download/codex"} {
+	for _, path := range []string{"/account/connect", "/account/connect/download/codex", "/account/connect/download/antigravity"} {
 		w := oidcRequest(app, "GET", path, "")
 		if w.Code != 401 && w.Code != 303 {
 			t.Fatalf("anonymous %s: %d %s", path, w.Code, w.Body.String())
@@ -92,40 +92,45 @@ func TestConnectAIAuthenticatedPageAndPackage(t *testing.T) {
 	}
 	cookie := recoverySession(t, app)
 	w := oidcRequest(app, "GET", "/account/connect", "", cookie)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Connect your AI") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Connect your AI") || !strings.Contains(w.Body.String(), "/account/connect/download/antigravity") {
 		t.Fatalf("connect page: %d %s", w.Code, w.Body.String())
 	}
-	w = oidcRequest(app, "GET", "/account/connect/download/codex", "", cookie)
-	if w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-store" {
-		t.Fatalf("download: %d %s", w.Code, w.Body.String())
-	}
-	z, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, f := range z.File {
-		if strings.Contains(f.Name, "..") || strings.HasPrefix(f.Name, "/") {
-			t.Fatal(f.Name)
+	for _, tc := range []struct{ client, mcpFile string }{
+		{"codex", "mcp.json"},
+		{"antigravity", "mcp_config.json"},
+	} {
+		w = oidcRequest(app, "GET", "/account/connect/download/"+tc.client, "", cookie)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("%s download: %d %s", tc.client, w.Code, w.Body.String())
 		}
-		r, err := f.Open()
+		z, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := io.ReadAll(r)
-		r.Close()
-		if err != nil {
-			t.Fatal(err)
+		found := false
+		for _, f := range z.File {
+			if strings.Contains(f.Name, "..") || strings.HasPrefix(f.Name, "/") {
+				t.Fatal(f.Name)
+			}
+			r, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(r)
+			r.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(b, []byte(testToken)) {
+				t.Fatal("credential in package")
+			}
+			if f.Name == tc.mcpFile && bytes.Contains(b, []byte("http://localhost/mcp")) {
+				found = true
+			}
 		}
-		if bytes.Contains(b, []byte(testToken)) {
-			t.Fatal("credential in package")
+		if !found {
+			t.Fatalf("%s: missing configured MCP endpoint in %s", tc.client, tc.mcpFile)
 		}
-		if f.Name == "mcp.json" && bytes.Contains(b, []byte("http://localhost/mcp")) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("missing configured MCP endpoint")
 	}
 }
 
@@ -143,7 +148,7 @@ func TestConnectAICanonicalOriginHeadlessAndScopeDiscovery(t *testing.T) {
 	if w = oidcRequest(app, "GET", "/static/connect-ai.mjs", "", cookie); w.Code != 200 {
 		t.Fatal("headless setup script unavailable", w.Code)
 	}
-	for _, client := range []string{"codex", "claude"} {
+	for _, client := range []string{"codex", "claude", "antigravity"} {
 		r := httptest.NewRequest("GET", app.origin+"/account/connect/download/"+client, nil)
 		r.Header.Set("X-Forwarded-Host", "attacker.example")
 		r.Header.Set("X-Forwarded-Proto", "https")

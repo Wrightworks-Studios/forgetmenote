@@ -7,7 +7,7 @@
   <label for="mcp-endpoint">MCP endpoint</label><div class="connect-copy"><input id="mcp-endpoint" readonly value="{{.Instance.Endpoint}}"><button type="button" class="quiet" data-copy="mcp-endpoint">Copy endpoint</button></div>
   <p class="small">Plugin {{.Instance.Name}} · {{.Instance.Version}} · MCP <code>{{.MCPName}}</code></p>
   <label for="ai-client">Your AI client</label>
-  <select id="ai-client"><option value="chatgpt">ChatGPT web</option><option value="codex">OpenAI desktop / Codex</option><option value="claude">Claude</option><option value="other">Other MCP clients</option></select>
+  <select id="ai-client"><option value="chatgpt">ChatGPT web</option><option value="codex">OpenAI desktop / Codex</option><option value="claude">Claude</option><option value="antigravity">Google Antigravity</option><option value="other">Other MCP clients</option></select>
   <section data-client="chatgpt"><h2>ChatGPT web</h2>
     <ol><li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">ChatGPT Plugins</a> → + → Add custom MCP server.</li><li>Enter the endpoint above. Choose OAuth and dynamic client registration (DCR); leave static client credentials empty.</li><li>Create and install your personal connection, then sign in to {{$brand.Name}}.</li></ol>
     <p class="small">Availability depends on your account and security settings. Each person creates their own connection. Local ZIP packages are for desktop clients.</p>
@@ -28,6 +28,20 @@ codex mcp login {{.MCPName}} --scopes notes:read,notes:write,data:read</pre><but
     <p class="small">Claude’s cloud must be able to reach this HTTPS endpoint.</p>
     <details><summary>Claude Code</summary><p>Extract the ZIP in a durable directory. From there:</p><pre id="claude-install">claude plugin marketplace add .
 claude plugin install {{.Instance.ID}}@{{.Instance.ID}}-local --scope user</pre><button type="button" class="quiet" data-copy="claude-install">Copy Claude Code commands</button><p>Use <code>/mcp</code> to authenticate. The included README covers updates and uninstall.</p></details>
+  </section>
+  <section data-client="antigravity" hidden><h2>Google Antigravity</h2>
+    <ol><li><a href="/account/connect/download/antigravity" data-download>Download {{.Instance.Name}} for Antigravity</a>.</li><li>Copy this prompt into Antigravity on the same computer. Your agent handles setup.</li></ol>
+    <label for="antigravity-install-prompt">Antigravity installation prompt</label>
+    <textarea id="antigravity-install-prompt" readonly rows="7">{{.Instance.AntigravityInstallPrompt}}</textarea>
+    <button type="button" data-copy="antigravity-install-prompt">Copy installation prompt</button>
+    <p>After setup, open the plugin in Customizations and sign in to its MCP connection. No restart is required. Start a new chat.</p>
+    <details><summary>Manual setup</summary><p>Extract the ZIP, review <code>install.py</code>, then run from that directory with Python 3:</p><div class="connect-copy"><input id="antigravity-install" readonly value="python3 install.py install"><button type="button" class="quiet" data-copy="antigravity-install">Copy command</button></div><p class="small">If you use the Antigravity CLI, you can also extract the ZIP and run <code>agy plugin install .</code> from that directory.</p></details>
+    <details><summary>Direct MCP connection without the plugin</summary><p>Use this instead of the plugin if you only need MCP tools. Add it to <code>~/.gemini/config/mcp_config.json</code>:</p><pre id="antigravity-direct">{
+  "mcpServers": {
+    "{{.MCPName}}": {"url": "{{.Instance.Endpoint}}"}
+  }
+}</pre><button type="button" class="quiet" data-copy="antigravity-direct">Copy MCP JSON</button><p class="small">Do not configure both the plugin and a direct MCP entry for the same instance.</p></details>
+    <details><summary>Upgrade or uninstall</summary><p>Ask your agent to run the installer from a fresh download to upgrade. To remove it, uninstall the plugin in Customizations or ask your agent to run <code>python3 install.py uninstall</code>. Other plugins, settings, and OAuth credentials are preserved.</p></details>
   </section>
   <section data-client="other" hidden><h2>Other MCP clients</h2><p>Use Streamable HTTP, OAuth authorization code flow with S256 PKCE, dynamic client registration, and these scopes:</p><code>{{.Scopes}}</code><pre id="generic-mcp">{
   "mcpServers": {
