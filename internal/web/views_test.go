@@ -24,7 +24,7 @@ func viewCall(app *Server, method, path, form, token string) *httptest.ResponseR
 	return w
 }
 
-func requireViewDocument(t *testing.T, w *httptest.ResponseRecorder, source string) {
+func requireViewDocument(t *testing.T, w *httptest.ResponseRecorder, scriptTag, source string) {
 	t.Helper()
 	if w.Code != 200 {
 		t.Fatalf("view: %d %s", w.Code, w.Body.String())
@@ -39,7 +39,7 @@ func requireViewDocument(t *testing.T, w *httptest.ResponseRecorder, source stri
 		}
 	}
 	body := w.Body.String()
-	bridge := strings.Index(body, `<script>`+viewBridge+`</script>`)
+	bridge := strings.Index(body, scriptTag+viewBridge+`</script>`)
 	if bridge < 0 || !strings.Contains(body[bridge:], source) {
 		t.Fatalf("view document must load the bridge before the block %q:\n%s", source, body)
 	}
@@ -60,13 +60,13 @@ func TestViewBlocksAreServedOnlyInsideTheirSandbox(t *testing.T) {
 	at := func(revision, block string) string {
 		return "/api/view?" + url.Values{"path": {"notes/dashboard.md"}, "revision": {revision}, "block": {block}}.Encode()
 	}
-	requireViewDocument(t, viewCall(app, "GET", at(first.Revision, "0"), "", testToken), `<p id="one">One</p>`)
-	requireViewDocument(t, viewCall(app, "GET", at(first.Revision, "1"), "", testToken), "<p>Two</p><script>window.two = 2</script>")
+	requireViewDocument(t, viewCall(app, "GET", at(first.Revision, "0"), "", testToken), `<script>`, `<p id="one">One</p>`)
+	requireViewDocument(t, viewCall(app, "GET", at(first.Revision, "1"), "", testToken), `<script>`, "<p>Two</p><script>window.two = 2</script>")
 	if _, err := store.Save(context.Background(), "notes/dashboard.md", []byte(strings.Replace(viewNote, "One", "Changed", 1)), first.Revision, "view test"); err != nil {
 		t.Fatal(err)
 	}
-	requireViewDocument(t, viewCall(app, "GET", at(first.Revision, "0"), "", testToken), `<p id="one">One</p>`)
-	requireViewDocument(t, viewCall(app, "GET", at("", "0"), "", testToken), `<p id="one">Changed</p>`)
+	requireViewDocument(t, viewCall(app, "GET", at(first.Revision, "0"), "", testToken), `<script>`, `<p id="one">One</p>`)
+	requireViewDocument(t, viewCall(app, "GET", at("", "0"), "", testToken), `<script>`, `<p id="one">Changed</p>`)
 
 	for _, path := range []string{at(first.Revision, "2"), at(first.Revision, "-1"), at(first.Revision, "x"), "/api/view?path=notes/missing.md&block=0"} {
 		if w := viewCall(app, "GET", path, "", testToken); w.Code != 404 || w.Header().Get("Content-Security-Policy") == "" || strings.Contains(w.Body.String(), "<p") {
@@ -85,7 +85,7 @@ func TestViewPreviewServesADraftBlockInTheSameSandbox(t *testing.T) {
 	app, _ := fixture(t)
 	source := `<p>Draft</p><script>window.draft = true</script>`
 	form := url.Values{"source": {source}}.Encode()
-	requireViewDocument(t, viewCall(app, "POST", "/api/view/preview", form, testToken), source)
+	requireViewDocument(t, viewCall(app, "POST", "/api/view/preview", form, testToken), `<script>`, source)
 	if w := viewCall(app, "POST", "/api/view/preview", form, ""); w.Code != 401 || strings.Contains(w.Body.String(), "Draft") {
 		t.Fatalf("preview without a session: %d", w.Code)
 	}
@@ -108,7 +108,7 @@ func TestHTMLArtifactRunsInIsolatedView(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/view?path=charts%2Freport.html&revision=" + note.Revision
-	requireViewDocument(t, viewCall(app, "GET", path, "", testToken), "<p>Chart</p>")
+	requireViewDocument(t, viewCall(app, "GET", path, "", testToken), `<script data-artifact>`, "<p>Chart</p>")
 	if w := viewCall(app, "GET", path, "", ""); w.Code != 401 {
 		t.Fatalf("anonymous artifact: %d", w.Code)
 	}
