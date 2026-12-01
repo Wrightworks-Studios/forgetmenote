@@ -60,6 +60,7 @@ body.focus-mode #main[data-typing] #document * { cursor: none; }
     margin-left: calc((100% - var(--paper-width)) * var(--focus-page-position, 0.5));
     background: var(--bg);
   }
+  body.focus-mode #document:not(.is-editing):has(> #preview > .artifact-frame) { --paper-width: 100%; }
 }
 @media (hover: hover) and (min-width: 721px) {
   body.focus-mode #main > header {

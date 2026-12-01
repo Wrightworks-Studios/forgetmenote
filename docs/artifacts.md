@@ -18,6 +18,8 @@ Choose **New note → HTML artifact** to edit a complete HTML document. The brow
 
 Plain HTML follows the current reader theme, reading font and text size, including in embedded charts. The display updates when a reader changes appearance. Your own CSS takes precedence over the defaults. You can give a dashboard its own layout and use these variables for the parts that should match the notebook.
 
+The main HTML note spans the available reader pane, including in Focus mode. Use ordinary responsive CSS for a dashboard grid or set a `max-width` on individual sections for comfortable reading. A map or canvas can use `min-height: var(--fmn-viewport-height, 100vh)` to fill the space beneath the reader controls. Embedded charts take the width their dashboard gives them.
+
 | Purpose | CSS variables |
 | --- | --- |
 | Page and reading surface | `--fmn-bg`, `--fmn-surface` |

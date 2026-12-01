@@ -63,7 +63,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
   status.setAttribute('role', 'status');
   const shell = document.createElement('iframe');
   shell.title = 'HTML artifact';
-  shell.className = 'note-view-frame';
+  shell.className = 'note-view-frame artifact-frame';
   shell.style.colorScheme = getComputedStyle(root).colorScheme;
   shell.srcdoc =
     "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'\"><title>HTML artifact</title><body></body>";
@@ -100,6 +100,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       width: '100%',
       height: '80px'
     });
+    if (!ancestors.length) frame.style.minHeight = 'var(--fmn-viewport-height, 0px)';
     const state = {
       project: note.project,
       path: note.path,
@@ -245,7 +246,10 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       if (!active() || !states.has(state) || !data) return;
       if (Number.isFinite(data.height)) {
         const h = Math.max(48, Math.min(4000, Math.ceil(data.height)));
-        state.frame.style.height = h + 'px';
+        // Keep a viewport-sized page responsive when the reader gets shorter.
+        // Its min-height already provides this space.
+        const floor = state === top ? parseFloat(appearance.tokens['viewport-height']) : 0;
+        state.frame.style.height = (h <= floor + 1 ? 48 : h) + 'px';
         state.resize?.(h);
         layout(state, data.boxes);
         return;
@@ -283,7 +287,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
     doc = shell.contentDocument;
     doc.body.style.margin = '0';
     const applyAppearance = () => {
-      const next = readerAppearance(root);
+      const next = readerAppearance(root, bar);
       if (JSON.stringify(next) === JSON.stringify(appearance)) return;
       appearance = next;
       const {tokens} = appearance;
@@ -293,6 +297,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       doc.body.style.color = tokens.text;
       doc.body.style.font = '14px/1.5 ' + tokens['ui-font'];
       doc.body.style.setProperty('--fmn-accent', tokens.accent);
+      if (tokens['viewport-height']) doc.body.style.setProperty('--fmn-viewport-height', tokens['viewport-height']);
       for (const state of states) state.port?.postMessage({appearance});
     };
     applyAppearance();
@@ -302,11 +307,15 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
     preferences.observe(document.body, {attributes: true, attributeFilter: ['class', 'style']});
     shell.contentWindow.addEventListener('message', connect);
     const observer = new ResizeObserver(() => {
+      applyAppearance();
       shell.style.height = Math.max(60, doc.body.scrollHeight) + 'px';
     });
     observer.observe(doc.body);
+    observer.observe(bar);
+    window.addEventListener('resize', applyAppearance);
     intersection.observe(shell);
     shell.contentWindow.addEventListener('pagehide', () => {
+      window.removeEventListener('resize', applyAppearance);
       preferences.disconnect();
       intersection.disconnect();
       observer.disconnect();

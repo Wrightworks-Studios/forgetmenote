@@ -3,7 +3,7 @@ import fraunces from './fonts/Fraunces.woff2';
 import serif from './fonts/SourceSerif4-Roman.woff2';
 import italic from './fonts/SourceSerif4-Italic.woff2';
 
-export function readerAppearance(reader) {
+export function readerAppearance(reader, bar) {
   const style = getComputedStyle(document.documentElement);
   const tokens = {};
   for (const name of ['bg', 'surface', 'text', 'muted', 'border', 'accent', 'ui-font', 'reading-font', 'brand-font']) {
@@ -12,6 +12,11 @@ export function readerAppearance(reader) {
   tokens['reading-size'] = reader.matches('.prose') && document.body.classList.contains('focus-mode')
     ? getComputedStyle(reader).fontSize : style.getPropertyValue('--reading-size').trim();
   tokens['color-scheme'] = style.colorScheme;
+  if (reader.id === 'preview') {
+    const header = parseFloat(style.getPropertyValue('--reader-header-height')) || 0;
+    const footer = parseFloat(getComputedStyle(reader.closest('#main')).paddingBottom) || 0;
+    tokens['viewport-height'] = Math.max(48, document.documentElement.clientHeight - header - bar.offsetHeight - footer) + 'px';
+  }
   return {theme: document.documentElement.dataset.theme, tokens};
 }
 

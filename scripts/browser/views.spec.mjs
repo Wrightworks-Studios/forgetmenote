@@ -396,3 +396,38 @@ test(
   'HTML dashboards and embedded charts follow reader appearance and preserve authored styles',
   checkArtifactAppearance
 );
+
+test('an HTML note uses the available reader pane on desktop, in focus and on mobile', async ({page}) => {
+  await api('/p/default/api/note', {
+    path: 'wide.html',
+    revision: '',
+    content:
+      '<style>body{margin:0} main{min-height:var(--fmn-viewport-height);width:100%} article {max-width:28rem}</style><main><h1>Workspace</h1><article>Bounded paragraph</article></main>'
+  });
+  await login(page);
+  await page.setViewportSize({width: 1500, height: 900});
+  await page.goto(origin + '/?project=default&note=wide.html');
+  const frame = page.frameLocator('iframe[title="HTML artifact"]').frameLocator('iframe[title="wide.html"]');
+  async function expectFits() {
+    const pane = await page.locator('#main').boundingBox();
+    await expect
+      .poll(() => frame.locator('main').evaluate(el => el.getBoundingClientRect().width))
+      .toBeCloseTo(pane.width, 0);
+    await expect
+      .poll(() => frame.locator('main').evaluate(el => el.getBoundingClientRect().height))
+      .toBeGreaterThan(page.viewportSize().height - 190);
+    await expect
+      .poll(() => frame.locator('main').evaluate(el => el.getBoundingClientRect().height))
+      .toBeLessThanOrEqual(page.viewportSize().height);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await expect(frame.getByRole('heading')).toBeVisible();
+  await expectFits();
+  await expect(frame.locator('article')).toHaveCSS('max-width', /px/);
+  expect((await frame.locator('article').boundingBox()).width).toBeLessThan(700);
+  await page.locator('#focus-toggle').click();
+  await expectFits();
+  await page.locator('#focus-toggle').press('Enter');
+  await page.setViewportSize({width: 390, height: 700});
+  await expectFits();
+});

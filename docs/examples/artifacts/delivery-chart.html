@@ -8,8 +8,9 @@
   <style>
     body { margin: 1rem; }
     h2 { margin: 0; }
-    ul { list-style: none; padding: 0; font: .9rem/1.6 var(--fmn-ui-font, system-ui); }
-    li { display: grid; grid-template-columns: minmax(5em, 9em) minmax(1em, 1fr) max-content; gap: .6em; align-items: center; }
+    ul { display: grid; grid-template-columns: minmax(5em, 9em) minmax(1em, 1fr) max-content; column-gap: .6em;
+      list-style: none; padding: 0; font: .9rem/1.6 var(--fmn-ui-font, system-ui); }
+    li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
     #source { color: var(--fmn-muted); }
     meter { width: 100%; } output { font-variant-numeric: tabular-nums; }
     meter::-webkit-meter-optimum-value { background: var(--fmn-accent); }
