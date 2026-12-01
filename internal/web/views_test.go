@@ -39,7 +39,7 @@ func requireViewDocument(t *testing.T, w *httptest.ResponseRecorder, source stri
 		}
 	}
 	body := w.Body.String()
-	bridge := strings.Index(body, `<script src="/static/views/fmn-view.js"`)
+	bridge := strings.Index(body, `<script>`+viewBridge+`</script>`)
 	if bridge < 0 || !strings.Contains(body[bridge:], source) {
 		t.Fatalf("view document must load the bridge before the block %q:\n%s", source, body)
 	}

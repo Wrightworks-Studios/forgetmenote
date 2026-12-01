@@ -302,6 +302,8 @@ test('an HTML dashboard embeds a chart, links to its original and edits its sour
 });
 
 test('the starter dashboards share one chart and independently select weekly and monthly data', async ({page}) => {
+  // Privacy-focused browsers can block script requests from an opaque frame.
+  await page.route('**/static/views/**', route => route.abort('blockedbyclient'));
   for (const name of ['Start-here.md', 'delivery-chart.html', 'weekly.html', 'monthly.html']) {
     const content = await readFile(new URL('../../docs/examples/artifacts/' + name, import.meta.url), 'utf8');
     await api('/p/default/api/note', {path: 'Artifacts/' + name, content, revision: ''});
@@ -318,6 +320,7 @@ test('the starter dashboards share one chart and independently select weekly and
     await expect(chart.locator('#period')).toContainText(days + ' days');
     await expect(chart.locator('#source')).toContainText('Sample data');
     await expect(chart.locator('output').first()).toHaveText(String(count));
+    await expect(chart.locator('output').last()).toBeInViewport();
   }
 });
 
