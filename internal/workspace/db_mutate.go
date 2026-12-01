@@ -70,7 +70,10 @@ func (n *dbNotebook) transfer(ctx context.Context, from, to, expected, actor str
 			return result, &fs.PathError{Op: "stat", Path: filepath.Join(n.Root, from), Err: syscall.ENOENT}
 		}
 		if !IsNote(from) || !IsNote(to) || noteExtension(from) != noteExtension(to) {
-			return result, invalidInput("notes must keep their extension")
+			if IsArtifact(from) {
+				return result, invalidInput("notes must keep the .html extension")
+			}
+			return result, invalidInput("notes must keep the .md extension")
 		}
 	}
 	if taken, err := n.trashOccupied(ctx, to); err != nil {
