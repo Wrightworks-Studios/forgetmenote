@@ -270,7 +270,7 @@ test('an edited view runs its draft in the same sandbox', async ({page}) => {
   await expect(page.locator('.note-view-bar a', {hasText: 'Open'})).toHaveCount(0);
 });
 
-test('an HTML dashboard embeds a chart, links to its original and edits its source', async ({page}) => {
+test('a dashboard and its optional original link open full notes in new tabs', async ({page}) => {
   await api('/p/default/api/note', {
     path: 'charts/summary.html',
     content:
@@ -280,7 +280,7 @@ test('an HTML dashboard embeds a chart, links to its original and edits its sour
   await api('/p/default/api/note', {
     path: 'weekly.html',
     content:
-      '<!doctype html><title>Weekly</title><h1>Weekly dashboard</h1><fmn-embed src="charts/summary.html"></fmn-embed>',
+      '<!doctype html><title>Weekly</title><h1>Weekly dashboard</h1><fmn-embed src="charts/summary.html" show-link></fmn-embed>',
     revision: ''
   });
   await login(page);
@@ -290,16 +290,29 @@ test('an HTML dashboard embeds a chart, links to its original and edits its sour
     shell.frameLocator('iframe[title="weekly.html"]').getByRole('heading', {name: 'Weekly dashboard'})
   ).toBeVisible();
   await expect(shell.frameLocator('iframe[title="Summary"]').locator('#notes')).toContainText('notes');
-  await shell.getByRole('link', {name: 'Open original'}).click();
-  await expect(page).toHaveURL(/note=charts%2Fsummary.html/);
-  await page.locator('#mode').click();
-  await expect(page.getByRole('textbox', {name: 'HTML content'})).toContainText('Summary chart');
-  await fillSource(page, '<nav><a href="chart.html">Chart link</a></nav><script>hiddenPreviewText</script>');
-  await page.locator('#mode').click();
-  await expect(page.locator('#preview')).toContainText('Unsaved preview');
-  await expect(page.locator('#preview')).toContainText('Chart link');
-  await expect(page.locator('#preview')).not.toContainText('hiddenPreviewText');
-  await expect(page.locator('#preview a, #preview iframe')).toHaveCount(0);
+  const [dashboard] = await Promise.all([
+    page.context().waitForEvent('page'),
+    page.getByRole('link', {name: 'Open in new tab', exact: true}).click()
+  ]);
+  await expect(dashboard).toHaveURL(/note=weekly.html/);
+  await expect(
+    dashboard.frameLocator('iframe[title="HTML artifact"]').frameLocator('iframe[title="Summary"]').locator('#notes')
+  ).toContainText('notes');
+  await dashboard.close();
+  const [chart] = await Promise.all([
+    page.context().waitForEvent('page'),
+    shell.getByRole('link', {name: 'Open original in new tab'}).click()
+  ]);
+  await expect(chart).toHaveURL(/noteId=abcde000000000000000000000000001/);
+  await expect(page).toHaveURL(/note=weekly.html/);
+  await chart.locator('#mode').click();
+  await expect(chart.getByRole('textbox', {name: 'HTML content'})).toContainText('Summary chart');
+  await fillSource(chart, '<nav><a href="chart.html">Chart link</a></nav><script>hiddenPreviewText</script>');
+  await chart.locator('#mode').click();
+  await expect(chart.locator('#preview')).toContainText('Unsaved preview');
+  await expect(chart.locator('#preview')).toContainText('Chart link');
+  await expect(chart.locator('#preview')).not.toContainText('hiddenPreviewText');
+  await expect(chart.locator('#preview a, #preview iframe')).toHaveCount(0);
 });
 
 test('the starter dashboards share one chart and independently select weekly and monthly data', async ({page}) => {
@@ -322,6 +335,7 @@ test('the starter dashboards share one chart and independently select weekly and
     await expect(chart.locator('#source')).toContainText('Sample data');
     await expect(chart.locator('output').first()).toHaveText(String(count));
     await expect(chart.locator('output').last()).toBeInViewport();
+    await expect(page.frameLocator('iframe[title="HTML artifact"]').getByRole('link')).toHaveCount(0);
   }
 });
 
@@ -354,9 +368,9 @@ test('the HTML editor creates a shared draft and inserts reusable notebook refer
   await page.locator('#save').click();
   await expect(page.locator('#save')).toBeDisabled();
   await page.locator('#mode').click();
-  await expect(
-    page.frameLocator('iframe[title="HTML artifact"]').getByRole('link', {name: 'Open original'})
-  ).toBeVisible();
+  const shell = page.frameLocator('iframe[title="HTML artifact"]');
+  await expect(shell.locator('iframe[title="Existing chart"]')).toBeVisible();
+  await expect(shell.getByRole('link')).toHaveCount(0);
 });
 
 test('a dashboard reads charts on open and Refresh, preserving a relative revision pin', async ({page}) => {
@@ -370,7 +384,7 @@ test('a dashboard reads charts on open and Refresh, preserving a relative revisi
     content:
       '<title>Compare</title><fmn-embed src="chart.html"></fmn-embed><fmn-embed src="/chart.html?fmn-rev=' +
       old.revision +
-      '"></fmn-embed>',
+      '" show-link></fmn-embed>',
     revision: ''
   });
   await login(page);
@@ -390,6 +404,20 @@ test('a dashboard reads charts on open and Refresh, preserving a relative revisi
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
   await expect(charts.first().contentFrame().locator('p')).toHaveText('Second reading');
   await expect(charts.last().contentFrame().locator('p')).toHaveText('First reading');
+  const [pinned] = await Promise.all([
+    page.context().waitForEvent('page'),
+    shell.getByRole('link', {name: 'Open original in new tab'}).click()
+  ]);
+  await expect(pinned).toHaveURL(new RegExp('revision=' + old.revision));
+  const historical = pinned.getByRole('dialog');
+  await expect(
+    historical.frameLocator('iframe[title="HTML artifact"]').frameLocator('iframe[title="chart.html"]').locator('p')
+  ).toHaveText('First reading');
+  await expect(historical.getByRole('link', {name: 'Open in new tab'})).toHaveAttribute(
+    'href',
+    new RegExp('revision=' + old.revision)
+  );
+  await pinned.close();
 });
 
 test(

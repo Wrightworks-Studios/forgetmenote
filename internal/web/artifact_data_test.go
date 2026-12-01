@@ -93,6 +93,11 @@ func TestArtifactDatasetReadsAsViewer(t *testing.T) {
 func TestArtifactRefactorThroughMCP(t *testing.T) {
 	app, _ := fixture(t)
 	client := actionClient(t, app, catalog.Bootstrap, "notes:read notes:write")
+	for _, term := range []string{"<fmn-embed", "show-link", "Open in new tab", "fmn.filters()", "fmn.data.read"} {
+		if !strings.Contains(client.InitializeResult().Instructions, term) {
+			t.Errorf("MCP artifact instructions omit %q", term)
+		}
+	}
 	const path = "report.html"
 	const chart = "<title>Volume</title><p>Completed orders</p>"
 	raw := actionCall(t, client, "save_note", map[string]any{"project": "default", "path": path, "content": chart, "revision": ""}, false)

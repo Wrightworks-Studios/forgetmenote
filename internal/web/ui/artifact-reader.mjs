@@ -3,6 +3,11 @@ import {citationTarget} from './editor.mjs';
 import {isArtifact, isNote} from './artifact-path.mjs';
 import {answerView} from './view-frames.mjs';
 import {installShellFont, readerAppearance, readerFonts} from './artifact-appearance.mjs';
+import {element} from './dom.mjs';
+
+function newTabLink(href, label) {
+  return element('a', label, {href, target: '_blank', rel: 'noopener noreferrer'});
+}
 
 function targetFor(project, path, href) {
   const target = citationTarget(path, href);
@@ -50,7 +55,7 @@ function draftPreview(root, source, privateDraft) {
 // One trusted layout document owns all the sandboxed frames in this artifact.
 // It can frame only this instance, independent of the surrounding reader's
 // video policy. An embedded chart and its parent cannot read each other's DOM.
-export function renderArtifact(root, {project, path, revision, source, openNote, privateDraft = false}) {
+export function renderArtifact(root, {project, path, revision, source, noteURL, openNote, privateDraft = false}) {
   if (!revision) {
     draftPreview(root, source, privateDraft);
     return;
@@ -61,6 +66,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
   refresh.className = 'quiet';
   refresh.textContent = 'Refresh';
   status.setAttribute('role', 'status');
+  status.className = 'note-view-status';
   const shell = document.createElement('iframe');
   shell.title = 'HTML artifact';
   shell.className = 'note-view-frame artifact-frame';
@@ -127,6 +133,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       state.slots.push({
         el: slot,
         src: el.getAttribute('src'),
+        showLink: el.hasAttribute('show-link'),
         params: el.getAttribute('filters'),
         ancestors: [...ancestors, key]
       });
@@ -156,17 +163,12 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
         signal: state.controller.signal
       });
       if (!states.has(state) || !active()) return;
-      const open = doc.createElement('a');
-      open.href = resolved.url;
-      open.textContent = 'Open original';
-      open.style.color = 'var(--fmn-accent)';
-      open.onclick = event => {
-        event.preventDefault();
-        openNote(ref).catch(error => {
-          status.textContent = error.message;
-        });
-      };
-      slot.el.append(open);
+      const open = slot.showLink ? newTabLink(resolved.url, 'Open original in new tab') : null;
+      if (open) {
+        open.style.color = 'var(--fmn-accent)';
+        open.style.display = 'block';
+        slot.el.append(open);
+      }
       slot.child = load(
         {...child, project: resolved.project},
         slot.el,
@@ -175,7 +177,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
         height => {
           state.port?.postMessage({
             slot: index,
-            height: height + open.offsetHeight + 4
+            height: height + (open?.offsetHeight || 0)
           });
         }
       );
@@ -325,6 +327,8 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
   refresh.onclick = reload;
   const bar = document.createElement('div');
   bar.className = 'note-view-bar';
-  bar.append(refresh, status);
+  const open = newTabLink(noteURL, 'Open in new tab');
+  open.className = 'button quiet';
+  bar.append(refresh, status, open);
   root.replaceChildren(bar, shell);
 }
