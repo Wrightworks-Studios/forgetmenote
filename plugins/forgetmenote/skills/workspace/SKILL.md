@@ -30,6 +30,8 @@ To add an interactive block inside a Markdown note, use a fenced code block whos
 
 ## HTML artifact notes
 
+For a migration from a Claude artifact or ChatGPT Page, use the companion's [port-artifact skill](../port-artifact/SKILL.md). Capture the authorized original and rendered views, preserve the authored design, replace provider integrations, and compare the saved result and interactions in a browser at matching dimensions. Identify unavailable source or data and distinguish a local port from a published notebook.
+
 For a standalone dashboard, save a complete HTML document as a versioned `.html` note with `save_note`. Give it a descriptive `<title>` and `<meta name="description">`. Preserve the note’s `fmn-id` on edits. If you assign an ID to a new note, use a fresh 32-character lowercase hexadecimal value. The saved note runs inline HTML, CSS and JavaScript in Read mode. Draft preview shows static content. The sandbox blocks external scripts, network requests and pop-ups. Use the asynchronous `fmn.notes.read(path)`, `fmn.notes.list(folder)` and `fmn.notes.search(query)` APIs for notebook content the viewer can read.
 
 Artifacts inherit the reader’s theme, fonts and text size. The dashboard can fill the reader pane. Use semantic HTML and native variables such as `--fmn-accent`, `--fmn-muted` and `--fmn-ui-font` when customizing charts. Let the layout adapt to the width available inside each dashboard.

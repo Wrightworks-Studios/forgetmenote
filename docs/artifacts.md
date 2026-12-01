@@ -73,3 +73,7 @@ The [portfolio example](examples/artifacts/portfolio/index.html) runs with the s
 ### Preview while editing
 
 Use **Source**, **Side by side** or **Preview** in the HTML editor. The HTML insertion menu wraps the selection or selects a placeholder. Side by side shows source on smaller screens. Preview updates HTML and CSS as you type. **Run preview** executes local draft scripts in an isolated frame with local navigation and optional example figures. Put a sample before the first script that reads it, for example `<script type="application/json" data-fmn-preview>{"shared":{"metrics":{"total":42}},"datasets":{"delivery":{"rows":[]}}}</script>`. Sample shared notes have `editable: false`, and sample dataset receipts have `verification: "preview"`. Use a saved artifact to verify embeds, real data and shared changes.
+
+### Port an existing artifact or Page
+
+Use the [artifact porting skill](../plugins/forgetmenote/skills/port-artifact/SKILL.md) for a Claude artifact or ChatGPT Page. Both companion packages include it. It covers capturing the authored source, replacing host integrations and comparing the saved result with the original in a browser.
