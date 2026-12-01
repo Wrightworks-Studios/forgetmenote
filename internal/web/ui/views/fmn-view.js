@@ -35,6 +35,10 @@
   }
   if (channel) {
     parent.postMessage({artifactHello: true}, '*', [channel.port2]);
+    const palette = document.createElement('style');
+    document.head.prepend(palette);
+    palette.sheet.insertRule(':where(html) {}');
+    const variables = palette.sheet.cssRules[0].style;
     const slots = () => [...document.querySelectorAll('fmn-embed[src]')].slice(0, 24);
     let last = '',
       queued = false;
@@ -61,7 +65,17 @@
       }
     }
     channel.port1.onmessage = ({data}) => {
-      if (Number.isInteger(data?.slot) && Number.isFinite(data.height)) {
+      if (data?.appearance) {
+        document.documentElement.dataset.fmnTheme = data.appearance.theme;
+        for (const [name, value] of Object.entries(data.appearance.tokens)) variables.setProperty('--fmn-' + name, value);
+        document.dispatchEvent(new Event('fmn-appearancechange'));
+      } else if (data?.fonts) {
+        for (const {family, style, file} of data.fonts) {
+          file.arrayBuffer().then(bytes => {
+            document.fonts.add(new FontFace(family, bytes, {style, weight: '100 900'}));
+          }).catch(() => {}); // The reader font stacks include local fallbacks.
+        }
+      } else if (Number.isInteger(data?.slot) && Number.isFinite(data.height)) {
         const el = slots()[data.slot];
         if (el) el.style.height = Math.min(4000, Math.max(48, data.height)) + 'px';
         queue();
