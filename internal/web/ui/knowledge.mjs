@@ -6,6 +6,7 @@ import {originalURL} from './sources.mjs';
 import { citationTarget } from "./editor.mjs";
 import {$,installHTML,contentElement,element as el,actionButton,keepTyped} from './dom.mjs';
 import {notebookPath,assetURL} from './request.mjs';
+import {navigationURL} from './navigation.mjs';
 import {moduleOn} from './state.mjs';
 function lineDiff(before, after) {
   const a = before.split("\n"), b = after.split("\n");
@@ -156,7 +157,8 @@ function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canMa
       contentElement(view,hash)?.scrollIntoView({block:'start'});
     } else if(isArtifact(path)){
       const view=el("div"); body.append(view);
-      renderArtifact(view,{project:projectId,path,revision:doc.revision,source:doc.content,openNote:ref=>{dialog.close();return openNotebook(ref);}});
+      const noteURL=navigationURL({project:projectId,collection:'notes',note:path,revision,hash});
+      renderArtifact(view,{project:projectId,path,revision:doc.revision,source:doc.content,noteURL,openNote:ref=>{dialog.close();return openNotebook(ref);}});
       dialog.addEventListener('close',()=>view.remove(),{once:true});
     } else body.append(el("pre", doc.content, "citation-content"));
     try {

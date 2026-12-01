@@ -12,7 +12,7 @@ export async function checkArtifactAppearance({page}) {
     path: 'appearance.html',
     revision: '',
     content:
-      '<title>Report</title><h1>Report</h1><a href="appearance-chart.html">Chart</a><fmn-embed src="appearance-chart.html"></fmn-embed>'
+      '<title>Report</title><h1>Report</h1><a href="appearance-chart.html">Chart</a><fmn-embed src="appearance-chart.html" show-link></fmn-embed>'
   });
   await page.emulateMedia({colorScheme: 'light'});
   await login(page);
@@ -20,7 +20,7 @@ export async function checkArtifactAppearance({page}) {
   const shell = page.frameLocator('iframe[title="HTML artifact"]');
   const report = shell.frameLocator('iframe[title="appearance.html"]');
   const chart = shell.frameLocator('iframe[title="Plot"]');
-  const open = shell.getByRole('link', {name: 'Open original'});
+  const open = shell.getByRole('link', {name: 'Open original in new tab'});
   await expect(open).toBeVisible();
   async function openAppearance() {
     await page.locator('#account-actions-toggle').click();
