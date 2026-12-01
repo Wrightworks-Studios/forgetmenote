@@ -53,32 +53,34 @@ test('administrator provisions an ordinary work notebook; employee setup and dow
     await user.getByLabel('Your AI client').focus();
     await user.keyboard.press('o');
     await user.keyboard.press('Tab');
-    await expect(user.locator('[data-client=codex]')).toBeVisible();
-    await expect(user.getByRole('link', {name: 'Download Research & Design for Codex'})).toBeVisible();
-    await expect(user.getByRole('button', {name: 'Copy installation prompt'})).toBeVisible({timeout: 3000});
-    const installPrompt = await user.getByLabel('Installation prompt').inputValue();
+    const codex = user.locator('[data-client=codex]');
+    await expect(codex).toBeVisible();
+    await expect(codex.getByRole('link', {name: 'Download Research & Design for Codex'})).toBeVisible();
+    await expect(codex.getByRole('button', {name: 'Copy installation prompt'})).toBeVisible({timeout: 3000});
+    const installPrompt = await codex.getByLabel('Installation prompt').inputValue();
     expect(installPrompt).toContain('"Research & Design"');
     expect(installPrompt).toContain('research_design_mcp');
     expect(installPrompt).toContain(app.origin + '/mcp');
     expect(installPrompt).toContain('install.py install');
     expect(installPrompt).toContain('If Python 3 is unavailable');
     await withClipboard(async () => {
-      await user.getByRole('button', {name: 'Copy installation prompt'}).click();
+      await codex.getByRole('button', {name: 'Copy installation prompt'}).click();
       await expect(user.locator('#connect-status')).toHaveText('Copied.');
       expect(await user.evaluate(() => navigator.clipboard.readText())).toBe(installPrompt);
     });
     for (const client of ['codex', 'claude', 'antigravity']) {
       await user.getByLabel('Your AI client').selectOption(client);
       if (client === 'antigravity') {
-        await expect(user.getByRole('link', {name: 'Download Research & Design for Antigravity'})).toBeVisible();
-        const agyPrompt = await user.getByLabel('Antigravity installation prompt').inputValue();
+        const agy = user.locator('[data-client=antigravity]');
+        await expect(agy.getByRole('link', {name: 'Download Research & Design for Antigravity'})).toBeVisible();
+        const agyPrompt = await agy.getByLabel('Antigravity installation prompt').inputValue();
         expect(agyPrompt).toContain('"Research & Design"');
         expect(agyPrompt).toContain('research_design_mcp');
         expect(agyPrompt).toContain(app.origin + '/mcp');
         expect(agyPrompt).toContain('install.py install');
         expect(agyPrompt).toContain('customization://forgetmenote-');
         await withClipboard(async () => {
-          await user.getByRole('button', {name: 'Copy installation prompt'}).click();
+          await agy.getByRole('button', {name: 'Copy installation prompt'}).click();
           await expect(user.locator('#connect-status')).toHaveText('Copied.');
           expect(await user.evaluate(() => navigator.clipboard.readText())).toBe(agyPrompt);
         });
