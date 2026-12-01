@@ -180,7 +180,7 @@ def build_and_verify(root, revision, verification, source_url, jobs, actions_run
     # Test-only edits cannot change the binary exercised by browser fixtures.
     application_inputs = {path: digest for path, digest in go_inputs.items()
                           if not path.endswith("_test.go")}
-    browser_inputs = {**application_inputs, **source_inputs(source, ["scripts/browser/**", "playwright.config.mjs"])}
+    browser_inputs = {**application_inputs, **source_inputs(source, ["scripts/browser/**", "playwright.config.mjs", "docs/examples/artifacts/**"])}
     frontend_inputs = source_inputs(source, ["frontend/**", "internal/web/ui/**", "package*.json"])
     fixture_inputs = {**application_inputs, **source_inputs(source, ["scripts/browser/app-fixture.mjs", "scripts/browser/postgres.mjs",
                                                                       "scripts/browser/no-netlink.*", "scripts/browser-fixture.test.mjs"])}

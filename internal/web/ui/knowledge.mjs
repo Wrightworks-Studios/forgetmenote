@@ -1,3 +1,5 @@
+import {isNote,isArtifact} from './artifact-path.mjs';
+import {renderArtifact} from './artifact-reader.mjs';
 import {closeSettingsPage} from './settings-pages.mjs';
 import {openDialog} from './overlay.mjs';
 import {feedback} from './feedback.mjs';
@@ -122,7 +124,7 @@ function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canMa
     if(hit?.text){const passage=el("pre",hit.text);passage.id="historical-passage";body.append(passage);}
     const actions=el("div",undefined,"knowledge-actions"), copied=el("p","","small");copied.setAttribute("role","status");
     async function copy(text){await navigator.clipboard.writeText(text);if(active(g))copied.textContent="Copied.";}
-    const copyPassage=button(hit ? "Copy passage" : "Copy Markdown",()=>copy(hit?.text || doc.content));copyPassage.id="historical-copy";actions.append(copyPassage);
+    const copyPassage=button(hit ? "Copy passage" : isArtifact(path) ? "Copy HTML" : "Copy Markdown",()=>copy(hit?.text || doc.content));copyPassage.id="historical-copy";actions.append(copyPassage);
     const citation=hit?.citation || `/${path.split('/').map(encodeURIComponent).join('/')}?fmn-rev=${revision}`;
     const citationLabel=(hit?.heading || path).replace(/[\\\[\]]/g,'\\$&');
     const copyCitation=button("Copy citation",()=>copy(`[${citationLabel}](${citation})`));copyCitation.id="historical-copy-citation";actions.append(copyCitation);
@@ -153,12 +155,16 @@ function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canMa
         resolve:href=>citationTarget(path,href),
         follow(a,link){
           if(link.project)return ()=>{dialog.close();openNotebook(link);};
-          if(!link.path.endsWith('.md')){a.href=assetURL(scope,link.path,link.revision||revision);return;}
+          if(!isNote(link.path)){a.href=assetURL(scope,link.path,link.revision||revision);return;}
           a.href='#';return ()=>openView(historical,link.path,link.revision||revision,link.hash);
         },
       });
       body.append(view);
       contentElement(view,hash)?.scrollIntoView({block:'start'});
+    } else if(isArtifact(path)){
+      const view=el("div"); body.append(view);
+      renderArtifact(view,{project:projectId,path,revision:doc.revision,source:doc.content,openNote:ref=>{dialog.close();return openNotebook(ref);}});
+      dialog.addEventListener('close',()=>view.remove(),{once:true});
     } else body.append(el("pre", doc.content, "citation-content"));
     try {
       await api(notebookPath(projectId)+`/api/note?path=${encodeURIComponent(path)}`);

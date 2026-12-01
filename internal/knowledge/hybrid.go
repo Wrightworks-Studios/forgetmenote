@@ -288,7 +288,7 @@ func (e *Engine) HybridSearch(ctx context.Context, query HybridQuery) (HybridRes
 			}
 			hit.Excerpt = excerpts[0]
 		} else {
-			hit.Excerpt = workspace.SearchExcerpt([]byte(content), query.Text)
+			hit.Excerpt = workspace.DocumentExcerpt(hit.Path, []byte(content), query.Text)
 		}
 	}
 	if err = e.validateSearchSnapshot(ctx, snapshot, query.contentScope); err != nil {
@@ -306,7 +306,7 @@ func literalHits(snapshot workspace.Snapshot, files map[string]workspace.Snapsho
 			continue
 		}
 		title := noteTitle(f)
-		content := workspace.SearchableText(f.Content)
+		content := workspace.SearchableNoteText(f.Path, f.Content)
 		if strings.Contains(strings.ToLower(f.Path+"\n"+title+"\n"+content), text) {
 			priority := 1.0
 			if strings.Contains(strings.ToLower(title), text) || strings.Contains(strings.ToLower(f.Path), text) {

@@ -57,7 +57,7 @@ func (n *dbNotebook) checkMutationTarget(ctx context.Context, path string, allow
 	if err != nil {
 		return err
 	}
-	return m.checkContent(doc.Content)
+	return m.checkContent(doc.Path, doc.Content)
 }
 
 // checkMutationLockTarget checks every note a scoped lock rule would cover,
@@ -82,7 +82,7 @@ func (n *dbNotebook) checkMutationLockTarget(ctx context.Context, path string) e
 	}
 	found := false
 	for _, f := range files {
-		if !matchesPrefix(f.Path, []string{path}) || !strings.HasSuffix(f.Path, ".md") {
+		if !matchesPrefix(f.Path, []string{path}) || !IsNote(f.Path) {
 			continue
 		}
 		if err := n.checkMutationTarget(ctx, f.Path, false); err != nil {
@@ -128,7 +128,7 @@ func (n *dbNotebook) checkMutationChanges(ctx context.Context, changes map[strin
 		if ContentHash(doc.Content) != source.Hash {
 			return ErrConflict
 		}
-		if err = m.checkContent(doc.Content); err != nil {
+		if err = m.checkContent(doc.Path, doc.Content); err != nil {
 			return err
 		}
 	}
@@ -156,7 +156,7 @@ func (n *dbNotebook) checkMutationChanges(ctx context.Context, changes map[strin
 			}
 			continue
 		}
-		if !strings.HasSuffix(path, ".md") {
+		if !IsNote(path) {
 			if strings.HasPrefix(path, "assets/") {
 				if err := n.checkMutationAsset(ctx, path); err != nil {
 					return err
@@ -170,13 +170,13 @@ func (n *dbNotebook) checkMutationChanges(ctx context.Context, changes map[strin
 		if after == nil || m.Control == "set_note_container" {
 			continue
 		}
-		if err := m.checkContent(after); err != nil {
+		if err := m.checkContent(path, after); err != nil {
 			return err
 		}
 		before, err := n.read(ctx, path, "")
 		if err == nil {
-			old, e1 := ParseContainer(before.Content)
-			next, e2 := ParseContainer(after)
+			old, e1 := documentContainer(path, before.Content)
+			next, e2 := documentContainer(path, after)
 			if e1 != nil || e2 != nil || old != next {
 				return ErrForbidden
 			}

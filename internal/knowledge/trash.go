@@ -41,7 +41,7 @@ func (e *Engine) searchableHistory(ctx context.Context, include bool, scope *wor
 	versions := map[string]historyVersion{}
 	ids := map[string]string{}
 	for key, version := range e.history.Versions {
-		if scope != nil && (!scope.AllowsPath(version.Path) || scope.Tier(e.history.Blobs[version.Blob].Metadata) < 0) {
+		if scope != nil && (!scope.AllowsPath(version.Path) || scope.Tier(e.historyFile(version).Metadata) < 0) {
 			continue
 		}
 		kept := version

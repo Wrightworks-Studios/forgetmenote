@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {editorText, fillSource} from './editor-text.mjs';
 import {test, expect} from '@playwright/test';
 import http from 'node:http';
@@ -79,8 +80,8 @@ Promise.all([
     list: ['views/bridge.md', 'views/source.md'],
     content: '# Wombat facts\n\nThey dig.\n',
     theme: expect.stringMatching(/^(light|dark)$/),
-    parentPath: 'error: A note path ending in .md is required',
-    asset: 'error: A note path ending in .md is required',
+    parentPath: 'error: Choose a notebook note path.',
+    asset: 'error: Choose a notebook note path.',
     search: ['views/source.md']
   });
   await expect
@@ -266,4 +267,112 @@ test('an edited view runs its draft in the same sandbox', async ({page}) => {
   await posted;
   await expect(frame(page).locator('#state')).toHaveText('drafted');
   await expect(page.locator('.note-view-bar a', {hasText: 'Open'})).toHaveCount(0);
+});
+
+test('an HTML dashboard embeds a chart, links to its original and edits its source', async ({page}) => {
+  await api('/p/default/api/note', {
+    path: 'charts/summary.html',
+    content:
+      '<!doctype html><meta name="fmn-id" content="abcde000000000000000000000000001"><title>Summary</title><h1>Summary chart</h1><p id="notes"></p><script>fmn.notes.list().then(rows => document.querySelector("#notes").textContent = rows.length + " notes")</script>',
+    revision: ''
+  });
+  await api('/p/default/api/note', {
+    path: 'weekly.html',
+    content:
+      '<!doctype html><title>Weekly</title><h1>Weekly dashboard</h1><fmn-embed src="charts/summary.html"></fmn-embed>',
+    revision: ''
+  });
+  await login(page);
+  await page.goto(origin + '/?project=default&note=weekly.html');
+  const shell = page.frameLocator('iframe[title="HTML artifact"]');
+  await expect(
+    shell.frameLocator('iframe[title="weekly.html"]').getByRole('heading', {name: 'Weekly dashboard'})
+  ).toBeVisible();
+  await expect(shell.frameLocator('iframe[title="Summary"]').locator('#notes')).toContainText('notes');
+  await shell.getByRole('link', {name: 'Open original'}).click();
+  await expect(page).toHaveURL(/note=charts%2Fsummary.html/);
+  await page.locator('#mode').click();
+  await expect(page.getByRole('textbox', {name: 'HTML content'})).toContainText('Summary chart');
+});
+
+test('the starter dashboards share one chart and independently select weekly and monthly data', async ({page}) => {
+  for (const name of ['Start-here.md', 'delivery-chart.html', 'weekly.html', 'monthly.html']) {
+    const content = await readFile(new URL('../../docs/examples/artifacts/' + name, import.meta.url), 'utf8');
+    await api('/p/default/api/note', {path: 'Artifacts/' + name, content, revision: ''});
+  }
+  await login(page);
+  for (const [name, days, count] of [
+    ['weekly', 7, 32],
+    ['monthly', 30, 140]
+  ]) {
+    await page.goto(origin + '/?project=default&note=Artifacts/' + name + '.html');
+    const chart = page
+      .frameLocator('iframe[title="HTML artifact"]')
+      .frameLocator('iframe[title="Delivery by channel"]');
+    await expect(chart.locator('#period')).toContainText(days + ' days');
+    await expect(chart.locator('#source')).toContainText('Sample data');
+    await expect(chart.locator('output').first()).toHaveText(String(count));
+  }
+});
+
+test('the HTML editor creates a shared draft and inserts reusable notebook references', async ({page}) => {
+  await api('/p/default/api/note', {
+    path: 'chart.html',
+    content: '<title>Existing chart</title><meta name="fmn-id" content="a0000000000000000000000000000001">',
+    revision: ''
+  });
+  await login(page);
+  await page.goto(origin + '/?project=default');
+  await page.locator('#new-note').click();
+  await page.locator('#new-format').selectOption('html');
+  await page.locator('#new-container').selectOption('draft');
+  await page.locator('#new-name').fill('new');
+  await page.locator('#new-submit').click();
+  const editor = page.getByRole('textbox', {name: 'HTML content'});
+  await expect(editor).toContainText('fmn-container');
+  await editor.press('Control+End');
+  await page.getByRole('button', {name: 'Embed artifact'}).click();
+  const picker = page.locator('#notebook-link-dialog');
+  await picker.getByRole('button', {name: 'Existing chart'}).click();
+  await picker.getByRole('button', {name: 'Insert chart'}).click();
+  await expect(editor).toContainText('<fmn-embed src=');
+  await expect(editor).toContainText('noteId=a0000000000000000000000000000001');
+  await page.locator('#mode').click();
+  await expect(page.locator('#preview')).toContainText('Private preview');
+  await expect(page.locator('#preview iframe')).toHaveCount(0);
+  await page.locator('#mode').click();
+  await page.locator('#save').click();
+  await expect(page.locator('#save')).toBeDisabled();
+  await page.locator('#mode').click();
+  await expect(
+    page.frameLocator('iframe[title="HTML artifact"]').getByRole('link', {name: 'Open original'})
+  ).toBeVisible();
+});
+
+test('a visible dashboard follows a changed chart and preserves a pinned embed', async ({page}) => {
+  const old = await api('/p/default/api/note', {
+    path: 'chart.html',
+    content: '<title>Series</title><p>First reading</p>',
+    revision: ''
+  });
+  await api('/p/default/api/note', {
+    path: 'compare.html',
+    content:
+      '<title>Compare</title><fmn-embed src="chart.html"></fmn-embed><fmn-embed src="/?project=default&amp;note=chart.html&amp;revision=' +
+      old.revision +
+      '"></fmn-embed>',
+    revision: ''
+  });
+  await login(page);
+  await page.goto(origin + '/?project=default&note=compare.html');
+  const shell = page.frameLocator('iframe[title="HTML artifact"]');
+  const charts = shell.locator('iframe[title="Series"]');
+  await expect(charts).toHaveCount(2);
+  await api('/p/default/api/note', {
+    path: 'chart.html',
+    content: '<title>Series</title><p>Second reading</p>',
+    revision: old.revision
+  });
+  await expect(charts.first().contentFrame().locator('p')).toHaveText('Second reading', {timeout: 25000});
+  await expect(charts.last().contentFrame().locator('p')).toHaveText('First reading');
 });

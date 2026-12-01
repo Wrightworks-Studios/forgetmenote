@@ -13,10 +13,10 @@ type HistoryRevision struct {
 func historyVisibilityID(exclusions []string) string {
 	paths := append([]string(nil), exclusions...)
 	sort.Strings(paths)
-	return ContentHash([]byte(strings.Join(paths, "\x00")))
+	return ContentHash([]byte("notes-md-html\x00" + strings.Join(paths, "\x00")))
 }
 
-// HistoryNotes reads only changed regular Markdown postimages. Comparing merge
+// HistoryNotes reads only changed regular note postimages. Comparing merge
 // commits with their first parent includes merge resolutions; HistoryRevisions
 // separately visits side parents. Deletions have no postimage to cite.
 type HistoryFile struct {

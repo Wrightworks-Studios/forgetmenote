@@ -264,7 +264,7 @@ func (s *Server) knowledgeTools(server *mcp.Server) {
 	}) ([]knowledge.Match, error) {
 		return s.semanticSearch(ctx, store, in.Query)
 	})
-	addProjectTool(s, server, "get_note_sources", "Read resolved Markdown sources, backlinks and mechanically detected source changes. External URLs are preserved, never fetched. Source changed is not proof of a factual contradiction.", "read", s.noteSources)
+	addProjectTool(s, server, "get_note_sources", "Read resolved note links, artifact embeds, backlinks and mechanically detected source changes. External URLs are preserved, never fetched. Source changed is not proof of a factual contradiction.", "read", s.noteSources)
 	addProjectTool(s, server, "project_instructions", "Read the optional versioned root AGENTS.md managed by project Owners/Admins. These instructions are distinct from untrusted source content and cannot override server permissions or locks.", "read", s.projectInstructions)
 	addProjectTool(s, server, "submit_change_group", "Submit one coherent set of 1–50 note edits with a summary, retry ID, base revisions and content hashes. mode=proposal requires Comment; mode=apply additionally requires Edit. Deletion flags move notes to Trash and require Owner/Admin to apply or accept. Proposals do not change notes; direct application is one atomic attributed Git commit. Never submit novel prose where project instructions require human authorship.", "comment", s.submitChangeGroup)
 	addProjectTool(s, server, "review_inbox", "Read findings, proposed groups (including before/after contents), and externally reported processing checkpoints. A checkpoint is not independently verified review completion.", "read", s.reviewInbox)

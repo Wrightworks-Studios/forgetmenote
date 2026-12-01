@@ -39,7 +39,7 @@ func DisplayExcerpts(content []byte, passages []Passage, query string) ([]string
 				available[i] = true
 			}
 		}
-		out := workspace.MarkdownRangeExcerpts(content, ranges, query)
+		out := workspace.DocumentRangeExcerpts(passages[0].Path, content, ranges, query)
 		for i, ok := range available {
 			if !ok {
 				out[i] = workspace.UnavailableExcerpt
@@ -69,13 +69,13 @@ func DisplayExcerpts(content []byte, passages []Passage, query string) ([]string
 		p := passages[indices[0]]
 		// Current IDs include the real path. History deduplicates splits under
 		// history.md and may wrap that ID with the occurrence's path/blob identity.
-		for _, path := range []string{p.Path, "history.md"} {
+		for index, path := range []string{p.Path, historySplitPath(p.Path)} {
 			snapshot := workspace.Snapshot{Revision: p.Revision, Files: []workspace.SnapshotFile{{Path: path, Content: string(content), Hash: p.NoteHash}}}
 			_, err := splitPassages(snapshot, Config{PassageRunes: size}, func(candidate Passage, bounds [2]int) {
 				for _, i := range indices {
 					target := passages[i]
 					matches := candidate.ID == target.ID
-					if path == "history.md" {
+					if index == 1 {
 						if blobs == nil {
 							blobs = displayGitBlobs(content)
 						}
@@ -108,7 +108,7 @@ func DisplayExcerpts(content []byte, passages []Passage, query string) ([]string
 			return nil, errors.New("display passage differs from cited note")
 		}
 	}
-	return workspace.MarkdownRangeExcerpts(content, ranges, query), nil
+	return workspace.DocumentRangeExcerpts(passages[0].Path, content, ranges, query), nil
 }
 
 // Git's supported object formats hash the same canonical blob framing. This

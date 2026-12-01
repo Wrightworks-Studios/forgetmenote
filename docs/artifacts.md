@@ -9,3 +9,24 @@
 5. Teach both companion clients and built-in chat to discover, inspect and reuse existing artifacts. Prefer filters for dashboard-specific changes. Extract genuinely repeated charts using guarded grouped edits. Preserve the chat mode, notebook scope and approval rules.
 6. Verify lifecycle, concurrent edit conflicts, independent restore, sandboxing, connector revocation, chart reuse and restricted readers. Use synthetic fixtures in the repository, the full release gate and the normal release branch sequence.
 7. After production verification, check membership of the destination notebook and seed its shared Artifacts folder with a start guide, a reusable chart and two dashboards using different filters. Verify with an ordinary reader and retain labeled sample data for readers without a connector grant. Instance-specific content belongs in the destination notebook.
+
+## Author an artifact
+
+Choose **New note → HTML artifact** to edit a complete HTML document. The browser keeps unsaved source on the device and can preview static text. Save the note and open Read to run its scripts in the same isolated environment used by Markdown view blocks. Inline styles, JavaScript and local drawing APIs work. Put a title and description in the document so colleagues and agents can find it. The editor supplies a stable `fmn-id` for new notes.
+
+**Note link** and **Embed artifact** insert notebook links, including stable identities when available. Relative note paths also work. An embed's optional `filters` JSON supplies values to its chart. A link with a revision shows that version of the chart's source. Each chart reads live data as the person viewing it. Directly linking a child does the same access check as opening it in a dashboard.
+
+**Add dataset** inserts an inert JSON declaration based on the reader's available read-only operations. This declaration belongs to the saved revision. Use the actual operation name, schema and metric definition from discovery. The chart reads its named dataset and can handle a denied, empty or partial result in its own UI.
+
+```html
+<script type="application/json" data-fmn-dataset>
+{"name":"delivery","connection":"example-metrics","operation":"delivery_by_channel",
+ "arguments":{"days":{"$filter":"days"}},"filters":{"days":[7,30]}}
+</script>
+```
+
+`await fmn.data.read("delivery")` returns `{data, receipt}`. The first allowed choice is the default. Each filter replaces an entire JSON argument value. A chart can select an allowed choice explicitly with `fmn.data.read("delivery", {days: 30})`. Use `await fmn.filters()` for the embed's presentation settings. Pass a fixed SQL statement and bind parameters through the connection's actual argument schema. Keep credentials and private result rows out of notebook revisions.
+
+Use `fmn.notes.list(folder)`, `fmn.notes.read(path)`, `fmn.notes.search(query)` and `fmn.theme()` as in Markdown views. A visible dashboard checks for changes to notebooks it reads and the source of unpinned embeds every 15 seconds. **Refresh** reruns the displayed revision immediately. For periodic connector refresh, add `<meta name="fmn-refresh-seconds" content="300">`. The minimum is 60 seconds. Embedding is limited to five levels and 24 running frames per dashboard.
+
+The [starter folder](examples/artifacts/Start-here.md) contains a guide, a reusable chart and weekly and monthly dashboards. Copy all four notes into one ordinary shared notebook folder after the instance is running this release. Confirm the intended employee group, check that existing notes will be preserved, and use the destination's actual read-only operation for live data. Verify both the live display and the labeled sample fallback with ordinary readers.

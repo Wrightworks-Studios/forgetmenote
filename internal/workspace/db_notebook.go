@@ -197,11 +197,11 @@ func (n *dbNotebook) save(ctx context.Context, path string, content []byte, expe
 	if len(content) > MaxFileBytes() {
 		return Document{}, invalidInput("file exceeds FMN_LIMIT_FILE_BYTES")
 	}
-	if strings.HasSuffix(strings.ToLower(path), ".md") && (!utf8.Valid(content) || strings.ContainsRune(string(content), 0)) {
+	if IsNote(strings.ToLower(path)) && (!utf8.Valid(content) || strings.ContainsRune(string(content), 0)) {
 		return Document{}, invalidInput("notes must be UTF-8 text")
 	}
-	if path != "AGENTS.md" && strings.HasSuffix(path, ".md") {
-		if err := validateContainerWrite(content); err != nil {
+	if path != "AGENTS.md" && IsNote(path) {
+		if err := validateDocumentContainer(path, content); err != nil {
 			return Document{}, err
 		}
 	}

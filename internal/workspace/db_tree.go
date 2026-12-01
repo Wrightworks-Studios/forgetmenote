@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"sort"
-	"strings"
 
 	"forgetmenote/internal/capacity"
 	"forgetmenote/internal/gitobj"
@@ -398,7 +397,7 @@ func (n *dbNotebook) readSnapshot(ctx context.Context, selection snapshotSelecti
 	total := 0
 	var selectionErr error
 	err = n.readBlobs(ctx, selected, func(i int, raw []byte) {
-		metadata, _ := ParseMetadata(raw)
+		metadata, _ := DocumentMetadata(selected[i].Path, raw)
 		if scope != nil && scope.Tier(metadata) < 0 {
 			return
 		}
@@ -604,7 +603,7 @@ func (n *dbNotebook) identityIndex(ctx context.Context) error {
 	next, objects := map[string]string{}, map[string]string{}
 	var reads []notestore.File
 	for _, f := range files {
-		if !strings.HasSuffix(f.Path, ".md") || f.Path == "AGENTS.md" || f.Mode != gitobj.ModeFile && f.Mode != gitobj.ModeExecutable {
+		if !IsNote(f.Path) || f.Path == "AGENTS.md" || f.Mode != gitobj.ModeFile && f.Mode != gitobj.ModeExecutable {
 			continue
 		}
 		blob := f.Blob.String()
@@ -616,7 +615,7 @@ func (n *dbNotebook) identityIndex(ctx context.Context) error {
 		}
 	}
 	err = n.readBlobs(ctx, reads, func(i int, b []byte) {
-		if id, e := NoteID(b); e == nil {
+		if id, e := documentID(reads[i].Path, b); e == nil {
 			next[reads[i].Path] = id
 		}
 	})
@@ -632,7 +631,7 @@ func (n *dbNotebook) identityIndex(ctx context.Context) error {
 func (n *dbNotebook) prepareIdentities(ctx context.Context, changes map[string][]byte) error {
 	notes := false
 	for p, b := range changes {
-		if b != nil && strings.HasSuffix(p, ".md") && p != "AGENTS.md" {
+		if b != nil && IsNote(p) && p != "AGENTS.md" {
 			notes = true
 			break
 		}
@@ -650,12 +649,12 @@ func (n *dbNotebook) prepareIdentities(ctx context.Context, changes map[string][
 		}
 	}
 	for p, content := range changes {
-		if content == nil || !strings.HasSuffix(p, ".md") || p == "AGENTS.md" {
+		if content == nil || !IsNote(p) || p == "AGENTS.md" {
 			continue
 		}
-		id, err := NoteID(content)
+		id, err := documentID(p, content)
 		if err != nil {
-			if n.identityIDs[p] == "" && !hasFrontMatterField(content, "fmn-id") {
+			if !IsArtifact(p) && n.identityIDs[p] == "" && !hasFrontMatterField(content, "fmn-id") {
 				continue
 			}
 			return err

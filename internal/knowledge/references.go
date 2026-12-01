@@ -102,14 +102,14 @@ func (e *Engine) evidence(ctx context.Context, note string, scope *workspace.Con
 		}
 		doc, err := e.readPinned(ctx, path, revision)
 		if err == nil && scope != nil {
-			metadata, _ := workspace.ParseMetadata(doc.Content)
+			metadata, _ := workspace.DocumentMetadata(doc.Path, doc.Content)
 			if scope.Tier(metadata) < 0 {
 				return workspace.Document{}, workspace.ErrForbidden
 			}
 		}
 		return doc, err
 	}
-	result := Evidence{Revision: snapshot.Revision, Sources: []Reference{}, Backlinks: []Reference{}, Limitations: "Resolves Markdown links, reference-style links and [[Page title]] links. Raw HTML attributes are not resolved. Source changed is a content comparison, not a factual contradiction."}
+	result := Evidence{Revision: snapshot.Revision, Sources: []Reference{}, Backlinks: []Reference{}, Limitations: "Resolves Markdown links, reference-style links and [[Page title]] links. HTML artifacts also resolve anchor and embed destinations. Source changed is a content comparison, not a factual contradiction."}
 	for _, ref := range links[note] {
 		if ref.Project != "" {
 			ref.State = "Notebook reference"
@@ -229,7 +229,7 @@ func localReference(note, href string) (string, *url.URL, bool) {
 			target = path.Clean(path.Join(path.Dir(note), u.Path))
 		}
 	}
-	if target == ".." || strings.HasPrefix(target, "../") || !strings.HasSuffix(target, ".md") {
+	if target == ".." || strings.HasPrefix(target, "../") || !workspace.IsNote(target) {
 		return "", u, false
 	}
 	return target, u, true
@@ -249,6 +249,15 @@ func noteLinks(file workspace.SnapshotFile, pages *wikiPages) []Reference {
 // browser, page links are read from rendered text outside code, links, images
 // and raw HTML.
 func markdownLinks(file workspace.SnapshotFile) []Reference {
+	if workspace.IsArtifact(file.Path) {
+		var refs []Reference
+		for _, href := range workspace.ArtifactLinks([]byte(file.Content)) {
+			if ref, ok := noteReference(file.Path, href, href); ok {
+				refs = append(refs, ref)
+			}
+		}
+		return refs
+	}
 	body := workspace.MarkdownBody([]byte(file.Content))
 	tree := linkParser.Parse(text.NewReader(body))
 	refs := []Reference{}
@@ -284,23 +293,8 @@ func markdownLinks(file workspace.SnapshotFile) []Reference {
 			return ast.WalkContinue, nil
 		}
 		href := string(link.Destination)
-		u, err := url.Parse(href)
-		if err != nil {
-			return ast.WalkSkipChildren, nil
-		}
-		if ref, ok := NotebookReference(href, ""); ok {
-			ref.Note = file.Path
-			ref.Label = string(link.Text(body))
+		if ref, ok := noteReference(file.Path, href, string(link.Text(body))); ok {
 			refs = append(refs, ref)
-			return ast.WalkSkipChildren, nil
-		}
-		if u.Scheme == "http" || u.Scheme == "https" {
-			refs = append(refs, Reference{Note: file.Path, Label: string(link.Text(body)), URL: href, External: true, State: "External source; not checked"})
-			return ast.WalkSkipChildren, nil
-		}
-		target, u, ok := localReference(file.Path, href)
-		if ok {
-			refs = append(refs, Reference{Note: file.Path, Label: string(link.Text(body)), URL: href, Path: target, Heading: u.Fragment, Revision: u.Query().Get("fmn-rev")})
 		}
 		return ast.WalkSkipChildren, nil
 	})
@@ -371,4 +365,24 @@ func sourceURLKey(value string) string {
 	}
 	u.Fragment = ""
 	return u.String()
+}
+
+func noteReference(p, href, label string) (Reference, bool) {
+	if ref, ok := NotebookReference(href, ""); ok {
+		ref.Note = p
+		ref.Label = label
+		return ref, true
+	}
+	u, err := url.Parse(href)
+	if err != nil {
+		return Reference{}, false
+	}
+	if u.Scheme == "http" || u.Scheme == "https" {
+		return Reference{Note: p, Label: label, URL: href, External: true, State: "External source; not checked"}, true
+	}
+	target, u, ok := localReference(p, href)
+	if !ok {
+		return Reference{}, false
+	}
+	return Reference{Note: p, Label: label, URL: href, Path: target, Heading: u.Fragment, Revision: u.Query().Get("fmn-rev")}, true
 }

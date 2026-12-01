@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="fmn-id" content="a1010000000000000000000000000001">
+  <meta name="description" content="Completed deliveries by channel over seven or thirty days.">
+  <meta name="fmn-refresh-seconds" content="300">
+  <title>Delivery by channel</title>
+  <style>
+    body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem; color-scheme: light dark; }
+    h2 { margin: 0; } ul { list-style: none; padding: 0; }
+    li { display: grid; grid-template-columns: 8em minmax(3em, 1fr) 4em; gap: .6em; align-items: center; }
+    meter { width: 100%; } output { font-variant-numeric: tabular-nums; }
+  </style>
+  <script type="application/json" data-fmn-dataset>
+    {"name":"delivery","connection":"example-metrics","operation":"delivery_by_channel",
+     "arguments":{"days":{"$filter":"days"}},"filters":{"days":[7,30]}}
+  </script>
+</head>
+<body>
+  <h2>Delivery by channel</h2>
+  <p id="period"></p>
+  <ul aria-label="Completed deliveries by channel"></ul>
+  <p id="source" role="status">Loading delivery counts…</p>
+  <script>
+    async function render() {
+      const {days = 7} = await fmn.filters();
+      document.querySelector('#period').textContent = 'Completed deliveries in the last ' + days + ' days';
+      let rows;
+      const status = document.querySelector('#source');
+      try {
+        const {data, receipt} = await fmn.data.read('delivery');
+        rows = data.channels;
+        if (!Array.isArray(rows) || !rows.every(row => typeof row.label === 'string' && Number.isFinite(row.count) && row.count >= 0)) {
+          throw Error('The operation returned an unexpected result.');
+        }
+        status.textContent = (receipt.complete ? 'Live' : 'Partial') + ' · ' + new Date(receipt.time).toLocaleString();
+      } catch (error) {
+        const counts = days === 30 ? [140, 92, 55] : [32, 21, 12];
+        rows = ['Direct', 'Partner', 'Other'].map((label, i) => ({label, count: counts[i]}));
+        status.textContent = 'Sample data · ' + error.message;
+      }
+      const max = rows.reduce((n, row) => Math.max(n, row.count), 1);
+      const list = document.querySelector('ul');
+      for (const {label, count} of rows) {
+        const item = document.createElement('li');
+        const bar = document.createElement('meter');
+        bar.max = max; bar.value = count; bar.setAttribute('aria-label', label);
+        const value = document.createElement('output');
+        value.textContent = count.toLocaleString();
+        item.append(label, bar, value); list.append(item);
+      }
+      if (!rows.length) list.textContent = 'No completed deliveries in this period.';
+    }
+    render();
+  </script>
+</body>
+</html>

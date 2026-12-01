@@ -1,3 +1,4 @@
+import {isNote} from './artifact-path.mjs';
 import {navigationURL} from './navigation.mjs';
 import {notebookPath} from './request.mjs';
 import {$,element as el,routeLink} from './dom.mjs';
@@ -38,7 +39,7 @@ export function wikiTree(entries) {
     named = new Map();
   for (const entry of entries) {
     const path = entry.path || '';
-    if (!path.endsWith('.md') || path === 'AGENTS.md' || path.startsWith('Trash/')) continue;
+    if (!isNote(path) || path === 'AGENTS.md' || path.startsWith('Trash/')) continue;
     const page = {kind: 'page', path, title: noteTitle(entry), order: finite(entry.metadata?.order)};
     const parent = folder(parentOf(path));
     if (path.split('/').pop() === 'index.md') {

@@ -78,10 +78,20 @@ func splitPassages(snapshot workspace.Snapshot, config Config, selected func(Pas
 		if !utf8.ValidString(file.Content) {
 			return nil, errors.New("committed note is not UTF-8: " + file.Path)
 		}
-		body := workspace.MarkdownBody([]byte(file.Content))
-		offset := len(file.Content) - len(body)
-		views := workspace.ViewBlockRanges([]byte(file.Content))
-		for _, section := range sections([]byte(file.Content)) {
+		raw := []byte(file.Content)
+		body := raw
+		var views [][2]int
+		var parts []section
+		if workspace.IsArtifact(file.Path) {
+			views = workspace.ArtifactHiddenRanges(raw)
+			parts = []section{{end: len(raw), heading: file.Metadata.Title}}
+		} else {
+			body = workspace.MarkdownBody(raw)
+			views = workspace.ViewBlockRanges(raw)
+			parts = sections(raw)
+		}
+		offset := len(raw) - len(body)
+		for _, section := range parts {
 			sectionText := strings.TrimSpace(string(body[section.start:section.end]))
 			if sectionText == "" {
 				continue

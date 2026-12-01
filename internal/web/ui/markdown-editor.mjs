@@ -80,10 +80,10 @@ const defaultWide=()=>typeof matchMedia!=='function' || matchMedia('(min-width: 
 // offsets are those of the note with this user's input.
 export class MarkdownEditor extends EventTarget {
   constructor({host,root,pane,toolbar,visualButton,sourceButton,splitButton,hint,imageURL,resolveLink,commentSelection,openThread,insertMedia,openNoteLink,openLink,pageTarget,liveHistory,
-    privateDraft=()=>false,storage=defaultStorage(),wide=defaultWide,
+    artifact=()=>false,privateDraft=()=>false,storage=defaultStorage(),wide=defaultWide,
     load={editor:()=>import('./dist/source-editor.js'),preview:()=>import('./dist/rendered-preview.js')}}) {
     super();
-    Object.assign(this,{host,root,pane,toolbar,visualButton,sourceButton,splitButton,hint,imageURL,resolveLink,commentSelection,openThread,insertMedia,openNoteLink,openLink,pageTarget,liveHistory,privateDraft,storage,wide,load});
+    Object.assign(this,{host,root,pane,toolbar,visualButton,sourceButton,splitButton,hint,imageURL,resolveLink,commentSelection,openThread,insertMedia,openNoteLink,openLink,pageTarget,liveHistory,artifact,privateDraft,storage,wide,load});
     // The note's text, in pieces, so a keystroke in a long note does not copy it.
     this.pieces=new TextPieces();
     this.preferredFormat=rememberedFormat(storage);
@@ -120,7 +120,7 @@ export class MarkdownEditor extends EventTarget {
   // Whether the view is loaded and shows this text.
   get ready() {return !!this.view && this.loaded===this.version;}
   // The mode shown: Side by side only on a wide screen.
-  get shownFormat() {return shownFormat(this.format,this.wide());}
+  get shownFormat() {return this.artifact() ? "source" : shownFormat(this.format,this.wide());}
   selection() {
     this.takeInput();
     if(this.ready)this.caret=this.view.selection();
@@ -284,6 +284,9 @@ export class MarkdownEditor extends EventTarget {
   render() {
     if(!this.shown)return;
     const format=this.shownFormat;
+    const artifact=this.artifact();
+    for(const control of [this.visualButton,this.splitButton,this.toolbar])if(control)control.hidden=artifact;
+    if(this.host?.dataset)this.host.dataset.artifact=String(artifact);
     for(const [button,name] of [[this.visualButton,'visual'],[this.sourceButton,'source'],[this.splitButton,'split']])button?.setAttribute('aria-pressed',String(format===name));
     if(this.host?.dataset)this.host.dataset.format=format;
     if(this.ready){
@@ -308,7 +311,7 @@ export class MarkdownEditor extends EventTarget {
   // loaded, for example to a menu or the search field. Choosing a format is
   // not elsewhere, and focus in the view it replaces returns to the page.
   mount(version,{createSource},focused) {
-    const view=createSource({root:this.root,text:this.text,readOnly:this.readOnly,format:this.shownFormat,changed:this.viewEdit(version),
+    const view=createSource({root:this.root,text:this.text,artifact:this.artifact(),readOnly:this.readOnly,format:this.shownFormat,changed:this.viewEdit(version),
       imageURL:this.imageURL,video:href=>videoPlayer(href,path=>this.imageURL?.(path)),privateDraft:!!this.privateDraft(),videoHost,message:text=>this.message(text),
       history:this.undoControls,toolbar:this.toolbar,insertMedia:this.insertMedia,commentSelection:this.commentSelection,openNoteLink:this.openNoteLink,
       openThread:this.openThread,openLink:this.openLink,pageTarget:this.pageTarget});

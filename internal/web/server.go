@@ -401,6 +401,7 @@ func NewWithBlobs(projects *catalog.Catalog, db *pg.DB, blobs blob.Store, set mo
 	s.handleProject("GET /api/status", "read", s.status)
 	s.handleProject("POST /api/upload", "edit", s.upload)
 	s.handleProject("GET /assets/{path...}", "read", s.asset)
+	s.handleProject("POST /api/view/data", "read", s.artifactData)
 	s.handleProject("GET /api/view", "read", s.view)
 	s.handleProject("POST /api/view/preview", "read", s.viewPreview)
 	s.handleProject("GET /api/backup", "read", s.backup)
@@ -889,8 +890,8 @@ func (in *noteInput) setNotebook(id string) error {
 // Notes are Markdown; attachments have their own read and upload operations.
 // Every transport authorizes the caller before these checks.
 func (s *Server) readNote(ctx context.Context, store *workspace.Store, in readNoteInput) (noteOutput, error) {
-	if !strings.HasSuffix(in.Path, ".md") {
-		return noteOutput{}, webcore.Invalid("notes are Markdown (.md) files; read media as an attachment")
+	if !workspace.IsNote(in.Path) {
+		return noteOutput{}, webcore.Invalid("read a Markdown or HTML note; read media as an attachment")
 	}
 	v, err := purgehttp.PinnedRead(ctx, store, in.Path, in.Revision, func(revision string) (workspace.Document, error) {
 		return chatrun.ReadNote(ctx, store, in.Path, revision)
@@ -898,8 +899,8 @@ func (s *Server) readNote(ctx context.Context, store *workspace.Store, in readNo
 	return s.output(v), err
 }
 func (s *Server) saveNote(ctx context.Context, store *workspace.Store, in noteInput) (noteOutput, error) {
-	if !strings.HasSuffix(in.Path, ".md") {
-		return noteOutput{}, webcore.Invalid("notes must be Markdown (.md) files")
+	if !workspace.IsNote(in.Path) {
+		return noteOutput{}, webcore.Invalid("notes must use .md or .html")
 	}
 	// A save prepared under another authority must not commit.
 	if in.AuthorityGeneration != 0 && s.catalog.Authority(in.Project).Generation != in.AuthorityGeneration {

@@ -160,6 +160,7 @@ func ImportBundleDB(ctx context.Context, notes *notestore.Store, notebook, stagi
 	_, err := gitexport.ImportBundle(ctx, nb, clock, gitexport.Limits{
 		FileBytes: func(path string) int64 { return int64(MaxReadBytes(path)) },
 		Allowed:   notebookFile,
+		IsNote:    IsNote,
 		NoteID:    importNoteID,
 		Staging:   staging,
 		Created:   func(incarnation int64) { created = incarnation },
@@ -199,7 +200,10 @@ func importConflict(notebook string) error {
 // importNoteID applies a bundle's identity rule: a malformed fmn-id field
 // refuses the bundle, while legacy front matter that only mentions fmn-id is
 // a note without one.
-func importNoteID(content []byte) (string, error) {
+func importNoteID(path string, content []byte) (string, error) {
+	if IsArtifact(path) {
+		return documentID(path, content)
+	}
 	id, err := NoteID(content)
 	if err != nil && !hasFrontMatterField(content, "fmn-id") {
 		return "", nil

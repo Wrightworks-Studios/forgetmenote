@@ -31,6 +31,9 @@ import {initFileActions} from './file-actions.mjs';
 import {initProtection} from './protection.mjs';
 import {enhanceTables} from './tables.mjs';
 import {$,installHTML,contentElement} from './dom.mjs';
+import {isArtifact,isNote} from './artifact-path.mjs';
+import {openArtifactDataset} from './artifact-dataset.mjs';
+import {renderArtifact} from './artifact-reader.mjs';
 import {renderViews} from './view-frames.mjs';
 import {request as api,post,notebookPath,assetURL} from './request.mjs';
 import {initNoteContext} from './note-context.mjs';
@@ -136,7 +139,7 @@ function noteView(path=current?.path) {
   return {path,projectId,active:()=>view===viewID && current?.path===path && project?.id===projectId};
 }
 async function startLive(target,recovered=null) {
- if(target.path?.startsWith("Trash/"))return;
+ if(target.path?.startsWith("Trash/") || isArtifact(target.path))return;
   // A caller owns its captured displayed view, not whichever note is current
   // after its awaits. Stale work must not invalidate a connected session.
   if(!target.active() || !current?.revision || current.privateDraft || target.path==='AGENTS.md' || live)return;
@@ -290,6 +293,7 @@ async function startLive(target,recovered=null) {
   }
 }
 const noteEditor = new MarkdownEditor({
+  artifact:()=>isArtifact(current?.path),
   host:$("editing"),root:$("note-editor"),pane:$("rendered-pane"),toolbar:$("formatting-tools"),hint:$("editor-hint"),
   visualButton:$("format-visual"),sourceButton:$("format-source"),splitButton:$("format-split"),
   commentSelection:()=>noteContext.startPassageComment(noteEditor.commentAnchor()),
@@ -428,6 +432,9 @@ addEventListener("pagehide",settleDraft);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")settleDraft();});
 function setMode(value) {
   editing = value;
+  $("artifact-embed").hidden = !isArtifact(current?.path);
+  $("formatting-expand").hidden = isArtifact(current?.path);
+  $("artifact-data").hidden = !isArtifact(current?.path) || !moduleOn(user,'data-connections');
   document.body.classList.toggle("editing-note",value);
   $("note-back").hidden=!current;
   $("note-details-toggle").disabled=!current;
@@ -450,7 +457,7 @@ function setMode(value) {
 // an attachment.
 function noteLinkTarget(link) {
   if(link.project)return {action:()=>openNotebookReference(link).catch(error=>notice(error.message))};
-  if(!link.path.endsWith('.md'))return {href:assetURL(project.id,link.path,link.revision||current.revision),newTab:true};
+  if(!isNote(link.path))return {href:assetURL(project.id,link.path,link.revision||current.revision),newTab:true};
   return {href:routeURL({note:link.path,revision:link.revision,hash:link.hash}),action:()=>{
     if(link.revision)knowledge.openCitation(link.path,link.revision,link.hash).catch(error=>notice(error.message));
     else openNote(link.path,link.hash);
@@ -470,6 +477,11 @@ function followEditorLink({href,wiki:name}) {
 // `saved` is the note revision the HTML renders; without it the HTML is a
 // draft. A held draft's video links get no player (videosHeld).
 function showHTML(html, privatePreview=false, saved=null, held=privatePreview) {
+  if (isArtifact(current?.path)) {
+    renderArtifact($("preview"), {project:project.id,path:current.path,revision:saved?.revision,source:saved?.content ?? noteEditor.value,openNote:openNotebookReference});
+    noteContext.previewRendered();
+    return;
+  }
   installHTML($("preview"), html, {
     prepare(root) {
       enhanceTables(root);
@@ -499,6 +511,10 @@ async function preview() {
   const id = ++previewID, target = noteView(), content = noteEditor.value;
   try {
     const privatePreview=privateDraft(),held=videosHeld();
+    if (isArtifact(current.path)) {
+      showHTML('',privatePreview,content===original && !privatePreview ? current : null);
+      return;
+    }
     let html;
     if(privatePreview) {
       try {
@@ -717,7 +733,7 @@ async function save() {
 // it, so after typing or a peer's change they follow once changes pause
 // (250 ms, and at least once a second while they do not).
 const containerLabels=paced(()=>{
-  const targetContainer=pendingContainer(noteEditor.value);
+  const targetContainer=pendingContainer(noteEditor.value,current?.path);
   $("save").textContent=!current?.revision && targetContainer === "draft" ? "Save to Drafts" : "Save";
   properties.renderBadge();
 });
@@ -818,8 +834,10 @@ function installNewNote({path,protection,container,candidate}) {
   chat.noteChanged();
   renderProtection();
   original = "";
+  const id = crypto.randomUUID().replaceAll('-','');
+  const artifact = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="fmn-id" content="'+id+'">\n'+(container==="draft"?'<meta name="fmn-container" content="draft">\n':'')+'<title>Untitled artifact</title>\n</head>\n<body>\n<h1>Untitled artifact</h1>\n</body>\n</html>\n';
   noteEditor.value = restoreDraft(
-    { content: "---\nfmn-id: "+crypto.randomUUID().replaceAll('-','')+"\n"+(container === "draft" ? "fmn-container: draft\n" : "")+"---\n", revision: "" },
+    { content: isArtifact(path) ? artifact : "---\nfmn-id: "+id+"\n"+(container === "draft" ? "fmn-container: draft\n" : "")+"---\n", revision: "" },
     raw,
   ).content;
   noteEditor.readOnly = false;
@@ -926,6 +944,11 @@ const protection=initProtection({api,post,getContext,canManage,dirty,beginWrite,
  restoreMode:()=>setMode(editing),openNote,refresh:()=>refreshNotebook()});
 const fileActions=initFileActions({api,post,notice,getContext,noteView,noteEditor,canManage,canEdit,dirty,beginWrite,endWrite:()=>{saving=false;},refresh:()=>refreshNotebook(),
  draftPaths:prefix=>browserDrafts.paths(prefix),classifyNote:properties.classifyNote,classifyFolder:properties.classifyFolder,moveToTrash:path=>trash.move(path),openProtection:node=>protection.open(node),openPurge:node=>purge.open({path:node.path}),openNote,openFolder});
+$("artifact-embed").onclick=()=>notebookLinks.open(true);
+$("artifact-data").onclick=()=>{
+  const note=current;
+  openArtifactDataset(noteEditor,()=>current===note && editing && current.editable);
+};
 const notebookLinks=initNotebookLinks({api,post,getProject:appState.notebook,getNote:appState.note,editor:noteEditor,notice});
 const knowledge=initKnowledge({api,post,openNotebook:openNotebookReference,openCode:ref=>repositories.file(ref.source,ref.revision,ref.path),getProject:appState.notebook,getUser:appState.account,getNote:appState.note,canEdit,canManage,openNote,archiveSource:url=>{sourceBrowser.open({url});},onSearchStatus:status=>search.setMeaningAvailable(!!status?.browserSearch),refresh:()=>refreshNotebook()});
 const creation = initCreation({api,getProject:appState.notebook,getCollection:()=>collection,getFolder:()=>browsingFolder ?? current?.path.split("/").slice(0,-1).join("/") ?? "",canCreate:()=>canCreate() && !saving,canEdit,openSource:()=>sourceBrowser.open(),

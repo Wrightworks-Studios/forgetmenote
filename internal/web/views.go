@@ -1,11 +1,11 @@
 package web
 
 import (
+	"forgetmenote/internal/purgehttp"
 	"forgetmenote/internal/workspace"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 )
 
 // A view block runs in a frame whose document has an opaque origin: it cannot
@@ -35,18 +35,31 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 	s.viewHeaders(w)
 	q := r.URL.Query()
 	path := q.Get("path")
-	if !strings.HasSuffix(path, ".md") {
+	if !workspace.IsNote(path) {
 		http.Error(w, "Views live in notes", 400)
+		return
+	}
+	if workspace.IsArtifact(path) && (workspace.IsTrash(path) || s.catalog.Kind(projectID(r.Context())) == "repository") {
+		fail(w, workspace.ErrForbidden)
+		return
+	}
+	store := projectStore(r.Context())
+	doc, err := purgehttp.PinnedRead(r.Context(), store, path, q.Get("revision"), func(revision string) (workspace.Document, error) { return store.Read(r.Context(), path, revision) })
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if workspace.IsArtifact(path) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		at := workspace.HTMLHeadOffset(doc.Content)
+		w.Write(doc.Content[:at])
+		io.WriteString(w, `<script src="/static/views/fmn-view.js" data-artifact></script>`)
+		w.Write(doc.Content[at:])
 		return
 	}
 	block, err := strconv.Atoi(q.Get("block"))
 	if err != nil || block < 0 {
 		http.NotFound(w, r)
-		return
-	}
-	doc, err := projectStore(r.Context()).Read(r.Context(), path, q.Get("revision"))
-	if err != nil {
-		fail(w, err)
 		return
 	}
 	blocks := workspace.ViewBlocks(doc.Content)

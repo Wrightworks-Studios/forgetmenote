@@ -51,10 +51,10 @@ func NoteID(content []byte) (string, error) {
 // declares, as the notebook's identity index reads it, or "" for none. Every
 // import of Git history uses it, so one file never gets two identities.
 func ImportEntryID(path string, content []byte) string {
-	if !strings.HasSuffix(path, ".md") || path == "AGENTS.md" {
+	if !IsNote(path) || path == "AGENTS.md" {
 		return ""
 	}
-	if id, err := NoteID(content); err == nil && ValidNoteID(id) {
+	if id, err := documentID(path, content); err == nil && ValidNoteID(id) {
 		return id
 	}
 	return ""

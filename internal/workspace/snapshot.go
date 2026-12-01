@@ -3,7 +3,6 @@ package workspace
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"strings"
 
 	"forgetmenote/internal/capacity"
 )
@@ -44,7 +43,7 @@ func (s *Store) visibleNote(path string) bool {
 	return s.visibleNoteWithExclusions(path, s.browseExcluded)
 }
 func (s *Store) visibleNoteWithExclusions(path string, exclusions []string) bool {
-	if !strings.HasSuffix(path, ".md") || matchesPrefix(path, exclusions) {
+	if !IsNote(path) || matchesPrefix(path, exclusions) {
 		return false
 	}
 	_, err := s.resolve(path, false)

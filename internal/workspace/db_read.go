@@ -39,7 +39,7 @@ func (n *dbNotebook) ArchivedSources(ctx context.Context) (string, []Entry, erro
 	}
 	var out []Entry
 	for _, entry := range l.entries {
-		if strings.HasSuffix(entry.Path, ".md") && entry.Metadata != nil && entry.Metadata.Source != nil {
+		if IsNote(entry.Path) && entry.Metadata != nil && entry.Metadata.Source != nil {
 			out = append(out, entry)
 		}
 	}
@@ -63,7 +63,7 @@ func (n *dbNotebook) Collections(ctx context.Context) (Collections, error) {
 	}
 	result := Collections{Version: 1, Revision: l.revision, Visibility: l.visibility}
 	for _, entry := range l.entries {
-		if !strings.HasSuffix(entry.Path, ".md") {
+		if !IsNote(entry.Path) {
 			continue
 		}
 		switch {
@@ -107,7 +107,7 @@ func (n *dbNotebook) collection(ctx context.Context, collection string) ([]Entry
 	}
 	filtered := []Entry{}
 	for _, entry := range l.entries {
-		if collection != "" && collection != "all" && !strings.HasSuffix(entry.Path, ".md") {
+		if collection != "" && collection != "all" && !IsNote(entry.Path) {
 			continue
 		}
 		if InCollection(entry.Metadata, collection) {
@@ -158,7 +158,7 @@ func (n *dbNotebook) listing(ctx context.Context, query *listingQuery) (dbListin
 			}
 		}
 		for _, p := range paths {
-			if strings.HasSuffix(p, ".md") && !matched[p] && strings.Contains(strings.ToLower(p), lower) {
+			if IsNote(p) && !matched[p] && strings.Contains(strings.ToLower(p), lower) {
 				found = append(found, p)
 			}
 		}
@@ -296,7 +296,7 @@ func (n *dbNotebook) readMetadataRevision(ctx context.Context, revision string, 
 	parsed := make(map[string]Entry, len(previousCache))
 	for p, blob := range previousObjects {
 		if entry, ok := previousCache[p]; ok {
-			parsed[blob] = entry
+			parsed[noteExtension(p)+blob] = entry
 		}
 	}
 	next := map[string]Entry{}
@@ -310,12 +310,12 @@ func (n *dbNotebook) readMetadataRevision(ctx context.Context, revision string, 
 		// Tree membership is immutable; access is rechecked for every
 		// returned listing.
 		paths = append(paths, f.Path)
-		if !strings.HasSuffix(f.Path, ".md") || matchesPrefix(f.Path, exclusions) {
+		if !IsNote(f.Path) || matchesPrefix(f.Path, exclusions) {
 			continue
 		}
 		blob := f.Blob.String()
 		objects[f.Path] = blob
-		if entry, ok := parsed[blob]; ok {
+		if entry, ok := parsed[noteExtension(f.Path)+blob]; ok {
 			entry.Path = f.Path
 			next[f.Path] = entry
 			continue
@@ -332,6 +332,10 @@ func (n *dbNotebook) readMetadataRevision(ctx context.Context, revision string, 
 	err = inParallel(ctx, len(reads), func(ctx context.Context, _, start, end int) error {
 		return n.readBlobs(ctx, reads[start:end], func(i int, raw []byte) {
 			entry := Entry{Path: reads[start+i].Path}
+			if IsArtifact(entry.Path) {
+				read[start+i] = artifactEntry(entry.Path, raw)
+				return
+			}
 			m, e := ParseMetadata(raw)
 			entry.Metadata = &m
 			if e != nil {
@@ -392,6 +396,7 @@ func (n *dbNotebook) grepNotes(ctx context.Context, selection listingSelection, 
 		return nil, err
 	}
 	var blobs []gitobj.ID
+	artifactBlobs := map[gitobj.ID]bool{}
 	index := map[gitobj.ID]int{}
 	for _, p := range selection.paths {
 		raw, ok := selection.objects[p]
@@ -405,15 +410,23 @@ func (n *dbNotebook) grepNotes(ctx context.Context, selection listingSelection, 
 		if err != nil {
 			return nil, err
 		}
+		if IsArtifact(p) {
+			artifactBlobs[blob] = true
+		}
 		if _, ok := index[blob]; !ok {
 			index[blob] = len(blobs)
 			blobs = append(blobs, blob)
 		}
 	}
+	artifactHits := make([]bool, len(blobs))
 	hits := make([]bool, len(blobs))
 	scratch := make([][]byte, readWorkers)
 	err = inParallel(ctx, len(blobs), func(ctx context.Context, worker, start, end int) error {
 		return n.notes.ReadBlobs(ctx, blobs[start:end], func(i int, content []byte) error {
+			if artifactBlobs[blobs[start+i]] {
+				a, _ := readArtifact(content)
+				artifactHits[start+i] = q.matches([]byte(artifactSearchText(a)), &scratch[worker])
+			}
 			hits[start+i] = q.matches(content, &scratch[worker])
 			return nil
 		})
@@ -427,7 +440,7 @@ func (n *dbNotebook) grepNotes(ctx context.Context, selection listingSelection, 
 		if err != nil {
 			return nil, err
 		}
-		if i, ok := index[blob]; ok && hits[i] {
+		if i, ok := index[blob]; ok && (IsArtifact(p) && artifactHits[i] || !IsArtifact(p) && hits[i]) {
 			matched[p] = true
 		}
 	}
@@ -597,7 +610,7 @@ func (n *dbNotebook) FindScoped(ctx context.Context, query, tag, status, path st
 		originals[record.Path] = record.OriginalPath + "\n" + record.Title
 	}
 	for _, file := range snapshot.Files {
-		if IsTrash(file.Path) && !includeTrash || !strings.HasPrefix(file.Path, path) || !strings.Contains(strings.ToLower(file.Path+"\n"+originals[file.Path]+"\n"+SearchableText(file.Content)), strings.ToLower(query)) {
+		if IsTrash(file.Path) && !includeTrash || !strings.HasPrefix(file.Path, path) || !strings.Contains(strings.ToLower(file.Path+"\n"+originals[file.Path]+"\n"+SearchableNoteText(file.Path, file.Content)), strings.ToLower(query)) {
 			continue
 		}
 		if status != "" && !strings.EqualFold(status, file.Metadata.Status) {
@@ -613,8 +626,11 @@ func (n *dbNotebook) FindScoped(ctx context.Context, query, tag, status, path st
 		title, excerpt := NoteSummary([]byte(file.Content))
 		metadata := file.Metadata
 		entry := Entry{Path: file.Path, Title: title, Excerpt: excerpt, Metadata: &metadata}
+		if IsArtifact(file.Path) {
+			entry = artifactEntry(file.Path, []byte(file.Content))
+		}
 		if IsTrash(file.Path) {
-			entry.TrashID = strings.TrimSuffix(strings.TrimPrefix(file.Path, "Trash/"), ".md")
+			entry.TrashID = strings.TrimSuffix(strings.TrimPrefix(file.Path, "Trash/"), noteExtension(file.Path))
 		}
 		result.Entries = append(result.Entries, entry)
 	}

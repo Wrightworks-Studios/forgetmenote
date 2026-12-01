@@ -1,3 +1,4 @@
+import {isArtifact,isNote} from './artifact-path.mjs';
 export function noteTitle(note) {
   const filename=(note.path || '').split('/').pop().replace(/\.md$/i,'');
   return note.metadata?.title || note.title || (filename === 'index' ? 'Overview' : filename);
@@ -62,13 +63,14 @@ export function movedPath(path, from, to) {
 export function fileActionTarget(node, action, folder, name) {
   if (!["rename", "move", "duplicate"].includes(action)) return {error:"Choose an action."};
   const parts = node.path.split("/"), original = parts.pop();
+  const html = node.format === "html" || isArtifact(node.path);
   if (action === "rename") folder = parts.join("/");
   let filename = original;
   if (action !== "move") {
     name = name.trim();
-    if (node.kind === "note") name = name.replace(/\.md$/i, "");
+    if (node.kind === "note") name = name.replace(html ? /\.html$/i : /\.md$/i, "");
     if (!name || name.startsWith(".") || /[/\\\x00-\x1f]/.test(name)) return {error:"Enter a name without slashes or a leading dot."};
-    filename = name + (node.kind === "note" ? ".md" : "");
+    filename = name + (node.kind === "note" ? (html ? ".html" : ".md") : "");
   }
   if (folder && folder.split("/").some(part => !part || part.startsWith(".") || /[\\\x00-\x1f]/.test(part))) return {error:"Choose a valid folder."};
   const path = [folder, filename].filter(Boolean).join("/");
@@ -80,7 +82,7 @@ export function fileActionTarget(node, action, folder, name) {
 export function destinationFolders(entries) {
   const folders = new Set([""]);
   for (const entry of entries) {
-    if (!entry.path.endsWith(".md")) continue;
+    if (!isNote(entry.path)) continue;
     const parts = entry.path.split("/");
     parts.pop();
     while (parts.length) {folders.add(parts.join("/")); parts.pop();}
@@ -89,7 +91,7 @@ export function destinationFolders(entries) {
 }
 export function copyName(node, entries) {
   const parts = node.path.split("/"), filename = parts.pop();
-  const stem = node.kind === "note" ? filename.slice(0,-3) : filename;
+  const stem = node.kind === "note" ? filename.replace(/\.(md|html)$/i,"") : filename;
   const paths = [...entries.map(entry => entry.path), ...destinationFolders(entries)].map(path => path.toLowerCase());
   for (let number=1; ; number++) {
     const name = stem + " copy" + (number > 1 ? " " + number : "");

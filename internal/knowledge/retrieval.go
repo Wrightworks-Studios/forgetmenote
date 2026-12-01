@@ -312,8 +312,7 @@ func (e *Engine) retrievalInput(ctx context.Context, query RetrievalQuery, batch
 			if !allowed[v.Path] {
 				continue
 			}
-			file := e.history.Blobs[v.Blob]
-			file.Path = v.Path
+			file := e.historyFile(v)
 			titles[file.Path+"\x00"+file.Hash] = noteTitle(file)
 			for _, p := range e.historyParts(v) {
 				if len(passages) >= 10000 {

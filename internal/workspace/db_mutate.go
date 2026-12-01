@@ -69,8 +69,8 @@ func (n *dbNotebook) transfer(ctx context.Context, from, to, expected, actor str
 		if !file {
 			return result, &fs.PathError{Op: "stat", Path: filepath.Join(n.Root, from), Err: syscall.ENOENT}
 		}
-		if !strings.HasSuffix(from, ".md") || !strings.HasSuffix(to, ".md") {
-			return result, invalidInput("notes must keep the .md extension")
+		if !IsNote(from) || !IsNote(to) || noteExtension(from) != noteExtension(to) {
+			return result, invalidInput("notes must keep their extension")
 		}
 	}
 	if taken, err := n.trashOccupied(ctx, to); err != nil {
@@ -140,7 +140,7 @@ func (n *dbNotebook) transfer(ctx context.Context, from, to, expected, actor str
 	var trashed []string // notes in the Trash whose links change
 	var locked string    // a note the move may not edit whose links change
 	err = n.forEachCommittedContent(ctx, head, func(p string) bool {
-		if !strings.HasSuffix(p, ".md") || copyOnly && movedPath(p, from, to) == p {
+		if !IsNote(p) || copyOnly && movedPath(p, from, to) == p {
 			return false
 		}
 		_, err := n.resolve(p, false)
@@ -180,15 +180,15 @@ func (n *dbNotebook) transfer(ctx context.Context, from, to, expected, actor str
 	}
 	if copyOnly {
 		for _, p := range moved {
-			if strings.HasSuffix(p, ".md") {
-				if id, _ := NoteID(changes[p]); id == "" {
+			if IsNote(p) {
+				if id, _ := documentID(p, changes[p]); id == "" {
 					continue
 				}
 				id, e := NewNoteID()
 				if e != nil {
 					return result, e
 				}
-				changes[p], e = WithNoteID(changes[p], id)
+				changes[p], e = withDocumentID(p, changes[p], id)
 				if e != nil {
 					return result, e
 				}
@@ -196,7 +196,7 @@ func (n *dbNotebook) transfer(ctx context.Context, from, to, expected, actor str
 		}
 	}
 	for p, newPath := range moved {
-		if copyOnly || !strings.HasSuffix(p, ".md") {
+		if copyOnly || !IsNote(p) {
 			continue
 		}
 		// The head's listing answers these checks, which every moved note
@@ -522,21 +522,21 @@ func (n *dbNotebook) SetContainer(ctx context.Context, path, container, expected
 	if container != "" && container != "draft" && container != "archive" {
 		return Document{}, invalidInput("choose Notes, Drafts, or Archives")
 	}
-	if !strings.HasSuffix(path, ".md") || path == "AGENTS.md" {
+	if !IsNote(path) || path == "AGENTS.md" {
 		return Document{}, ErrForbidden
 	}
 	doc, err := n.Read(ctx, path, "")
 	if err != nil {
 		return Document{}, err
 	}
-	before, err := ParseContainer(doc.Content)
+	before, err := documentContainer(path, doc.Content)
 	if err != nil {
 		return Document{}, err
 	}
 	if before == container {
 		return n.Save(ctx, path, doc.Content, expected, actor)
 	}
-	content, err := WithContainer(doc.Content, container)
+	content, err := WithDocumentContainer(path, doc.Content, container)
 	if err != nil {
 		return Document{}, err
 	}

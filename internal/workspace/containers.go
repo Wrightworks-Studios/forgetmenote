@@ -49,6 +49,14 @@ func ParseContainer(content []byte) (string, error) {
 	return value, nil
 }
 
+func validateDocumentContainer(p string, content []byte) error {
+	if IsArtifact(p) {
+		_, err := documentContainer(p, content)
+		return err
+	}
+	return validateContainerWrite(content)
+}
+
 func validateContainerWrite(content []byte) error {
 	if hasFrontMatterField(content, containerField) {
 		_, err := ParseContainer(content)

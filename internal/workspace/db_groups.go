@@ -142,7 +142,7 @@ func (n *dbNotebook) ApplyGroup(ctx context.Context, group EditGroup) (GroupResu
 		}
 		if edit.Delete {
 			deleted = append(deleted, edit.Path)
-		} else if err = validateContainerWrite([]byte(edit.Content)); err != nil {
+		} else if err = validateDocumentContainer(edit.Path, []byte(edit.Content)); err != nil {
 			return GroupResult{}, err
 		}
 	}
@@ -217,7 +217,7 @@ func (n *dbNotebook) organizationSource(ctx context.Context, source MutationSour
 	if err != nil {
 		return current, err
 	}
-	metadata, err := ParseMetadata(current.Content)
+	metadata, err := DocumentMetadata(current.Path, current.Content)
 	if err != nil || metadata.Container != "" || metadata.ContainerError != "" {
 		return current, ErrForbidden
 	}
@@ -430,7 +430,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 		// links on a best-effort basis below, and a duplicate leaves them,
 		// as moving a note to the Trash does.
 		err := n.forEachCommittedContent(ctx, doc.Revision, func(p string) bool {
-			return strings.HasSuffix(p, ".md") && p != a.Path && !IsTrash(p)
+			return IsNote(p) && p != a.Path && !IsTrash(p)
 		}, func(p string, content []byte) error {
 			if unsupportedReference(content, a.Path) {
 				return fmt.Errorf("unresolved backlink in %s", p)
@@ -460,7 +460,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 					return ErrConflict
 				}
 			}
-			meta, err := ParseMetadata(content)
+			meta, err := DocumentMetadata(p, content)
 			if err != nil || meta.Container != "" || meta.ContainerError != "" {
 				return ErrForbidden
 			}

@@ -70,6 +70,7 @@ type HistoryOccurrence struct {
 	Current     bool   `json:"current"`
 }
 type historyVersion struct {
+	metadata  *workspace.Metadata         // derived for this path format, including after reloading blob text
 	Path      string                      `json:"path"`
 	Blob      string                      `json:"blob"`
 	Revisions []workspace.HistoryRevision `json:"revisions"`
@@ -195,6 +196,19 @@ func (e *Engine) loadHistory(ctx context.Context, visibility string) error {
 	for _, blob := range cache.Blobs {
 		cache.bytes += len(blob.Content)
 	}
+	// Restored blobs have no path. Markdown metadata came from HistoryContents.
+	// Parse HTML once per blob, including bytes also used in a Markdown note.
+	htmlMetadata := map[string]*workspace.Metadata{}
+	for id, v := range cache.Versions {
+		if workspace.IsArtifact(v.Path) {
+			if htmlMetadata[v.Blob] == nil {
+				m, _ := workspace.DocumentMetadata(v.Path, []byte(cache.Blobs[v.Blob].Content))
+				htmlMetadata[v.Blob] = &m
+			}
+			v.metadata = htmlMetadata[v.Blob]
+			cache.Versions[id] = v
+		}
+	}
 	e.history, e.historyLoaded = cache, true
 	return nil
 }
@@ -290,7 +304,7 @@ func (e *Engine) syncHistory(ctx context.Context, batch int) error {
 			id := workspace.ContentHash([]byte(file.Path + "\x00" + blob))
 			version, exists := e.history.Versions[id]
 			if !exists {
-				version = historyVersion{Path: file.Path, Blob: blob}
+				version = historyVersion{Path: file.Path, Blob: blob, metadata: &file.Metadata}
 			}
 			version.Revisions = append(append([]workspace.HistoryRevision(nil), version.Revisions...), revision)
 			versions[id] = version
@@ -373,17 +387,34 @@ func (e *Engine) historyConfig() Config {
 	}
 	return c
 }
+func (e *Engine) historyFile(v historyVersion) workspace.SnapshotFile {
+	file := e.history.Blobs[v.Blob]
+	file.Path = v.Path
+	if v.metadata != nil {
+		file.Metadata = *v.metadata
+	}
+	return file
+}
+
+func historySplitPath(p string) string {
+	if workspace.IsArtifact(p) {
+		return "history.html"
+	}
+	return "history.md"
+}
+
 func (e *Engine) historyParts(version historyVersion) []Passage {
 	if e.historySplits == nil {
 		e.historySplits = map[string][]Passage{}
 	}
 	config := e.historyConfig()
-	key := config.ID() + "\x00" + version.Blob
+	splitPath := historySplitPath(version.Path)
+	key := config.ID() + splitPath + "\x00" + version.Blob
 	if parts, ok := e.historySplits[key]; ok {
 		return parts
 	}
-	file := e.history.Blobs[version.Blob]
-	file.Path = "history.md"
+	file := e.historyFile(version)
+	file.Path = splitPath
 	parts, err := Split(workspace.Snapshot{Files: []workspace.SnapshotFile{file}}, config)
 	if err != nil {
 		e.historyFailure = err.Error()
@@ -427,7 +458,7 @@ func (e *Engine) historyPassagesFor(ctx context.Context, versions map[string]his
 			}
 			p.Path, p.Revision = version.Path, version.Revisions[0].Revision
 			if scope != nil {
-				p.Priority = scope.Tier(e.history.Blobs[version.Blob].Metadata)
+				p.Priority = scope.Tier(e.historyFile(version).Metadata)
 			}
 			p.ID = workspace.ContentHash([]byte(id + "\x00" + p.ID))
 			citation := url.URL{Path: "/" + p.Path, Fragment: p.Anchor, RawQuery: url.Values{"fmn-rev": {p.Revision}, "fmn-passage": {p.Hash}, "fmn-chars": {strconv.Itoa(config.PassageRunes)}}.Encode()}
@@ -654,7 +685,7 @@ func (e *Engine) historySearch(ctx context.Context, query HybridQuery) (HybridRe
 	lexical, semantic := map[string]SearchHit{}, map[string]SearchHit{}
 	filterPaths, filterTags, filterStatuses := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, version := range versions {
-		file := e.history.Blobs[version.Blob]
+		file := e.historyFile(version)
 		if len(byVersion[version.Path+"\x00"+file.Hash]) == 0 {
 			continue
 		}
@@ -678,8 +709,7 @@ func (e *Engine) historySearch(ctx context.Context, query HybridQuery) (HybridRe
 	queryText := strings.ToLower(query.Text)
 	scores := map[string]float64{}
 	for versionID, version := range versions {
-		file := e.history.Blobs[version.Blob]
-		file.Path = version.Path
+		file := e.historyFile(version)
 		if !matches(file, query.SearchQuery) {
 			continue
 		}
@@ -688,7 +718,7 @@ func (e *Engine) historySearch(ctx context.Context, query HybridQuery) (HybridRe
 			continue
 		}
 		title := noteTitle(file)
-		content := workspace.SearchableText(file.Content)
+		content := workspace.SearchableNoteText(file.Path, file.Content)
 		textMatch := strings.Contains(strings.ToLower(file.Path+"\n"+title+"\n"+content), queryText)
 		selected := false
 		versionIDs := []string{versionID}
@@ -781,7 +811,7 @@ func (e *Engine) historySearch(ctx context.Context, query HybridQuery) (HybridRe
 			var content string
 			for _, versionID := range hit.sourceVersions {
 				version := versions[versionID]
-				file := e.history.Blobs[version.Blob]
+				file := e.historyFile(version)
 				if file.Hash == hit.displayPassage.NoteHash {
 					content = file.Content
 					break
@@ -794,7 +824,7 @@ func (e *Engine) historySearch(ctx context.Context, query HybridQuery) (HybridRe
 			hit.Excerpt = excerpts[0]
 		} else if len(hit.sourceVersions) > 0 {
 			version := versions[hit.sourceVersions[0]]
-			hit.Excerpt = workspace.SearchExcerpt([]byte(e.history.Blobs[version.Blob].Content), query.Text)
+			hit.Excerpt = workspace.DocumentExcerpt(version.Path, []byte(e.history.Blobs[version.Blob].Content), query.Text)
 		}
 
 		e.sortHistoryVersions(hit.sourceVersions, versions, &query.contentScope)
@@ -806,7 +836,7 @@ func (e *Engine) historySearch(ctx context.Context, query HybridQuery) (HybridRe
 				if len(hit.Occurrences) >= 256 {
 					break
 				}
-				hit.Occurrences = append(hit.Occurrences, HistoryOccurrence{Container: e.history.Blobs[version.Blob].Metadata.Container, Priority: query.contentScope.Tier(e.history.Blobs[version.Blob].Metadata), Path: version.Path, Revision: rev.Revision, CommittedAt: rev.Time, NoteHash: noteHash, Current: currentHashes[version.Path] == noteHash})
+				hit.Occurrences = append(hit.Occurrences, HistoryOccurrence{Container: e.historyFile(version).Metadata.Container, Priority: query.contentScope.Tier(e.historyFile(version).Metadata), Path: version.Path, Revision: rev.Revision, CommittedAt: rev.Time, NoteHash: noteHash, Current: currentHashes[version.Path] == noteHash})
 			}
 		}
 		hit.OccurrencesTruncated = hit.OccurrenceCount > len(hit.Occurrences)
@@ -916,7 +946,7 @@ func (e *Engine) sortHistoryVersions(ids []string, versions map[string]historyVe
 	sort.Slice(ids, func(i, j int) bool {
 		a, b := versions[ids[i]], versions[ids[j]]
 		if scope != nil {
-			ta, tb := scope.Tier(e.history.Blobs[a.Blob].Metadata), scope.Tier(e.history.Blobs[b.Blob].Metadata)
+			ta, tb := scope.Tier(e.historyFile(a).Metadata), scope.Tier(e.historyFile(b).Metadata)
 			if ta != tb {
 				return ta < tb
 			}
