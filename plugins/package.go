@@ -25,7 +25,7 @@ import (
 
 // Explicit paths keep credentials, build output and development files out of downloads.
 //
-//go:embed forgetmenote/.codex-plugin/plugin.json forgetmenote/skills/workspace/SKILL.md install.py
+//go:embed forgetmenote/.codex-plugin/plugin.json forgetmenote/skills/workspace/SKILL.md forgetmenote/skills/port-artifact/SKILL.md install.py
 var assets embed.FS
 
 const EmployeeScopes = "notes:read notes:write data:read"
@@ -167,6 +167,7 @@ func (in Instance) Files(client string) (map[string][]byte, error) {
 		files[path] = append(b, '\n')
 	}
 	files["skills/workspace/SKILL.md"] = []byte(skill(in.Enabled))
+	files["skills/port-artifact/SKILL.md"], _ = assets.ReadFile("forgetmenote/skills/port-artifact/SKILL.md")
 	put("instance.json", in)
 	manifest := map[string]any{"name": in.ID, "version": in.Version, "description": "Research authorized notebooks and data; save work with permission.", "author": map[string]string{"name": "ForgetMeNote contributors"}}
 	remote := map[string]any{"type": "http", "url": in.Endpoint}

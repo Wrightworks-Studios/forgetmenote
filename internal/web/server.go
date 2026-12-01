@@ -403,6 +403,7 @@ func NewWithBlobs(projects *catalog.Catalog, db *pg.DB, blobs blob.Store, set mo
 	s.handleProject("GET /assets/{path...}", "read", s.asset)
 	s.handleProject("POST /api/view/data", "read", s.artifactData)
 	s.handleProject("GET /api/view", "read", s.view)
+	s.handleProject("GET /api/view/preview", "read", s.artifactEditorPreview)
 	s.handleProject("POST /api/view/preview", "read", s.viewPreview)
 	s.handleProject("GET /api/backup", "read", s.backup)
 	if err = s.initSourceJobs(); err != nil {

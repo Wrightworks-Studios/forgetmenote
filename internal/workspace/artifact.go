@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -72,13 +73,23 @@ func scanArtifact(raw []byte, link func(html.Token, int, int, int)) (artifactTex
 			switch t.Data {
 			case "script", "style", "template", "noscript":
 				skip, skipDepth = t.Data, 1
-			case "a", "fmn-embed":
-				if link != nil {
-					for i, a := range t.Attr {
-						if t.Data == "a" && a.Key == "href" || t.Data == "fmn-embed" && a.Key == "src" {
-							link(t, i, start, offset)
-							break
-						}
+			case "a", "fmn-embed", "link":
+				if link == nil {
+					continue
+				}
+				if t.Data == "link" && !slices.ContainsFunc(t.Attr, func(a html.Attribute) bool {
+					return a.Key == "rel" && strings.EqualFold(a.Val, "fmn-data")
+				}) {
+					continue
+				}
+				attr := "href"
+				if t.Data == "fmn-embed" {
+					attr = "src"
+				}
+				for i, a := range t.Attr {
+					if a.Key == attr {
+						link(t, i, start, offset)
+						break
 					}
 				}
 			case "title":
@@ -197,7 +208,7 @@ func withDocumentID(p string, raw []byte, id string) ([]byte, error) {
 
 func noteExtension(p string) string { return path.Ext(p) }
 
-// ArtifactLinks lists notebook navigation and embed destinations in source order.
+// ArtifactLinks lists notebook navigation, embed and data-note destinations in source order.
 func ArtifactLinks(raw []byte) []string {
 	var links []string
 	scanArtifact(raw, func(t html.Token, i, _, _ int) { links = append(links, t.Attr[i].Val) })

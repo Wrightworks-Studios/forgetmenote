@@ -459,3 +459,99 @@ test('an HTML note uses the available reader pane on desktop, in focus and on mo
   await page.setViewportSize({width: 390, height: 700});
   await expectFits();
 });
+
+test('HTML authors preview styles and explicitly run unsaved scripts', async ({page}) => {
+  await api('/p/default/api/note', {path: 'studio.html', content: '<h1>Published</h1>', revision: ''});
+  await login(page);
+  await page.goto(origin + '/?project=default&note=studio.html');
+  await page.locator('#mode').click();
+  const draft =
+    '<style>h1 { color: rgb(1, 120, 90) }</style><h1>Draft</h1>' +
+    '<script type="application/json" data-fmn-preview>{"shared":{"metrics":{"total":42}}}</script>' +
+    '<script>fmn.shared.read("metrics").then(({value,editable})=>{document.querySelector("h1").textContent="Local total "+value.total+" · "+editable;});</script>';
+  await fillSource(page, draft);
+  await page.getByRole('button', {name: 'Preview', exact: true}).click();
+  const preview = page.frameLocator('iframe[title="HTML editor preview"]').frameLocator('iframe');
+  await expect(preview.locator('h1')).toHaveText('Draft');
+  await expect(preview.locator('h1')).toHaveCSS('color', 'rgb(1, 120, 90)');
+  await page.getByRole('button', {name: 'Run preview'}).click();
+  await expect(preview.locator('h1')).toHaveText('Local total 42 · false');
+  await page.getByRole('button', {name: 'Source', exact: true}).click();
+  expect(await editorText(page)).toBe(draft);
+});
+
+test('a standalone portfolio restores child routes and saves only reviewed working data', async ({page}) => {
+  for (const name of [
+    'index.html',
+    'partners.html',
+    'workboard.html',
+    'publication.html',
+    'actions.md',
+    'snapshot.md'
+  ]) {
+    const content = await readFile(new URL('../../docs/examples/artifacts/portfolio/' + name, import.meta.url), 'utf8');
+    await api('/p/default/api/note', {path: 'desk/' + name, content, revision: ''});
+  }
+  await login(page);
+  await page.goto(origin + '/?project=default&note=desk/index.html&artifact=1');
+  const shell = page.frameLocator('iframe[title="HTML artifact"]');
+  const root = shell.frameLocator('iframe[title="desk/index.html"]');
+  const partners = shell.frameLocator('iframe[title="Partner portfolio"]');
+  await expect(partners.getByText('North region')).toBeVisible();
+  await partners.getByRole('button', {name: 'West region'}).click();
+  await expect(page).toHaveURL(/item=west/);
+  await page.reload();
+  await expect(partners.getByRole('heading', {name: 'West region'})).toBeVisible();
+  await root.getByRole('button', {name: 'Team actions'}).click();
+  const board = shell.frameLocator('iframe[title="Team workboard"]');
+  await board.getByLabel('New action').fill('Check the allocation');
+  await board.getByRole('button', {name: 'Review change'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Review shared data'});
+  await expect(dialog).toContainText('desk/actions.md');
+  await dialog.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await expect(board.getByLabel('New action')).toHaveValue('Check the allocation');
+  await board.getByRole('button', {name: 'Review change'}).click();
+  await dialog.getByRole('button', {name: 'Save shared data'}).click();
+  await expect(board.getByRole('list')).toContainText('Check the allocation');
+  await page.goBack();
+  await expect(partners.getByRole('heading', {name: 'West region'})).toBeVisible();
+  await page.goForward();
+  await expect(board.getByRole('list')).toContainText('Check the allocation');
+  // An intervening notebook edit wins even after a dashboard opens its review.
+  await board.getByLabel('New action').fill('Retain this proposal');
+  await board.getByRole('button', {name: 'Review change'}).click();
+  await expect(dialog).toBeVisible();
+  const latest = await api('/p/default/api/note?path=desk/actions.md');
+  await api('/p/default/api/note', {
+    path: latest.path,
+    revision: latest.revision,
+    content: latest.content.replace('Check the allocation', 'Reviewed elsewhere')
+  });
+  await dialog.getByRole('button', {name: 'Save shared data'}).click();
+  await expect(board.getByRole('status')).toHaveText(/conflict|changed|stale/i);
+  await expect(board.getByLabel('New action')).toHaveValue('Retain this proposal');
+  const preserved = await api('/p/default/api/note?path=desk/actions.md');
+  expect(preserved.content).toContain('Reviewed elsewhere');
+  expect(preserved.content).not.toContain('Retain this proposal');
+  await page.getByRole('link', {name: 'Back to note'}).click();
+  await expect(page.locator('#mode')).toBeVisible();
+});
+
+test('a pinned dashboard reads approved figures without offering publication', async ({page}) => {
+  for (const name of ['publication.html', 'snapshot.md']) {
+    const content = await readFile(new URL('../../docs/examples/artifacts/portfolio/' + name, import.meta.url), 'utf8');
+    await api('/p/default/api/note', {path: name, content, revision: ''});
+  }
+  const current = await api('/p/default/api/note?path=publication.html');
+  let datasets = 0;
+  page.on('request', req => {
+    if (req.url().endsWith('/api/view/data')) datasets++;
+  });
+  await login(page);
+  await page.goto(origin + '/?project=default&note=publication.html&artifact=1&revision=' + current.revision);
+  const publisher = page.frameLocator('iframe[title="HTML artifact"]').frameLocator('iframe[title="publication.html"]');
+  await expect(publisher.getByText(/Illustrative figures/)).toBeVisible();
+  await expect(publisher.getByRole('button', {name: 'Check latest figures'})).toBeHidden();
+  expect(datasets).toBe(0);
+  await expect(page.getByRole('link', {name: 'Back to note'})).toHaveAttribute('href', new RegExp(current.revision));
+});

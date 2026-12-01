@@ -29,6 +29,12 @@
       send({id, call: name, args});
     });
   }
+  // The browser tracks transient activation in each sandbox. A sibling may
+  // keep DOM focus while a pointer activates a control in another frame.
+  function userCall(name,args) {
+    if (!navigator.userActivation.isActive) return Promise.reject(new Error('Choose a dashboard control first.'));
+    return call(name,args);
+  }
   function report() {
     const measured = Math.ceil(document.documentElement.getBoundingClientRect().height);
     if (framed && measured !== height) send({resize: (height = measured)});
@@ -65,7 +71,8 @@
       }
     }
     channel.port1.onmessage = ({data}) => {
-      if (data?.appearance) {
+      if (data?.route) document.dispatchEvent(new CustomEvent('fmn-routechange',{detail:data.route}));
+      else if (data?.appearance) {
         document.documentElement.dataset.fmnTheme = data.appearance.theme;
         for (const [name, value] of Object.entries(data.appearance.tokens)) variables.setProperty('--fmn-' + name, value);
         document.dispatchEvent(new Event('fmn-appearancechange'));
@@ -86,7 +93,10 @@
         el.style.display = 'block';
         el.style.minHeight = '80px';
       }
-      new ResizeObserver(queue).observe(document.documentElement);
+      const observer = new ResizeObserver(queue);
+      observer.observe(document.documentElement);
+      for (const el of slots()) observer.observe(el);
+      new MutationObserver(queue).observe(document.body, {subtree:true,childList:true,attributes:true,attributeFilter:['hidden','class','style']});
       queue();
     });
     addEventListener('scroll', queue, true);
@@ -104,6 +114,9 @@
     value: Object.freeze({
       ...(artifact
         ? {
+            route: Object.freeze({current:()=>call('route.current',{}),go:(view,item='')=>userCall('route.go',{view,item})}),
+            shared: Object.freeze({read:name=>call('shared.read',{name}),save:(name,revision,value)=>userCall('shared.save',{name,revision,value})}),
+            files: Object.freeze({download:(name,text)=>userCall('file.download',{name,text})}),
             filters: () => call('artifact.filters', {}),
             data: Object.freeze({
               read: (name, filters = {}) => call('data.read', {name, filters})
