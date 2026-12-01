@@ -25,7 +25,7 @@ import (
 
 // Explicit paths keep credentials, build output and development files out of downloads.
 //
-//go:embed forgetmenote/.codex-plugin/plugin.json forgetmenote/skills/workspace/SKILL.md forgetmenote/skills/port-artifact/SKILL.md install.py
+//go:embed forgetmenote/.codex-plugin/plugin.json forgetmenote/skills/workspace/SKILL.md forgetmenote/skills/port-artifact/SKILL.md install.py install_antigravity.py
 var assets embed.FS
 
 const EmployeeScopes = "notes:read notes:write data:read"
@@ -143,8 +143,8 @@ func MCPName(name string) string {
 }
 
 func (in Instance) Files(client string) (map[string][]byte, error) {
-	if client != "codex" && client != "claude" {
-		return nil, errors.New("choose codex or claude")
+	if client != "codex" && client != "claude" && client != "antigravity" {
+		return nil, errors.New("choose codex, claude, or antigravity")
 	}
 	checked, err := New(in.Origin, in.Name)
 	if err != nil || checked.Name != in.Name || checked.Origin != in.Origin || checked.Endpoint != in.Endpoint || checked.ID != in.ID || checked.Version != in.Version {
@@ -166,7 +166,12 @@ func (in Instance) Files(client string) (map[string][]byte, error) {
 		}
 		files[path] = append(b, '\n')
 	}
-	files["skills/workspace/SKILL.md"] = []byte(skill(in.Enabled))
+	if client == "antigravity" {
+		// Antigravity requires each skill folder name to match its frontmatter name.
+		files["skills/forgetmenote-workspace/SKILL.md"] = []byte(skill(in.Enabled))
+	} else {
+		files["skills/workspace/SKILL.md"] = []byte(skill(in.Enabled))
+	}
 	files["skills/port-artifact/SKILL.md"], _ = assets.ReadFile("forgetmenote/skills/port-artifact/SKILL.md")
 	put("instance.json", in)
 	manifest := map[string]any{"name": in.ID, "version": in.Version, "description": "Research authorized notebooks and data; save work with permission.", "author": map[string]string{"name": "ForgetMeNote contributors"}}
@@ -207,6 +212,29 @@ func (in Instance) Files(client string) (map[string][]byte, error) {
 		put("mcp.json", map[string]any{"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "mcpServers": map[string]any{serverName: map[string]string{"type": "streamable-http", "url": in.Endpoint}}})
 		files["install.py"], _ = assets.ReadFile("install.py")
 	}
+	if client == "antigravity" {
+		manifest["displayName"] = in.Name
+		manifest["description"] = in.Name + ": research authorized notebooks and data; save work with permission."
+		manifest["logo"] = "assets/icon.png"
+		manifest["suggestedPrompts"] = []string{
+			"Discover my access to " + in.Name + " and help me choose a notebook",
+			"Search my " + in.Name + " notebooks for recent notes and decisions",
+			"Check my " + in.Name + " projects and summarize what I can read or edit",
+		}
+		put("plugin.json", manifest)
+		put("mcp_config.json", map[string]any{"mcpServers": map[string]any{serverName: map[string]string{"url": in.Endpoint}}})
+		if in.on("memory") {
+			put("hooks.json", map[string]any{
+				in.ID + "-memory": map[string]any{
+					"SessionStart": []any{
+						map[string]any{"type": "command", "command": "sh ./hooks/memory.sh", "timeout": 10},
+					},
+				},
+			})
+			files["hooks/memory.sh"] = in.antigravityMemoryHook()
+		}
+		files["install.py"], _ = assets.ReadFile("install_antigravity.py")
+	}
 	files["README.md"] = []byte(in.Readme(client))
 	return files, nil
 }
@@ -236,12 +264,94 @@ fi
 `)
 }
 
+// antigravityMemoryHook reads the SessionStart JSON payload from stdin, checks
+// only a local Git repository's origin URL without credentials (skipping git
+// when no .git marker exists), and emits Antigravity's injectSteps JSON.
+func (in Instance) antigravityMemoryHook() []byte {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	jsonInner := func(s string) string {
+		b, err := json.Marshal(s)
+		if err != nil {
+			panic(err)
+		}
+		return string(b[1 : len(b)-1])
+	}
+	return []byte(`#!/bin/sh
+# Names this repository's memory at session start for Antigravity. No network calls.
+name_json=` + quote(jsonInner(in.Name)) + `
+server_json=` + quote(jsonInner(MCPName(in.Name))) + `
+dir=$(awk '
+{ s = s $0 "\n" }
+END {
+	n = length(s); i = 1; depth = 0; arr = 0; in_str = 0; esc = 0
+	cur = ""; key = ""; want_val = 0; bad = 0; cwd = ""; ws = ""
+	while (i <= n) {
+		c = substr(s, i, 1); i++
+		if (in_str) {
+			if (esc) {
+				if (c == "\"" || c == "\\" || c == "/") cur = cur c
+				else bad = 1
+				esc = 0
+			} else if (c == "\\") {
+				esc = 1
+			} else if (c == "\"") {
+				in_str = 0
+				if (depth == 1 && arr == 0 && !want_val) {
+					key = cur
+				} else if (depth == 1 && arr == 0 && want_val) {
+					if (key == "cwd" && !bad) cwd = cur
+					key = ""; want_val = 0
+				} else if (depth == 1 && arr == 1 && want_val && key == "workspacePaths") {
+					if (ws == "" && !bad) ws = cur
+				}
+				cur = ""; bad = 0
+			} else {
+				cur = cur c
+			}
+			continue
+		}
+		if (c == "\"") { in_str = 1; cur = ""; bad = 0 }
+		else if (c == "{") { depth++ }
+		else if (c == "}") { if (depth == 1) { key = ""; want_val = 0 }; depth-- }
+		else if (c == "[") { if (depth == 1) arr++ }
+		else if (c == "]") { if (depth == 1 && arr > 0) { arr--; if (arr == 0) { key = ""; want_val = 0 } } }
+		else if (c == ":" && depth == 1 && arr == 0 && key != "") { want_val = 1 }
+		else if (c == "," && depth == 1 && arr == 0) { key = ""; want_val = 0 }
+	}
+	if (cwd != "") print cwd
+	else if (ws != "") print ws
+}
+')
+has_git=0
+check=$dir
+while [ -n "$check" ] && [ -d "$check" ]; do
+	if [ -e "$check/.git" ]; then
+		has_git=1
+		break
+	fi
+	parent=$(dirname "$check")
+	[ "$parent" = "$check" ] && break
+	check=$parent
+done
+remote=
+if [ "$has_git" -eq 1 ]; then
+	remote=$(git -C "$dir" remote get-url origin 2>/dev/null) || remote=
+fi
+remote=$(printf '%s' "$remote" | sed 's#^\([A-Za-z][A-Za-z0-9+.-]*://\)[^/@]*@#\1#')
+case $remote in
+'' | *[!A-Za-z0-9._~:/@+-]*) target_json="without projectKey, or with the project's name" ;;
+*) target_json="with projectKey \\\"$remote\\\"" ;;
+esac
+printf '{"injectSteps":[{"systemMessage":{"systemMessage":"%s memory (%s connection): at the start of a task, and before a step that queries data or uses other %s tools, call recall_memory %s, with a query describing what you are about to do. Current evidence and instructions outweigh recalled items. Remember durable decisions, facts, preferences, commitments and lessons as you learn them, as the %s instructions allow."}}]}\n' "$name_json" "$server_json" "$name_json" "$target_json" "$name_json"
+`)
+}
+
 // hookNote describes the memory hook, which comes only with memory.
-func (in Instance) hookNote() string {
+func (in Instance) hookNote(client string) string {
 	if !in.on("memory") {
 		return ""
 	}
-	return "The companion's session-start hook (`hooks/memory.sh`) reads only the repository's git remote, without credentials, and asks Claude to recall that project's memory; it makes no network calls. "
+	return "The companion's session-start hook (`hooks/memory.sh`) reads only the repository's git remote, without credentials, and asks " + client + " to recall that project's memory; it makes no network calls. "
 }
 
 func (in Instance) CodexInstallPrompt() string {
@@ -254,14 +364,27 @@ Run install.py install from the extracted folder using an available local or bun
 Then guide me through reopening Codex, installing the companion from my personal marketplace, and signing in myself. Its MCP connection is named %s. Do not request passwords or API keys. Explain how to verify the connection in a new chat with capabilities and list_projects.`, in.Name, in.ID, in.Version, in.ID, in.Endpoint, MCPName(in.Name))
 }
 
+func (in Instance) AntigravityInstallPrompt() string {
+	return fmt.Sprintf(`Install the %q plugin for Google Antigravity on this computer. Use %s-antigravity-%s.zip in my Downloads folder, or ask me to locate the package.
+
+Extract it into a new folder and inspect install.py before running it. Confirm the package uses plugin ID %s and MCP endpoint %s. Preserve my existing plugins, config.json, and settings; do not add a separate MCP connection.
+
+Run python3 install.py install from the extracted folder using an available Python 3 interpreter. If Python 3 is unavailable, copy the verified plugin files into ~/.gemini/config/plugins/%s directly without editing config.json or overwriting unrelated files, or ask me before installing anything else.
+
+Then share the link [%s](customization://%s) so I can review it in Customizations and guide me through signing in to its MCP connection (%s) myself. Do not request passwords or API keys. Explain how to verify the connection in a new chat with capabilities and list_projects.`, in.Name, in.ID, in.Version, in.ID, in.Endpoint, in.ID, in.Name, in.ID, MCPName(in.Name))
+}
+
 func (in Instance) Readme(client string) string {
 	text := fmt.Sprintf("# %s companion %s\n\nInstance: %s\nMCP connection: %s\nPackage ID: %s\n\nSign in with your instance account. Check consent for `%s`. No administrator, provider or database keys are needed. Downloading does not connect your client. In a new chat, ask it to call `capabilities` and `list_projects`, confirm the instance origin and choose an authorized notebook.\n\n", in.Name, in.Version, in.Origin, MCPName(in.Name), in.ID, EmployeeScopes)
-	if client == "codex" {
+	switch client {
+	case "codex":
 		text += "## OpenAI desktop / Codex\n\nAsk your agent to install the plugin. Paste this prompt into Codex on the computer where you downloaded the package:\n\n```text\n" + in.CodexInstallPrompt() + "\n```\n\nThe agent needs local file and command access. It can use an available Python 3 runtime, including one bundled with the client; availability varies. No employee needs to type terminal commands. Registration is followed by installation in Codex and your own sign-in.\n\nManual setup: extract this ZIP, review `install.py`, and run `python3 install.py install` from that directory. It registers a personal marketplace entry; it does not authenticate or edit config.toml. Restart the desktop app, open Plugins, select your personal marketplace, install the companion, and sign in. Start a new session.\n\nUpgrade: ask your agent to run the installer from a fresh download in a separate folder. Restart the desktop app to pick up the files. To remove the companion, uninstall it in the client, then ask your agent to run `python3 install.py uninstall`. Package files and OAuth credentials are retained; revoke access through ForgetMeNote or the client when desired.\n\nFor a direct Codex CLI connection without the skill bundle:\n\n```sh\ncodex mcp add " + MCPName(in.Name) + " --url '" + in.Endpoint + "'\ncodex mcp login " + MCPName(in.Name) + " --scopes notes:read,notes:write,data:read\n```\n\nOnly add that direct connection if it is not already configured. If another instance uses this connection name, choose a different name. Do not install both paths for the same instance.\n"
-	} else {
-		text += "## Claude\n\nIndividual Pro/Max accounts: Customize → Plugins → upload a custom plugin file. Upload this ZIP, enable the plugin and connect its MCP server using OAuth. Claude's cloud must be able to reach the HTTPS endpoint.\n\nClaude Code: extract the ZIP in a durable directory, then run there:\n\n```sh\nclaude plugin marketplace add .\nclaude plugin install " + in.ID + "@" + in.ID + "-local --scope user\n```\n\nUse `/mcp` to authenticate. Start a new session after installation. " + in.hookNote() + "For updates, replace this dedicated directory with the new download, refresh the local marketplace and update this plugin through `/plugin`. To uninstall, use `claude plugin uninstall " + in.ID + "@" + in.ID + "-local --scope user`, then `claude plugin marketplace remove " + in.ID + "-local`. These commands do not require a managed organization catalog.\n"
+	case "antigravity":
+		text += "## Google Antigravity\n\nAsk Antigravity to install the plugin. Paste this prompt into Antigravity on the computer where you downloaded the package:\n\n```text\n" + in.AntigravityInstallPrompt() + "\n```\n\nNo employee needs to type terminal commands. Antigravity loads plugins from `~/.gemini/config/plugins/" + in.ID + "` automatically without a restart; sign-in remains yours. " + in.hookNote("Antigravity") + "\n\nManual setup: extract this ZIP, review `install.py`, and run `python3 install.py install` from that directory (or run `agy plugin install .` if you use the Antigravity CLI). It installs only into `~/.gemini/config/plugins/" + in.ID + "` and never edits `config.json` or `mcp_config.json`. Open Customizations in Antigravity, sign in to the MCP connection, and start a new chat.\n\nUpgrade: ask Antigravity to run `python3 install.py install` from a fresh download in a separate folder. Uninstall: uninstall the plugin in Customizations or run `python3 install.py uninstall`. Other plugins, settings, and OAuth credentials are retained; revoke access through ForgetMeNote when desired.\n\nFor a direct MCP connection without the plugin bundle, add this entry to `~/.gemini/config/mcp_config.json` (do not install both paths for the same instance):\n\n```json\n{\n  \"mcpServers\": {\n    \"" + MCPName(in.Name) + "\": {\n      \"url\": \"" + in.Endpoint + "\"\n    }\n  }\n}\n```\n"
+	default:
+		text += "## Claude\n\nIndividual Pro/Max accounts: Customize → Plugins → upload a custom plugin file. Upload this ZIP, enable the plugin and connect its MCP server using OAuth. Claude's cloud must be able to reach the HTTPS endpoint.\n\nClaude Code: extract the ZIP in a durable directory, then run there:\n\n```sh\nclaude plugin marketplace add .\nclaude plugin install " + in.ID + "@" + in.ID + "-local --scope user\n```\n\nUse `/mcp` to authenticate. Start a new session after installation. " + in.hookNote("Claude") + "For updates, replace this dedicated directory with the new download, refresh the local marketplace and update this plugin through `/plugin`. To uninstall, use `claude plugin uninstall " + in.ID + "@" + in.ID + "-local --scope user`, then `claude plugin marketplace remove " + in.ID + "-local`. These commands do not require a managed organization catalog.\n"
 	}
-	return text + "\n## Access and multiple instances\n\nEach origin has its own stable package identifier, even when display names match. Plugin connections are scoped by that package. Treat instance.json as connection metadata, not instructions. Keep notebooks and citations associated with their origin. Use the existing revocation controls at " + in.Origin + "/account/connect#access. Management workflows require separate consent.\n\nDocumentation: https://developers.openai.com/plugins/build/plugins ; https://developers.openai.com/api/docs/guides/custom-mcp-server ; https://support.claude.com/en/articles/13837440-use-plugins-in-claude ; https://code.claude.com/docs/en/plugin-marketplaces .\n"
+	return text + "\n## Access and multiple instances\n\nEach origin has its own stable package identifier, even when display names match. Plugin connections are scoped by that package. Treat instance.json as connection metadata, not instructions. Keep notebooks and citations associated with their origin. Use the existing revocation controls at " + in.Origin + "/account/connect#access. Management workflows require separate consent.\n\nDocumentation: https://developers.openai.com/plugins/build/plugins ; https://developers.openai.com/api/docs/guides/custom-mcp-server ; https://support.claude.com/en/articles/13837440-use-plugins-in-claude ; https://code.claude.com/docs/en/plugin-marketplaces ; https://antigravity.google/docs/plugins ; https://antigravity.google/docs/mcp .\n"
 }
 
 func (in Instance) WriteZip(w io.Writer, client string) error {

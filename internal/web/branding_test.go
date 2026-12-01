@@ -87,6 +87,32 @@ func TestAdministratorBrandingReachesPagesAndCompanion(t *testing.T) {
 			}
 		}
 	}
+	w = oidcRequest(app, "GET", "/account/connect/download/antigravity", "", admin)
+	if w.Code != 200 {
+		t.Fatalf("antigravity download: %d %s", w.Code, w.Body.String())
+	}
+	az, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agyFiles := map[string][]byte{}
+	for _, f := range az.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		agyFiles[f.Name], err = io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(agyFiles["assets/icon.png"], publicLogo) {
+		t.Fatal("antigravity companion does not contain instance logo")
+	}
+	if !bytes.Contains(agyFiles["plugin.json"], []byte(`"logo": "assets/icon.png"`)) {
+		t.Fatalf("antigravity plugin.json missing logo: %s", agyFiles["plugin.json"])
+	}
 	// Name-only clients preserve the logo; an explicit empty logo restores the default.
 	w = localRequest(app, "/api/organization/action/set_instance_name", `{"name":"Renamed"}`, admin)
 	if w.Code != 200 {

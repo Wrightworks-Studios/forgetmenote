@@ -157,6 +157,34 @@ See [Claude’s plugin reference](https://code.claude.com/docs/en/plugins-refere
 [local marketplaces](https://code.claude.com/docs/en/plugin-marketplaces), and
 [MCP OAuth scopes](https://code.claude.com/docs/en/mcp).
 
+### Google Antigravity
+
+Download the Antigravity ZIP from **Connect your AI**, click **Copy installation
+prompt**, and paste it into Antigravity on the same computer. Your agent locates
+the package, checks its instance identity and installer, extracts it into a fresh
+directory, and installs it into `~/.gemini/config/plugins/forgetmenote-INSTANCE_HASH`.
+No employee needs to type terminal commands, and no restart is required. Sign-in
+remains yours.
+
+For manual setup, extract the ZIP, inspect `install.py`, and run from that directory:
+
+```sh
+python3 install.py install
+```
+
+If you use the Antigravity CLI, you can also extract the ZIP and run
+`agy plugin install .` from that directory. The installer writes only
+`~/.gemini/config/plugins/forgetmenote-INSTANCE_HASH`, refuses symlinks and
+conflicting packages, and never edits `config.json`, `mcp_config.json`, or
+OAuth credentials. `--home DIRECTORY` selects an isolated home for testing.
+
+Open the plugin in Antigravity **Customizations**, sign in to its MCP connection,
+and start a new chat. For an upgrade, ask Antigravity to run `python3 install.py install`
+from a fresh download in a separate folder. To uninstall, remove the plugin in
+Customizations or run `python3 install.py uninstall`. See
+[Antigravity plugins](https://antigravity.google/docs/plugins) and
+[Antigravity MCP](https://antigravity.google/docs/mcp).
+
 ### Cursor
 
 Use the HTTPS `/mcp` endpoint in `~/.cursor/mcp.json`. Cursor versions that
@@ -208,6 +236,7 @@ Authenticated downloads are `private, no-store`.
 ```sh
 forgetmenote plugin package --origin https://notes.example.com --name 'Research' --client codex --output research-codex.zip --zip
 forgetmenote plugin package --origin https://notes.example.com --name 'Research' --client claude --output research-claude
+forgetmenote plugin package --origin https://notes.example.com --name 'Research' --client antigravity --output research-antigravity.zip --zip
 ```
 
 Use a **new** output path; existing packages are not overwritten. HTTPS is required

@@ -44,8 +44,8 @@ func (s *Server) connectAI(w http.ResponseWriter, r *http.Request) {
 func (s *Server) downloadCompanion(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	client := r.PathValue("client")
-	if client != "codex" && client != "claude" {
-		http.Error(w, "Choose the Codex or Claude package.", 400)
+	if client != "codex" && client != "claude" && client != "antigravity" {
+		http.Error(w, "Choose the Codex, Claude, or Antigravity package.", 400)
 		return
 	}
 	in, err := s.companion()
