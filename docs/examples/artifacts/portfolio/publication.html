@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Snapshot publication</title>
+    <link rel="fmn-data" data-name="metrics" href="snapshot.md" data-write />
+    <script type="application/json" data-fmn-dataset>
+      {"name": "portfolio", "connection": "example-metrics", "operation": "portfolio_summary", "arguments": {}}
+    </script>
+  </head>
+  <body>
+    <h2>Sources</h2>
+    <p id="period"></p>
+    <button id="prepare" hidden>Check latest figures</button> <button id="publish" hidden>Review publication</button>
+    <p role="status" id="message"></p>
+    <script>
+      let shared, candidate;
+      function show(state) {
+        shared = state;
+        period.textContent = state.value.period + ' · ' + state.value.source;
+        prepare.hidden = !state.editable;
+      }
+      prepare.onclick = async () => {
+        prepare.disabled = true;
+        publish.hidden = true;
+        candidate = null;
+        try {
+          const {data, receipt} = await fmn.data.read('portfolio');
+          if (
+            !receipt?.complete ||
+            !data?.period ||
+            !Array.isArray(data.partners) ||
+            !data.partners.length ||
+            data.partners.some((p) => !p.id || !p.name || !Number.isSafeInteger(p.deliveries) || p.deliveries < 0) ||
+            new Set(data.partners.map((p) => p.id)).size !== data.partners.length ||
+            data.partners.reduce((sum, p) => sum + p.deliveries, 0) !== data.total
+          )
+            throw Error('Coverage or totals failed validation.');
+          candidate = {period: data.period, source: 'Validated portfolio summary', partners: data.partners, receipt};
+          message.textContent = 'Checked ' + data.partners.length + ' partners and ' + data.total + ' deliveries.';
+          publish.hidden = false;
+        } catch (error) {
+          message.textContent = error.message;
+        } finally {
+          prepare.disabled = false;
+        }
+      };
+      publish.onclick = async () => {
+        try {
+          show(await fmn.shared.save('metrics', shared.revision, candidate));
+          publish.hidden = true;
+          message.textContent = 'Published.';
+        } catch (error) {
+          message.textContent = error.message;
+        }
+      };
+      fmn.shared
+        .read('metrics')
+        .then(show)
+        .catch((error) => {
+          message.textContent = error.message;
+        });
+    </script>
+  </body>
+</html>

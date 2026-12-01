@@ -18,6 +18,9 @@ var viewBridge string
 //go:embed ui/views/artifact.css
 var artifactDefaults string
 
+//go:embed ui/views/editor-preview.js
+var editorPreview string
+
 // A view block runs in a frame whose document has an opaque origin: it cannot
 // read the app's cookies or storage, call its API, submit forms or reach the
 // network. Its only channel is the bridge that fmn-view.js opens to the app
@@ -89,4 +92,13 @@ func (s *Server) viewPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeView(w, r.PostForm.Get("source"))
+}
+
+// artifactEditorPreview serves only the empty preview shell. Draft content
+// arrives through postMessage and never enters an HTTP request.
+func (s *Server) artifactEditorPreview(w http.ResponseWriter, r *http.Request) {
+	s.viewHeaders(w)
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>HTML editor preview</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style><style id="defaults" media="not all">`+artifactDefaults+`</style><script>`+editorPreview+`</script><body></body>`)
 }

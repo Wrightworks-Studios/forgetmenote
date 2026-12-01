@@ -9,7 +9,8 @@ import re
 import shutil
 import tempfile
 
-FILES = {"plugin.json", "mcp.json", ".codex-plugin/plugin.json", ".mcp.json",
+PORT_SKILL = "skills/port-artifact/SKILL.md"
+FILES = {PORT_SKILL, "plugin.json", "mcp.json", ".codex-plugin/plugin.json", ".mcp.json",
          "skills/workspace/SKILL.md", "instance.json", "README.md", "install.py", "assets/icon.png"}
 
 
@@ -41,11 +42,14 @@ def inventory(root, installed=False):
             files.add(path.relative_to(root).as_posix())
         elif not path.is_dir():
             raise ValueError("Not a regular package file: " + str(path))
-    # Current users may upgrade a pre-branding companion. New downloads always
-    # include the icon; do not accept missing files in the source package.
-    legacy = (installed and files == FILES - {"assets/icon.png"}
-              and read_json(root / "instance.json").get("version") in ("0.2.0", "0.2.1"))
-    if files != FILES and not legacy:
+    if installed and files != FILES and "instance.json" in files:
+        version = read_json(root / "instance.json").get("version")
+        previous = FILES - {PORT_SKILL}
+        if version in ("0.2.0", "0.2.1") and files == previous - {"assets/icon.png"}:
+            return
+        if isinstance(version, str) and re.fullmatch(r"0\.(2\.[2-9]|3\.[0-9])", version) and files == previous:
+            return
+    if files != FILES:
         raise ValueError("Package has missing or unexpected files; use a fresh download")
 
 

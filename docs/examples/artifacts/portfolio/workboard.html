@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Team workboard</title>
+    <link rel="fmn-data" data-name="actions" href="actions.md" data-write />
+  </head>
+  <body>
+    <h2>Team actions</h2>
+    <ul id="records"></ul>
+    <form id="entry" hidden>
+      <label>New action <input id="action" required maxlength="160" /></label>
+      <button id="review" type="button">Review change</button>
+    </form>
+    <p role="status" id="message"></p>
+    <script>
+      let documentState;
+      function show(state) {
+        documentState = state;
+        records.replaceChildren(
+          ...state.value.map((record) => {
+            const li = document.createElement('li');
+            li.textContent = record.title;
+            return li;
+          })
+        );
+        entry.hidden = !state.editable;
+      }
+      review.onclick = async () => {
+        if (!entry.reportValidity()) return;
+        const title = action.value.trim();
+        if (!title) return;
+        try {
+          show(await fmn.shared.save('actions', documentState.revision, [...documentState.value, {title}]));
+          entry.reset();
+          message.textContent = 'Saved.';
+        } catch (error) {
+          message.textContent = error.message;
+        }
+      };
+      fmn.shared
+        .read('actions')
+        .then(show)
+        .catch((error) => {
+          message.textContent = error.message;
+        });
+    </script>
+  </body>
+</html>

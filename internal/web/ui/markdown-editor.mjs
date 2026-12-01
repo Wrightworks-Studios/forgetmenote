@@ -80,14 +80,15 @@ const defaultWide=()=>typeof matchMedia!=='function' || matchMedia('(min-width: 
 // offsets are those of the note with this user's input.
 export class MarkdownEditor extends EventTarget {
   constructor({host,root,pane,toolbar,visualButton,sourceButton,splitButton,hint,imageURL,resolveLink,commentSelection,openThread,insertMedia,openNoteLink,openLink,pageTarget,liveHistory,
-    artifact=()=>false,privateDraft=()=>false,storage=defaultStorage(),wide=defaultWide,
+    artifact=()=>false,artifactPreview,privateDraft=()=>false,storage=defaultStorage(),wide=defaultWide,
     load={editor:()=>import('./dist/source-editor.js'),preview:()=>import('./dist/rendered-preview.js')}}) {
     super();
-    Object.assign(this,{host,root,pane,toolbar,visualButton,sourceButton,splitButton,hint,imageURL,resolveLink,commentSelection,openThread,insertMedia,openNoteLink,openLink,pageTarget,liveHistory,artifact,privateDraft,storage,wide,load});
+    Object.assign(this,{host,root,pane,toolbar,visualButton,sourceButton,splitButton,hint,imageURL,resolveLink,commentSelection,openThread,insertMedia,openNoteLink,openLink,pageTarget,liveHistory,artifact,artifactPreview,privateDraft,storage,wide,load});
     // The note's text, in pieces, so a keystroke in a long note does not copy it.
     this.pieces=new TextPieces();
     this.preferredFormat=rememberedFormat(storage);
     this.format=this.preferredFormat;
+    this.artifactFormat="source";
     this.version=0;
     this.shown=false;
     this.locked=false;
@@ -120,7 +121,7 @@ export class MarkdownEditor extends EventTarget {
   // Whether the view is loaded and shows this text.
   get ready() {return !!this.view && this.loaded===this.version;}
   // The mode shown: Side by side only on a wide screen.
-  get shownFormat() {return this.artifact() ? "source" : shownFormat(this.format,this.wide());}
+  get shownFormat() {return shownFormat(this.artifact() ? this.artifactFormat : this.format,this.wide());}
   selection() {
     this.takeInput();
     if(this.ready)this.caret=this.view.selection();
@@ -134,6 +135,7 @@ export class MarkdownEditor extends EventTarget {
   edited(changes,fromView=false) {
     if(!changes.length)return;
     const inverse=this.pieces.apply(changes);
+    this.paneView?.updateDraft?.();
     if(!this.live())this.history.record(changes,inverse);
     this.dispatchEvent(Object.assign(new Event('input'),{changes}));
     if(!fromView)this.present(changes);
@@ -144,6 +146,7 @@ export class MarkdownEditor extends EventTarget {
   applyRemote(changes) {
     if(!changes.length)return;
     this.pieces.apply(changes);
+    this.paneView?.updateDraft?.();
     this.history.clear();
     this.present(changes);
     this.undoing?.push(changes);
@@ -192,6 +195,7 @@ export class MarkdownEditor extends EventTarget {
     }
     const changes=this.history.take(redo);if(!changes)return;
     this.pieces.apply(changes);
+    this.paneView?.updateDraft?.();
     this.dispatchEvent(Object.assign(new Event('input'),{changes}));
     this.present(changes);
     this.reveal(changes);
@@ -231,13 +235,14 @@ export class MarkdownEditor extends EventTarget {
     this.rendered.then(()=>{if(this.ready && this.value===expected){this.view.focus();this.view.select(from,to)}});
     return true;
   }
-  show(value) {this.shown=value;if(value)this.render();}
+  show(value) {this.shown=value;if(value)this.render();else if(this.artifact())this.closePane();}
   // Focusing the view stops and restarts its DOM observer, which drops
   // what the observer has not reported.
   focus() {this.takeInput();if(this.ready)this.view.focus();}
   choose(format) {
     if(!FORMATS.includes(format))return;
     this.takeInput();
+    if(this.artifact()){this.artifactFormat=format;this.render();return;}
     this.preferredFormat=format;rememberFormat(this.storage,format);
     if(this.format===format)return;
     this.format=format;this.render();
@@ -276,6 +281,7 @@ export class MarkdownEditor extends EventTarget {
     if(!this.pane || this.paneVersion===this.version)return;
     const version=this.paneVersion=this.version,view=this.view;
     this.pane.hidden=false;
+    if(this.artifact()){this.paneView=this.artifactPreview(this.pane,this);return;}
     Promise.resolve(this.load.preview()).then(({mountPreview})=>{
       if(this.paneVersion!==version || this.view!==view || this.paneView)return;
       this.paneView=mountPreview({host:this.pane,view:view.view,imageURL:this.imageURL,resolve:this.resolveLink,open:this.openLink,pageTarget:this.pageTarget});
@@ -285,14 +291,15 @@ export class MarkdownEditor extends EventTarget {
     if(!this.shown)return;
     const format=this.shownFormat;
     const artifact=this.artifact();
-    for(const control of [this.visualButton,this.splitButton,this.toolbar])if(control)control.hidden=artifact;
+    this.visualButton.textContent=artifact?'Preview':'Visual';
+    if(this.toolbar)this.toolbar.hidden=artifact;
     if(this.host?.dataset)this.host.dataset.artifact=String(artifact);
     for(const [button,name] of [[this.visualButton,'visual'],[this.sourceButton,'source'],[this.splitButton,'split']])button?.setAttribute('aria-pressed',String(format===name));
     if(this.host?.dataset)this.host.dataset.format=format;
     if(this.ready){
       this.takeInput();
-      this.view.setFormat(format);
-      if(format==='split')this.openPane();else this.closePane();
+      this.view.setFormat(artifact?'source':format);
+      if(format==='split' || (artifact && format==='visual'))this.openPane();else this.closePane();
       return;
     }
     if(this.loading===this.version)return;
@@ -311,7 +318,7 @@ export class MarkdownEditor extends EventTarget {
   // loaded, for example to a menu or the search field. Choosing a format is
   // not elsewhere, and focus in the view it replaces returns to the page.
   mount(version,{createSource},focused) {
-    const view=createSource({root:this.root,text:this.text,artifact:this.artifact(),readOnly:this.readOnly,format:this.shownFormat,changed:this.viewEdit(version),
+    const view=createSource({root:this.root,text:this.text,artifact:this.artifact(),readOnly:this.readOnly,format:this.artifact()?"source":this.shownFormat,changed:this.viewEdit(version),
       imageURL:this.imageURL,video:href=>videoPlayer(href,path=>this.imageURL?.(path)),privateDraft:!!this.privateDraft(),videoHost,message:text=>this.message(text),
       history:this.undoControls,toolbar:this.toolbar,insertMedia:this.insertMedia,commentSelection:this.commentSelection,openNoteLink:this.openNoteLink,
       openThread:this.openThread,openLink:this.openLink,pageTarget:this.pageTarget});
