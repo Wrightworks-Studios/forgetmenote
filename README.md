@@ -102,7 +102,7 @@ notebooks, so all of them are versioned, permissioned and open to correction in 
 **AI**
 
 - An MCP server at `/mcp` with OAuth (authorization code with PKCE, dynamic client registration,
-  rotating refresh tokens) and an optional plugin for Codex and Claude Code.
+  rotating refresh tokens) and an optional plugin for Codex, Claude Code, and Google Antigravity.
 - [Agent memory](docs/memory.md) over MCP (`recall_memory`, `remember`, `confirm_memory`):
   decisions, facts, preferences, commitments and lessons, per person and per project, in notebooks
   the person can read and edit.

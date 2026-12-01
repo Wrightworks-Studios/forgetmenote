@@ -67,8 +67,22 @@ test('administrator provisions an ordinary work notebook; employee setup and dow
       await expect(user.locator('#connect-status')).toHaveText('Copied.');
       expect(await user.evaluate(() => navigator.clipboard.readText())).toBe(installPrompt);
     });
-    for (const client of ['codex', 'claude']) {
+    for (const client of ['codex', 'claude', 'antigravity']) {
       await user.getByLabel('Your AI client').selectOption(client);
+      if (client === 'antigravity') {
+        await expect(user.getByRole('link', {name: 'Download Research & Design for Antigravity'})).toBeVisible();
+        const agyPrompt = await user.getByLabel('Antigravity installation prompt').inputValue();
+        expect(agyPrompt).toContain('"Research & Design"');
+        expect(agyPrompt).toContain('research_design_mcp');
+        expect(agyPrompt).toContain(app.origin + '/mcp');
+        expect(agyPrompt).toContain('install.py install');
+        expect(agyPrompt).toContain('customization://forgetmenote-');
+        await withClipboard(async () => {
+          await user.getByRole('button', {name: 'Copy installation prompt'}).click();
+          await expect(user.locator('#connect-status')).toHaveText('Copied.');
+          expect(await user.evaluate(() => navigator.clipboard.readText())).toBe(agyPrompt);
+        });
+      }
       const downloadPromise = user.waitForEvent('download');
       await user.locator('[data-client=' + client + '] [data-download]').click();
       const download = await downloadPromise;
@@ -78,6 +92,7 @@ test('administrator provisions an ordinary work notebook; employee setup and dow
     await user.route('**/account/connect/download/claude', route =>
       route.fulfill({status: 503, contentType: 'text/plain', body: 'Package temporarily unavailable'})
     );
+    await user.getByLabel('Your AI client').selectOption('claude');
     await user.locator('[data-client=claude] [data-download]').click();
     await expect(user.getByRole('status')).toContainText('HTTP 503');
     await expect(user.getByRole('status')).toContainText('Package temporarily unavailable');
@@ -85,7 +100,7 @@ test('administrator provisions an ordinary work notebook; employee setup and dow
     await user.getByLabel('Your AI client').selectOption('codex');
     await user.screenshot({path: info.outputPath('connect-desktop.png'), fullPage: true});
     await user.setViewportSize({width: 390, height: 844});
-    for (const client of ['chatgpt', 'codex', 'claude', 'other']) {
+    for (const client of ['chatgpt', 'codex', 'claude', 'antigravity', 'other']) {
       await user.getByLabel('Your AI client').selectOption(client);
       expect(await user.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
