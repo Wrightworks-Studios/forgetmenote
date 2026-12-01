@@ -437,7 +437,7 @@ func (n *dbNotebook) liveBaseNewer(ctx context.Context, version, current string)
 // the whole Markdown and Yjs state.
 func (n *dbNotebook) liveOutput(ctx context.Context, v *liveRecord, since string) (LiveDocument, error) {
 	if scope := mutationScopeFrom(ctx); scope != nil {
-		if err := scope.checkContent([]byte(v.Content)); err != nil {
+		if err := scope.checkContent(v.Path, []byte(v.Content)); err != nil {
 			return LiveDocument{}, err
 		}
 	}

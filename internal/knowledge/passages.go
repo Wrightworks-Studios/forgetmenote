@@ -78,10 +78,23 @@ func splitPassages(snapshot workspace.Snapshot, config Config, selected func(Pas
 		if !utf8.ValidString(file.Content) {
 			return nil, errors.New("committed note is not UTF-8: " + file.Path)
 		}
-		body := workspace.MarkdownBody([]byte(file.Content))
-		offset := len(file.Content) - len(body)
-		views := workspace.ViewBlockRanges([]byte(file.Content))
-		for _, section := range sections([]byte(file.Content)) {
+		raw := []byte(file.Content)
+		body := raw
+		var views [][2]int
+		var parts []section
+		artifact := workspace.IsArtifact(file.Path)
+		if artifact {
+			file.Content = workspace.ArtifactPassageText(raw)
+			raw = []byte(file.Content)
+			body = raw
+			parts = []section{{end: len(body), heading: file.Metadata.Title}}
+		} else {
+			body = workspace.MarkdownBody(raw)
+			views = workspace.ViewBlockRanges(raw)
+			parts = sections(raw)
+		}
+		offset := len(raw) - len(body)
+		for _, section := range parts {
 			sectionText := strings.TrimSpace(string(body[section.start:section.end]))
 			if sectionText == "" {
 				continue
@@ -96,15 +109,7 @@ func splitPassages(snapshot workspace.Snapshot, config Config, selected func(Pas
 				position := segment[0] + len(rawSegment) - len(strings.TrimLeftFunc(rawSegment, unicode.IsSpace))
 				runes := []rune(strings.TrimSpace(rawSegment))
 				for len(runes) > 0 {
-					n := min(len(runes), config.PassageRunes)
-					if n < len(runes) {
-						for i := n; i > n/2; i-- {
-							if runes[i-1] == '\n' || runes[i-1] == ' ' {
-								n = i
-								break
-							}
-						}
-					}
+					n := passageLength(runes, config.PassageRunes, artifact)
 					rawChunk := string(runes[:n])
 					content := strings.TrimSpace(rawChunk)
 					start := position + len(rawChunk) - len(strings.TrimLeftFunc(rawChunk, unicode.IsSpace))
@@ -133,6 +138,32 @@ func splitPassages(snapshot workspace.Snapshot, config Config, selected func(Pas
 		}
 	}
 	return result, nil
+}
+
+// An artifact newline separates blocks such as table rows. Keep a row
+// together when one fits in the latter half of this passage.
+func passageLength(text []rune, limit int, preferBlock bool) int {
+	if len(text) <= limit {
+		return len(text)
+	}
+	space := 0
+	for i := limit; i > limit/2; i-- {
+		switch text[i-1] {
+		case '\n':
+			return i
+		case ' ':
+			if !preferBlock {
+				return i
+			}
+			if space == 0 {
+				space = i
+			}
+		}
+	}
+	if space != 0 {
+		return space
+	}
+	return limit
 }
 
 // withoutRanges returns the parts of [start, end) outside the sorted ranges.

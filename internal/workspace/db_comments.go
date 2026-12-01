@@ -18,7 +18,7 @@ import (
 
 // Comments reads a note's discussion at the revision its note is read at.
 func (n *dbNotebook) Comments(ctx context.Context, path string) (Discussion, error) {
-	if !strings.HasSuffix(path, ".md") {
+	if !IsNote(path) {
 		return Discussion{}, ErrForbidden
 	}
 	note, err := n.Read(ctx, path, "")

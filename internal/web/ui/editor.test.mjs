@@ -37,6 +37,9 @@ test("draft recovery ignores unrelated commits but detects a changed note", () =
 });
 
 import {movedPath, noteTitle} from './editor.mjs';
+test('untitled HTML notes display their filename stem', () => {
+  assert.equal(noteTitle({path:'charts/delivery.html'}), 'delivery');
+});
 test('moves remap only the affected descendants', () => {
   assert.equal(movedPath('notes/a.md','notes','research'), 'research/a.md');
   assert.equal(movedPath('notes-other/a.md','notes','research'), 'notes-other/a.md');

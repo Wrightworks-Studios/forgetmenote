@@ -1,3 +1,4 @@
+import {isNote} from './artifact-path.mjs';
 import {icon} from './icons.mjs';
 import {openDialog} from './overlay.mjs';
 import {fileActionTarget,destinationFolders,copyName,blockingFileDrafts,contextMenuPosition,movedPath} from './editor.mjs';
@@ -115,7 +116,7 @@ export function initFileActions({api,post,notice,getContext,noteView,noteEditor,
         if (!current() || request !== fileActionRequest || !fileMenu.matches(":popover-open")) return;
         fileAction = {node, entries, folders:destinationFolders(entries), revision:snapshot.revision, project:projectID, current};
         // A folder offers each collection that would move at least one of its notes.
-        const folderNotes=node.kind==="note" ? [] : entries.filter(entry=>entry.path.startsWith(node.path+"/") && entry.path.endsWith(".md"));
+        const folderNotes=node.kind==="note" ? [] : entries.filter(entry=>entry.path.startsWith(node.path+"/") && isNote(entry.path));
         const containerOf=metadata=>metadata?.container || "notes";
         // A lock blocks moving a folder's notes between collections; say so up front.
         const collectionProblem=node.kind==="note" || !folderNotes.some(entry=>!entry.editable) ? "" : locks?.rules?.length ? "Unlock this folder to move its notes." : "Unlock the locked notes in this folder first.";
@@ -150,7 +151,7 @@ export function initFileActions({api,post,notice,getContext,noteView,noteEditor,
     if(action.startsWith("container-")){
       const selected=fileAction,container=action.slice(10)==="notes"?"":action.slice(10);closeFileMenu();
       if(selected.node.kind==="note"){classifyNote(selected.node.path,container,selected.revision).catch(error=>notice(error.message));return;}
-      const moving=selected.entries.filter(entry=>entry.path.startsWith(selected.node.path+"/") && entry.path.endsWith(".md") && (entry.metadata?.container || "")!==container).length;
+      const moving=selected.entries.filter(entry=>entry.path.startsWith(selected.node.path+"/") && isNote(entry.path) && (entry.metadata?.container || "")!==container).length;
       classifyFolder(selected.node.path,container,selected.revision,moving).catch(error=>notice(error.message));
       return;
     }
@@ -181,7 +182,7 @@ export function initFileActions({api,post,notice,getContext,noteView,noteEditor,
     $("file-name-field").hidden = action === "move";
     $("folder-picker").hidden = action === "rename";
     $("file-extension").hidden = node.kind !== "note";
-    $("file-name").value = action === "duplicate" ? copyName(node,fileAction.entries) : node.kind === "note" ? filename.slice(0,-3) : filename;
+    $("file-name").value = action === "duplicate" ? copyName(node,fileAction.entries) : node.kind === "note" ? filename.replace(/\.(md|html)$/i,"") : filename;
     $("file-action-submit").textContent = action === "move" ? "Move here" : action === "duplicate" ? "Create copy" : "Rename";
     closeFileMenu();
     renderFolderPicker();
@@ -191,7 +192,7 @@ export function initFileActions({api,post,notice,getContext,noteView,noteEditor,
   }
   async function trashFolder(node,entries) {
     const inside=entries.filter(entry=>entry.path.startsWith(node.path+"/"));
-    const notes=inside.filter(entry=>entry.path.endsWith(".md"));
+    const notes=inside.filter(entry=>isNote(entry.path));
     const problem=folderTrashProblem(notes);
     if(problem)throw new Error(problem);
     const count=notes.length+" "+(notes.length===1?"note":"notes");
@@ -300,7 +301,7 @@ export function initFileActions({api,post,notice,getContext,noteView,noteEditor,
     if (getContext().saving || !canRenameFilename()) return;
     const target = noteView(), state = {target};
     filenameEdit = state;
-    $("filename-input").value = target.path.split("/").pop().replace(/\.md$/i, "");
+    $("filename-input").value = target.path.split("/").pop().replace(/\.(html|md)$/i, "");
     $("filename-error").textContent = "";
     $("filename-save").disabled = true;
     $("filename-input").disabled = false;

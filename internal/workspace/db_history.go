@@ -45,7 +45,7 @@ func (n *dbNotebook) HistoryScoped(ctx context.Context, path string, scope Conte
 	if err := scope.Validate(); err != nil {
 		return nil, err
 	}
-	if path == "AGENTS.md" || IsTrash(path) || !strings.HasSuffix(path, ".md") {
+	if path == "AGENTS.md" || IsTrash(path) || !IsNote(path) {
 		return nil, ErrForbidden
 	}
 	return n.committedHistoryAt(ctx, path, &scope, historyLimit)
@@ -137,7 +137,7 @@ func (n *dbNotebook) notebookHistory(ctx context.Context, head notestore.Head, l
 // scope admits are listed, filtered before the limit.
 func (n *dbNotebook) pathHistory(ctx context.Context, head notestore.Head, path string, scope *ContentScope, exclusions []string, limit int) ([]Commit, error) {
 	result := []Commit{}
-	note := strings.HasSuffix(path, ".md")
+	note := IsNote(path)
 	before := head.Seq + 1
 	for page := historyPage; limit == 0 || len(result) < limit; page = min(2*page, historyPageMax) {
 		size := page
@@ -205,7 +205,7 @@ func (n *dbNotebook) eligibleVersions(ctx context.Context, scope ContentScope, v
 			limits[i] = MaxReadBytes(files[i].Path)
 		}
 		err := n.readBlobsBounded(ctx, files[:k], limits, func(i int, content []byte) {
-			metadata, _ := ParseMetadata(content)
+			metadata, _ := DocumentMetadata(files[i].Path, content)
 			if len(*result) < historyLimit && scope.Tier(metadata) >= 0 {
 				*result = append(*result, versions[i])
 			}
@@ -375,7 +375,7 @@ func (n *dbNotebook) HistoryNotes(ctx context.Context, revision string, offset i
 		blob := c.Blob.String()
 		if cached, ok := known[blob]; ok {
 			cached.Path = path
-			cached.Metadata, _ = ParseMetadata([]byte(cached.Content))
+			cached.Metadata, _ = DocumentMetadata(path, []byte(cached.Content))
 			cached.Priority = 0
 			result.Files = append(result.Files, HistoryFile{SnapshotFile: cached, Blob: blob})
 			result.Next = i + 1
@@ -403,7 +403,7 @@ func (n *dbNotebook) HistoryNotes(ctx context.Context, revision string, offset i
 		}
 		result.Files[i].Content = string(raw)
 		result.Files[i].Hash = ContentHash(raw)
-		result.Files[i].Metadata, _ = ParseMetadata(raw)
+		result.Files[i].Metadata, _ = DocumentMetadata(result.Files[i].Path, raw)
 	})
 	if !valid {
 		return HistoryBatch{}, errors.New("historical note is not UTF-8")

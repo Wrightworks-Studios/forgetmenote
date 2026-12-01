@@ -1183,7 +1183,7 @@
     },
     "result": {
       "backlinks": [],
-      "limitations": "Resolves Markdown links, reference-style links and [[Page title]] links. Raw HTML attributes are not resolved. Source changed is a content comparison, not a factual contradiction.",
+      "limitations": "Resolves Markdown links, reference-style links and [[Page title]] links. HTML artifacts also resolve anchor and embed destinations. Source changed is a content comparison, not a factual contradiction.",
       "revision": "REV1",
       "sources": [
         {
@@ -1217,7 +1217,7 @@
           "url": "../reference/sperm-whales.md"
         }
       ],
-      "limitations": "Resolves Markdown links, reference-style links and [[Page title]] links. Raw HTML attributes are not resolved. Source changed is a content comparison, not a factual contradiction.",
+      "limitations": "Resolves Markdown links, reference-style links and [[Page title]] links. HTML artifacts also resolve anchor and embed destinations. Source changed is a content comparison, not a factual contradiction.",
       "revision": "REV1",
       "sources": []
     }

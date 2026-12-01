@@ -4,9 +4,9 @@ import {destinationFolders, fileActionTarget} from './editor.mjs';
 import {notebookPath} from './request.mjs';
 import {$,busy,isBusy} from './dom.mjs';
 
-export function noteCreationTarget(name, folder) {
+export function noteCreationTarget(name, folder, format = "md") {
   if (folder === null) return {error: 'Choose a destination folder from the list.'};
-  const result = fileActionTarget({kind:'note', path:''}, 'duplicate', folder, name);
+  const result = fileActionTarget({kind:'note', path:'', format}, 'duplicate', folder, name);
   if (result.path === 'AGENTS.md') return {error: 'Manage agent instructions in Notebook settings.'};
   return result;
 }
@@ -24,7 +24,7 @@ export function initCreation({api, getProject, getFolder, getCollection = () => 
   const noteBusy = () => isBusy(session);
   const label = folder => folder || 'Top level';
   function error(message = '') { feedback($('new-error'), message); }
-  const controls = () => [...tabs, $('creation-close'), $('new-submit'), $('new-name'), input, $('new-container'), $('new-folder-toggle')];
+  const controls = () => [...tabs, $('creation-close'), $('new-submit'), $('new-name'), input, $('new-format'), $('new-container'), $('new-folder-toggle')];
   function enabled() {
     const busy = sourceBusy || noteBusy();
     for (const tab of tabs) tab.disabled = busy;
@@ -32,6 +32,7 @@ export function initCreation({api, getProject, getFolder, getCollection = () => 
     $('new-submit').disabled = busy || !loaded;
     $('new-name').disabled = busy;
     input.disabled = busy || !loaded;
+    $('new-format').disabled = busy;
     $('new-container').disabled = busy;
     $('new-folder-toggle').disabled = busy || !loaded;
   }
@@ -126,7 +127,7 @@ export function initCreation({api, getProject, getFolder, getCollection = () => 
     generation++;
     sourceReady = false; sourceBusy = false; session = {}; loaded = false; capture = false;
     folders = []; selectedFolder = null;
-    $('new-name').value = ''; input.value = ''; error(); closeFolders();
+    $('new-format').value = 'md'; $('new-container').disabled = false; $('new-name').value = ''; input.value = ''; error(); closeFolders();
     $('new-container').value = getCollection() === 'drafts' ? 'draft' : '';
     $('new-folder-status').textContent = 'Loading folders…';
     enabled();
@@ -167,7 +168,7 @@ export function initCreation({api, getProject, getFolder, getCollection = () => 
   $('new-name').oninput = () => error();
   function target() {
     if (!loaded || !canCreate() || sourceBusy || noteBusy()) return null;
-    const result = noteCreationTarget($('new-name').value, selectedFolder);
+    const result = noteCreationTarget($('new-name').value, selectedFolder, $('new-format').value);
     if (result.error) { error(result.error); return null; }
     const request = generation, id = getProject().id;
     return {path:result.path, container:$('new-container').value, project:id, active:() => dialog.open && generation === request && getProject()?.id === id};

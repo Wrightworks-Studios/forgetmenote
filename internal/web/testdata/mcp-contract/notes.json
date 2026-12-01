@@ -176,7 +176,7 @@
       "project": "contract",
       "revision": ""
     },
-    "error": "notes must be Markdown (.md) files"
+    "error": "notes must use .md or .html"
   },
   {
     "step": "save_note refuses a path outside the notebook",
@@ -315,7 +315,7 @@
       "path": "assets/cover.png",
       "project": "contract"
     },
-    "error": "notes are Markdown (.md) files; read media as an attachment"
+    "error": "read a Markdown or HTML note; read media as an attachment"
   },
   {
     "step": "read at an unknown revision",
@@ -1172,7 +1172,7 @@
       "revision": "REV10",
       "sourceRevision": ""
     },
-    "error": "provide a Markdown path, historical sourceRevision, and current note revision"
+    "error": "provide a note path, historical sourceRevision, and current note revision"
   },
   {
     "step": "outline of chapter one",

@@ -18,6 +18,9 @@ var referenceDestination = regexp.MustCompile(`(?m)^ {0,3}\[[^\]\n]+\]:[ \t]*(<[
 // Rewrite Markdown destinations, preserving labels, titles, fragments, and code.
 // Only local links that change location are touched; remote URLs are opaque.
 func rewriteLinks(source []byte, oldNote, newNote, from, to string) []byte {
+	if IsArtifact(oldNote) {
+		return rewriteArtifactLinks(source, oldNote, newNote, from, to)
+	}
 	source = rewriteCover(source, from, to)
 	source = rewriteSourceOriginal(source, from, to)
 	masked := append([]byte{}, source...)
@@ -107,46 +110,12 @@ func rewriteLinks(source []byte, oldNote, newNote, from, to string) []byte {
 			if angle {
 				href = href[1 : len(href)-1]
 			}
-			u, err := url.Parse(href)
-			if err != nil || u.IsAbs() || u.Host != "" || u.Opaque != "" || u.Path == "" || strings.Contains(u.Path, "\\") {
+			value := movedHref(href, oldNote, newNote, from, to)
+			if value == href {
 				continue
 			}
-			target := path.Clean(path.Join(path.Dir(oldNote), u.Path))
-			root := strings.HasPrefix(u.Path, "/")
-			if root {
-				target = strings.TrimPrefix(path.Clean(u.Path), "/")
-			}
-			if target == ".." || strings.HasPrefix(target, "../") {
-				continue
-			}
-			dest := movedPath(target, from, to)
-			if revisionPattern.MatchString(u.Query().Get("fmn-rev")) {
-				dest = target
-			}
-			if dest == target && oldNote == newNote {
-				continue
-			}
-			next := "/" + dest
-			if !root {
-				next, err = filepath.Rel(path.Dir(newNote), dest)
-				if err != nil {
-					continue
-				}
-				next = filepath.ToSlash(next)
-			}
-			if strings.HasSuffix(u.Path, "/") && !strings.HasSuffix(next, "/") {
-				next += "/"
-			}
-			oldPath := u.Path
-			u.Path = next
-			u.RawPath = ""
-			value := u.String()
 			if angle {
 				value = "<" + value + ">"
-			}
-			// Avoid cosmetic changes to links whose relative destination is unchanged.
-			if next == oldPath {
-				continue
 			}
 			replacements = append(replacements, replacement{start, end, value})
 		}
@@ -158,4 +127,44 @@ func rewriteLinks(source []byte, oldNote, newNote, from, to string) []byte {
 		result = append(append(append([]byte{}, result[:r.start]...), []byte(r.value)...), result[r.end:]...)
 	}
 	return result
+}
+
+func movedHref(href, oldNote, newNote, from, to string) string {
+	u, err := url.Parse(href)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Opaque != "" || u.Path == "" || strings.Contains(u.Path, "\\") {
+		return href
+	}
+	target := path.Clean(path.Join(path.Dir(oldNote), u.Path))
+	root := strings.HasPrefix(u.Path, "/")
+	if root {
+		target = strings.TrimPrefix(path.Clean(u.Path), "/")
+	}
+	if target == ".." || strings.HasPrefix(target, "../") {
+		return href
+	}
+	dest := movedPath(target, from, to)
+	if revisionPattern.MatchString(u.Query().Get("fmn-rev")) {
+		dest = target
+	}
+	if dest == target && oldNote == newNote {
+		return href
+	}
+	next := "/" + dest
+	if !root {
+		next, err = filepath.Rel(path.Dir(newNote), dest)
+		if err != nil {
+			return href
+		}
+		next = filepath.ToSlash(next)
+	}
+	if strings.HasSuffix(u.Path, "/") && !strings.HasSuffix(next, "/") {
+		next += "/"
+	}
+	oldPath := u.Path
+	u.Path = next
+	u.RawPath = ""
+	if next == oldPath {
+		return href
+	}
+	return u.String()
 }

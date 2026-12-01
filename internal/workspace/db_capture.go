@@ -268,7 +268,7 @@ func (n *dbNotebook) checkCaptureChanges(ctx context.Context, changes map[string
 				if path == reserved || path == commentPath(reserved) {
 					return fmt.Errorf("note is being filed; retry after recovery: %w", ErrConflict)
 				}
-				if after != nil && strings.HasSuffix(path, ".md") && !bytes.Equal(after, rewriteLinks(after, path, path, reserved, "quicknotes-reference-guard.md")) {
+				if after != nil && IsNote(path) && !bytes.Equal(after, rewriteLinks(after, path, path, reserved, "quicknotes-reference-guard.md")) {
 					return fmt.Errorf("referenced note is being filed: %w", ErrConflict)
 				}
 			}
@@ -321,7 +321,7 @@ func (n *dbNotebook) captureSource(ctx context.Context, in CaptureMove, head str
 		return Document{}, err
 	}
 	err = n.forEachCommittedContent(ctx, doc.Revision, func(path string) bool {
-		return path != in.From && strings.HasSuffix(path, ".md")
+		return path != in.From && IsNote(path)
 	}, func(path string, content []byte) error {
 		if !bytes.Equal(content, rewriteLinks(content, path, path, in.From, "quicknotes-reference-guard.md")) {
 			return fmt.Errorf("%w: filing cannot rewrite links from other notes", ErrCaptureInput)

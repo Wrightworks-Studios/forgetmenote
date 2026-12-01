@@ -1,17 +1,12 @@
+import {isNote,isArtifact} from './artifact-path.mjs';
 import {closeSettingsPage} from './settings-pages.mjs';
 import {openDialog} from './overlay.mjs';
 import {feedback} from './feedback.mjs';
 import {originalURL} from './sources.mjs';
-import { resolveLink } from "./editor.mjs";
+import { citationTarget } from "./editor.mjs";
 import {$,installHTML,contentElement,element as el,actionButton,keepTyped} from './dom.mjs';
 import {notebookPath,assetURL} from './request.mjs';
 import {moduleOn} from './state.mjs';
-function citationTarget(source, href) {
-  const link = resolveLink(source, href);
-  if (!link) return null;
-  const revision = new URLSearchParams(href.split("#")[0].split("?")[1] || "").get("fmn-rev");
-  return revision && /^[a-f0-9]{40}$/.test(revision) ? { ...link, revision } : link;
-}
 function lineDiff(before, after) {
   const a = before.split("\n"), b = after.split("\n");
   if (a.length * b.length > 25e4) return [...a.map((text) => ({ kind: "removed", text })), ...b.map((text) => ({ kind: "added", text }))];
@@ -41,7 +36,7 @@ function historyResultDetail(hit) {
   const count=hit.occurrenceCount || hit.occurrences?.length || 1;
   return `${hit.path} · ${hit.revision.slice(0,7)} · ${new Date(hit.committedAt).toLocaleDateString()} · ${hit.current ? "Current version" : "Historical version"}${count>1 ? ` · ${count} recorded versions` : ""}`;
 }
-function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canManage, openNote, openNotebook, openCode, archiveSource, refresh, onSearchStatus }) {
+function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canManage, openNote, openNotebook, openCode, renderArtifact, archiveSource, refresh, onSearchStatus }) {
   const dialog = $("knowledge-dialog"), body = $("knowledge-body");
   let generation = 0, scope = "", account = "", indexStatus = null;
   let reviewRequest = 0;
@@ -122,7 +117,7 @@ function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canMa
     if(hit?.text){const passage=el("pre",hit.text);passage.id="historical-passage";body.append(passage);}
     const actions=el("div",undefined,"knowledge-actions"), copied=el("p","","small");copied.setAttribute("role","status");
     async function copy(text){await navigator.clipboard.writeText(text);if(active(g))copied.textContent="Copied.";}
-    const copyPassage=button(hit ? "Copy passage" : "Copy Markdown",()=>copy(hit?.text || doc.content));copyPassage.id="historical-copy";actions.append(copyPassage);
+    const copyPassage=button(hit ? "Copy passage" : isArtifact(path) ? "Copy HTML" : "Copy Markdown",()=>copy(hit?.text || doc.content));copyPassage.id="historical-copy";actions.append(copyPassage);
     const citation=hit?.citation || `/${path.split('/').map(encodeURIComponent).join('/')}?fmn-rev=${revision}`;
     const citationLabel=(hit?.heading || path).replace(/[\\\[\]]/g,'\\$&');
     const copyCitation=button("Copy citation",()=>copy(`[${citationLabel}](${citation})`));copyCitation.id="historical-copy-citation";actions.append(copyCitation);
@@ -153,12 +148,16 @@ function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canMa
         resolve:href=>citationTarget(path,href),
         follow(a,link){
           if(link.project)return ()=>{dialog.close();openNotebook(link);};
-          if(!link.path.endsWith('.md')){a.href=assetURL(scope,link.path,link.revision||revision);return;}
+          if(!isNote(link.path)){a.href=assetURL(scope,link.path,link.revision||revision);return;}
           a.href='#';return ()=>openView(historical,link.path,link.revision||revision,link.hash);
         },
       });
       body.append(view);
       contentElement(view,hash)?.scrollIntoView({block:'start'});
+    } else if(isArtifact(path)){
+      const view=el("div"); body.append(view);
+      renderArtifact(view,{project:projectId,path,revision:doc.revision,source:doc.content,openNote:ref=>{dialog.close();return openNotebook(ref);}});
+      dialog.addEventListener('close',()=>view.remove(),{once:true});
     } else body.append(el("pre", doc.content, "citation-content"));
     try {
       await api(notebookPath(projectId)+`/api/note?path=${encodeURIComponent(path)}`);

@@ -67,11 +67,12 @@ func noteTitle(f workspace.SnapshotFile) string {
 	if f.Metadata.Title != "" {
 		return f.Metadata.Title
 	}
-	title, _ := workspace.NoteSummary([]byte(f.Content))
-	if title != "" {
-		return title
+	if !workspace.IsArtifact(f.Path) {
+		if title, _ := workspace.NoteSummary([]byte(f.Content)); title != "" {
+			return title
+		}
 	}
-	return strings.TrimSuffix(path.Base(f.Path), ".md")
+	return strings.TrimSuffix(path.Base(f.Path), path.Ext(f.Path))
 }
 func excerpt(content, query string) string {
 	for _, line := range strings.Split(content, "\n") {
@@ -196,7 +197,7 @@ func (e *Engine) HybridSearch(ctx context.Context, query HybridQuery) (HybridRes
 			continue
 		}
 		files[f.Path] = f
-		exact[f.Path] = strings.EqualFold(noteTitle(f), query.Text) || strings.EqualFold(strings.TrimSuffix(path.Base(f.Path), ".md"), query.Text)
+		exact[f.Path] = strings.EqualFold(noteTitle(f), query.Text) || strings.EqualFold(strings.TrimSuffix(path.Base(f.Path), path.Ext(f.Path)), query.Text)
 	}
 	previewPassages := map[string]Passage{}
 	lexical := []SearchHit{}
@@ -288,7 +289,7 @@ func (e *Engine) HybridSearch(ctx context.Context, query HybridQuery) (HybridRes
 			}
 			hit.Excerpt = excerpts[0]
 		} else {
-			hit.Excerpt = workspace.SearchExcerpt([]byte(content), query.Text)
+			hit.Excerpt = workspace.DocumentExcerpt(hit.Path, []byte(content), query.Text)
 		}
 	}
 	if err = e.validateSearchSnapshot(ctx, snapshot, query.contentScope); err != nil {
@@ -306,7 +307,7 @@ func literalHits(snapshot workspace.Snapshot, files map[string]workspace.Snapsho
 			continue
 		}
 		title := noteTitle(f)
-		content := workspace.SearchableText(f.Content)
+		content := workspace.SearchableNoteText(f.Path, f.Content)
 		if strings.Contains(strings.ToLower(f.Path+"\n"+title+"\n"+content), text) {
 			priority := 1.0
 			if strings.Contains(strings.ToLower(title), text) || strings.Contains(strings.ToLower(f.Path), text) {

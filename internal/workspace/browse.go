@@ -35,7 +35,7 @@ func browseEntries(result FolderBrowse, entries []Entry) FolderBrowse {
 	}
 	folders := map[string]int{}
 	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Path, ".md") || !strings.HasPrefix(entry.Path, prefix) {
+		if !IsNote(entry.Path) || !strings.HasPrefix(entry.Path, prefix) {
 			continue
 		}
 		relative := strings.TrimPrefix(entry.Path, prefix)
@@ -48,7 +48,7 @@ func browseEntries(result FolderBrowse, entries []Entry) FolderBrowse {
 			title = entry.Metadata.Title
 		}
 		if title == "" {
-			title = strings.TrimSuffix(relative, ".md")
+			title = strings.TrimSuffix(relative, noteExtension(relative))
 		}
 		result.Items = append(result.Items, BrowseItem{Path: entry.Path, Kind: "note", Title: title, Excerpt: entry.Excerpt, Metadata: entry.Metadata})
 	}

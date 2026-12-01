@@ -26,7 +26,7 @@ func notebookFile(p string) bool {
 	case strings.HasPrefix(p, "comments/"):
 		name := strings.TrimSuffix(strings.TrimPrefix(p, "comments/"), ".json")
 		return len(name) == 64 && strings.HasSuffix(p, ".json") && strings.Trim(name, "0123456789abcdef") == ""
-	case strings.HasPrefix(p, "assets/"), strings.HasSuffix(p, ".md"):
+	case strings.HasPrefix(p, "assets/"), IsNote(p):
 		for _, part := range strings.Split(p, "/") {
 			if strings.HasPrefix(part, ".") {
 				return false

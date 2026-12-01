@@ -105,7 +105,7 @@ func (s *Authority) Preview(ctx context.Context, in PreviewInput, managers Manag
 		out.Bytes += len(b)
 		if strings.HasPrefix(path, "assets/") {
 			out.Attachments++
-		} else if strings.HasSuffix(path, ".md") && path != "AGENTS.md" {
+		} else if workspace.IsNote(path) && path != "AGENTS.md" {
 			out.Notes++
 		}
 	}

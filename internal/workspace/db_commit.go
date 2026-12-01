@@ -182,10 +182,10 @@ func (n *dbNotebook) authorityRefusal(ctx context.Context, cause error) error {
 // own. Imports use it too, so an imported note keeps its history as one
 // entry.
 func NoteEntryID(path string, content []byte) string {
-	if !strings.HasSuffix(path, ".md") || path == "AGENTS.md" {
+	if !IsNote(path) || path == "AGENTS.md" {
 		return ""
 	}
-	id, err := NoteID(content)
+	id, err := documentID(path, content)
 	if err != nil {
 		return ""
 	}

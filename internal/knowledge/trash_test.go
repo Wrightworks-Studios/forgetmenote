@@ -256,3 +256,24 @@ func TestTrashDoesNotHideReusedFormerNameAfterMove(t *testing.T) {
 		t.Fatalf("new name generation hidden: %+v", r.Matches)
 	}
 }
+
+func TestArtifactSearchUsesRestorableTrashID(t *testing.T) {
+	e, _ := indexFixture(t)
+	ctx := t.Context()
+	doc, err := e.Store.Save(ctx, "chart.html", []byte("<p>Unique artifact observation</p>"), "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err := e.HybridSearch(ctx, HybridQuery{SearchQuery: SearchQuery{Text: "Unique artifact observation"}, Mode: "text"})
+	if err != nil || len(hits.Matches) != 1 || hits.Matches[0].Title != "chart" {
+		t.Fatalf("artifact search: %+v %v", hits, err)
+	}
+	deleted, err := e.Store.TrashNotes(ctx, []string{doc.Path}, doc.Revision, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits, err = e.HybridSearch(ctx, HybridQuery{SearchQuery: SearchQuery{Text: "Unique artifact observation", IncludeTrash: true}, Mode: "text"})
+	if err != nil || len(hits.Matches) != 1 || hits.Matches[0].TrashID != deleted.Entries[0].ID {
+		t.Fatalf("artifact Trash link: %+v %v", hits, err)
+	}
+}

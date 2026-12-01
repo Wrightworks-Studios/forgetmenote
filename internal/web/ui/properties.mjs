@@ -1,3 +1,4 @@
+import {isArtifact} from './artifact-path.mjs';
 import {openDialog} from './overlay.mjs';
 import {coverURL} from './browse.mjs';
 import {notebookPath} from './request.mjs';
@@ -26,7 +27,7 @@ export function initProperties({api,post,notice,getContext,getContent,currentNot
     const m = current.metadata || {};
     for (const key of ["title","kind","status"]) $("property-" + key).value = m[key] || "";
     $("property-tags").value = (m.tags || []).join("\n");
-    const problem = current.metadataError || (!current.editable ? "This note is read-only." : dirty() ? "Save or reconcile your draft before editing properties." : "");
+    const problem = current.metadataError || (isArtifact(current.path) ? "Edit the title and description in HTML source." : "") || (!current.editable ? "This note is read-only." : dirty() ? "Save or reconcile your draft before editing properties." : "");
     $("properties-error").textContent = problem;$("properties-error").hidden = !problem;
     for (const key of ["title","kind","status","tags"]) $("property-" + key).disabled = !!problem;
     $("properties-save").disabled = !!problem;
@@ -134,7 +135,7 @@ export function initProperties({api,post,notice,getContext,getContent,currentNot
    if(!current)return;
    const invalid=current.metadata?.containerError,saved=invalid?'invalid':current.metadata?.container || '';
    const metadataCurrent=current.metadataVersion===undefined || current.metadataVersion===current.version;
-   const content=getContent(),pending=metadataCurrent && content===original?saved:pendingContainer(content);
+   const content=getContent(),pending=metadataCurrent && content===original?saved:pendingContainer(content,current.path);
    if(!saved && !invalid && pending===saved)return;
    const badge=document.createElement('span');badge.id='container-badge';badge.className='property-chip';
    const label=value=>({draft:'Shared draft',archive:'Archive',invalid:'Invalid collection'})[value] || 'Notes';

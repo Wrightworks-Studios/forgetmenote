@@ -1,3 +1,4 @@
+import {isArtifact} from './artifact-path.mjs';
 // Preview the same small reserved scalar syntax as workspace.ParseContainer.
 // Saved bytes use the server projection; this is only a pending-edit indicator.
 function scalar(raw) {
@@ -23,7 +24,14 @@ function scalar(raw) {
  }
  return raw.split(' #',1)[0].trim();
 }
-export function pendingContainer(content) {
+export function pendingContainer(content,path) {
+ if(isArtifact(path)) {
+   if(!content.toLowerCase().includes('fmn-container'))return '';
+   const template=document.createElement('template');template.innerHTML=content;
+   const tags=template.content.querySelectorAll('meta[name="fmn-container" i]');
+   if(!tags.length)return '';
+   return tags.length===1 && ['draft','archive'].includes(tags[0].content)?tags[0].content:'invalid';
+ }
  if(!/^---\r?\n/.test(content))return '';
  // Only the front matter is read, line by line, never the whole note: this
  // runs on every keystroke.

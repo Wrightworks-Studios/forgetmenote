@@ -117,7 +117,7 @@ func (s *Server) guardChatAction(ctx context.Context, project, name string, raw 
 	}
 	ctx = workspace.WithMutationScope(ctx, mutation)
 	current := func(path string, allowNew bool) error {
-		if path == "" || path == "AGENTS.md" || workspace.IsTrash(path) || !strings.HasSuffix(path, ".md") {
+		if path == "" || path == "AGENTS.md" || workspace.IsTrash(path) || !workspace.IsNote(path) {
 			return chat.ErrOutsideCorpus
 		}
 		doc, e := store.KnowledgeRead(ctx, path, "")
@@ -127,7 +127,7 @@ func (s *Server) guardChatAction(ctx context.Context, project, name string, raw 
 		if e != nil {
 			return e
 		}
-		metadata, e := workspace.ParseMetadata(doc.Content)
+		metadata, e := workspace.DocumentMetadata(doc.Path, doc.Content)
 		if e != nil || scope.Content.Tier(metadata) < 0 {
 			return chat.ErrOutsideCorpus
 		}
@@ -234,7 +234,7 @@ func validateChatProposal(ctx context.Context, store *workspace.Store, proposal 
 	}
 	for _, edit := range proposal.Group.Edits {
 		if before := proposal.Before[edit.Path]; before != "" {
-			metadata, err := workspace.ParseMetadata([]byte(before))
+			metadata, err := workspace.DocumentMetadata(edit.Path, []byte(before))
 			if err != nil || scope.Tier(metadata) < 0 {
 				return chat.ErrOutsideCorpus
 			}

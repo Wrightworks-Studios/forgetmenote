@@ -41,3 +41,21 @@ func TestLargeDisplayUsesOnlyUniqueVerifiedEvidenceRanges(t *testing.T) {
 		t.Fatalf("ambiguous context guessed: %v %v", out, err)
 	}
 }
+
+func TestArtifactTablePassagesRetainContextAndVerifiedExcerpts(t *testing.T) {
+	for _, rows := range []int{2, 2000} {
+		content := `<style>private-style</style><table>` + strings.Repeat(`<tr><td>Example</td><td>10</td></tr>`, rows) + `<tr><td>Final <b>channel</b></td><td>42 &amp; rising</td></tr></table><script>secret-query</script>`
+		parts, err := Split(workspace.Snapshot{Revision: strings.Repeat("f", 40), Files: []workspace.SnapshotFile{{Path: "table.html", Hash: workspace.ContentHash([]byte(content)), Content: content}}}, Config{PassageRunes: 256})
+		if err != nil || len(parts) > 1+rows/4 {
+			t.Fatalf("%d rows produced %d passages: %v", rows, len(parts), err)
+		}
+		last := parts[len(parts)-1]
+		if !strings.Contains(last.Text, "Final channel") || !strings.Contains(last.Text, "42 & rising") || strings.Contains(last.Text, "secret-query") || strings.Contains(last.Text, "<") {
+			t.Fatalf("lost the visible row: %q", last.Text)
+		}
+		excerpts, err := DisplayExcerpts([]byte(content), []Passage{last}, "channel")
+		if err != nil || len(excerpts) != 1 || !strings.Contains(excerpts[0], "42 & rising") {
+			t.Fatalf("pinned excerpt: %v %v", excerpts, err)
+		}
+	}
+}
