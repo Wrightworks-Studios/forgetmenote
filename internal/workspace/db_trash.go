@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"forgetmenote/internal/gitobj"
@@ -252,7 +251,7 @@ func (n *dbNotebook) RestoreTrash(ctx context.Context, id, to, expected, actor s
 		if to == "" {
 			to = r.OriginalPath
 		}
-		if IsTrash(to) || to == "AGENTS.md" || !strings.HasSuffix(to, ".md") {
+		if IsTrash(to) || to == "AGENTS.md" || (!IsNote(to) || noteExtension(to) != noteExtension(r.OriginalPath)) {
 			return TrashResult{}, ErrForbidden
 		}
 		if _, err = n.resolve(to, true); err != nil {
@@ -459,7 +458,7 @@ func (n *dbNotebook) stageTrash(ctx context.Context, index *TrashIndex, path, ac
 	id := make([]byte, 16)
 	rand.Read(id)
 	title, _ := NoteSummary(content)
-	meta, _ := ParseMetadata(content)
+	meta, _ := DocumentMetadata(path, content)
 	if meta.Title != "" {
 		title = meta.Title
 	}
@@ -467,7 +466,7 @@ func (n *dbNotebook) stageTrash(ctx context.Context, index *TrashIndex, path, ac
 		title = filepath.Base(path)
 	}
 	entry := TrashEntry{ID: hex.EncodeToString(id), OriginalPath: path, Title: title, DeletedAt: time.Now().UTC().Format(time.RFC3339), DeletedBy: actor}
-	entry.Path = "Trash/" + entry.ID + ".md"
+	entry.Path = "Trash/" + entry.ID + noteExtension(entry.OriginalPath)
 	if _, err = n.resolve(entry.Path, false); err != nil {
 		return entry, err
 	}
@@ -832,11 +831,11 @@ func restoredFrom(changes []notestore.Change, name string) (string, bool) {
 			if IsTrash(c.OldPath) {
 				deletedTrash = append(deletedTrash, c.OldPath)
 			}
-			if strings.HasSuffix(c.Path, ".md") {
+			if IsNote(c.Path) {
 				addedNotes = append(addedNotes, c.Path)
 			}
 		case notestore.OpAdd:
-			if strings.HasSuffix(c.Path, ".md") {
+			if IsNote(c.Path) {
 				addedNotes = append(addedNotes, c.Path)
 			}
 		}

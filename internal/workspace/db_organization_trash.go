@@ -115,7 +115,7 @@ func (n *dbNotebook) locksAt(ctx context.Context, revision string) ([]string, er
 // trashLinkRewrite reports whether f is a note in the Trash whose links a
 // revision rewrote in place: an organization move's or its undo's.
 func trashLinkRewrite(f OrganizationFile) bool {
-	return IsTrash(f.Path) && strings.HasSuffix(f.Path, ".md") && f.Before != nil && f.After != nil
+	return IsTrash(f.Path) && IsNote(f.Path) && f.Before != nil && f.After != nil
 }
 
 // splitTrashLinks takes the notes in the Trash whose links result's
@@ -300,7 +300,7 @@ func (n *dbNotebook) planTrashLinks(ctx context.Context, revision string, origin
 	var selected []notestore.File
 	var limits []int
 	for _, f := range files {
-		if !IsTrash(f.Path) || !strings.HasSuffix(f.Path, ".md") || f.Mode == gitobj.ModeSymlink || f.Mode == gitobj.ModeGitlink {
+		if !IsTrash(f.Path) || !IsNote(f.Path) || f.Mode == gitobj.ModeSymlink || f.Mode == gitobj.ModeGitlink {
 			continue
 		}
 		limit := MaxReadBytes(f.Path)
@@ -321,7 +321,7 @@ func (n *dbNotebook) planTrashLinks(ctx context.Context, revision string, origin
 		after := rewriteLinks(content, p, p, from, to)
 		// A link the rewriter does not recognise leaves the content as it
 		// was; only the parsed destinations show it reaches from.
-		unsupported := trashUnsupportedReference(content, from)
+		unsupported := !IsArtifact(p) && trashUnsupportedReference(content, from)
 		unsafe := verifyLinkTargets(content, after, p, p, from, to, ignore) != nil
 		if bytes.Equal(after, content) && !unsupported && !unsafe {
 			return
@@ -407,7 +407,7 @@ func plannedTrashLinks(info notestore.CommitInfo, base string, rewrites map[stri
 			return false
 		case planned:
 			rewritten++
-		case c.Op == notestore.OpModify && IsTrash(c.Path) && strings.HasSuffix(c.Path, ".md"):
+		case c.Op == notestore.OpModify && IsTrash(c.Path) && IsNote(c.Path):
 			return false
 		}
 	}
@@ -437,7 +437,7 @@ func (n *dbNotebook) plannedResult(ctx context.Context, revision string, replaye
 func trashListing(files []notestore.File) map[string]notestore.File {
 	listing := map[string]notestore.File{}
 	for _, f := range files {
-		if IsTrash(f.Path) && strings.HasSuffix(f.Path, ".md") {
+		if IsTrash(f.Path) && IsNote(f.Path) {
 			listing[f.Path] = f
 		}
 	}

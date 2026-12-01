@@ -1,3 +1,4 @@
+import {html} from '@codemirror/lang-html';
 import {Annotation,Compartment,EditorSelection,EditorState} from '@codemirror/state';
 import {EditorView,drawSelection,keymap,placeholder} from '@codemirror/view';
 import {HighlightStyle,syntaxHighlighting} from '@codemirror/language';
@@ -144,7 +145,7 @@ export function takeViewInput(view) {
 // message(text) for a refused paste or drop, and the seams' callbacks:
 // history (the note's undo), toolbar (its host), insertMedia,
 // commentSelection, openNoteLink, openThread, openLink and pageTarget.
-export function createSource({root, text, changed, readOnly = false, format = 'source', imageURL, video, privateDraft = false, videoHost, message = () => {},
+export function createSource({root, text, changed, artifact = false, readOnly = false, format = 'source', imageURL, video, privateDraft = false, videoHost, message = () => {},
   history, toolbar, insertMedia, commentSelection, openNoteLink, openThread, openLink, pageTarget}) {
   const editable = new Compartment(), mode = new Compartment();
   const editing = value => [EditorState.readOnly.of(value), EditorView.editable.of(!value)];
@@ -155,7 +156,7 @@ export function createSource({root, text, changed, readOnly = false, format = 's
   // only underlines; a word changes only when the person picks a suggestion.
   const modes = {
     visual: [livePreview({resolveImage: imageURL, video}), EditorView.contentAttributes.of({'aria-label': 'Note content'})],
-    source: [syntaxHighlighting(markdownColors), EditorView.contentAttributes.of({'aria-label': 'Markdown content'})],
+    source: [syntaxHighlighting(markdownColors), EditorView.contentAttributes.of({'aria-label': artifact ? 'HTML content' : 'Markdown content'})],
   };
   const modeOf = value => (value === 'visual' ? modes.visual : modes.source);
   const notes = annotations({openThread});
@@ -187,7 +188,7 @@ export function createSource({root, text, changed, readOnly = false, format = 's
         editable.of(editing(readOnly)),
         // The language is part of the editor from the start, so Visual's
         // first paint is already formatted.
-        livePreviewMarkdown(),
+        artifact ? html() : livePreviewMarkdown(),
         mode.of(modeOf(current)),
         // Whether the text is a private draft outlives mode changes.
         privateVideos({privateDraft, host: videoHost}),
@@ -253,7 +254,7 @@ export function createSource({root, text, changed, readOnly = false, format = 's
       ],
     }),
   });
-  if (toolbar) bar = createToolbar({host: toolbar, view, history, insertMedia, commentSelection, openNoteLink});
+  if (toolbar && !artifact) bar = createToolbar({host: toolbar, view, history, insertMedia, commentSelection, openNoteLink});
   return {
     view,
     get format() {

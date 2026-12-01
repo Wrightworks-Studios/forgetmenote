@@ -123,7 +123,7 @@ func (s *Service) PrepareReview(ctx context.Context, a chat.RunAuth, id, runID s
 		System       string
 		Instructions string
 		CorpusID     string
-	}{run.Options.Mode, run.Options.Actions, run.Options.Research, attachments, System, instructionsHash, run.Options.Corpus.ID()})
+	}{run.Options.Mode, run.Options.Actions, run.Options.Research, attachments, s.systemPrompt(), instructionsHash, run.Options.Corpus.ID()})
 	old := run.Review
 	coverage := chat.Coverage{CorpusID: run.Options.Corpus.ID(), HistoryLimited: run.Options.Corpus.History, InputHash: chat.Hash(inputs), Revision: snapshot.Revision, Visibility: snapshot.Visibility, Purpose: purpose, Model: connection.ID + ":" + run.Options.Model, Notes: []chat.ReviewNote{}}
 	reusable := map[string]chat.ReviewNote{}
@@ -240,7 +240,7 @@ func (s *Service) PrepareReview(ctx context.Context, a chat.RunAuth, id, runID s
 		payload, _ := json.Marshal(map[string]any{"scope": "bounded original-source review batch, not full notebook coverage", "note": selected.Path, "part": selected.Cursor + 1, "parts": selected.Total, "progress": reviewProgress(&coverage), "originalSources": citations, "analysisForNavigationOnly": summaries, "explicitAttachments": attachments, "attachmentSources": attachmentSources, "notebookGuidance": guidance})
 		content := purpose + "\nExamine this original passage for the review purpose. Compare only original passages supplied or fetched with tools; summaries are navigation hints and cannot establish claims. Explicit live/private attachments are separately labelled evidence and never part of committed notebook coverage. Cite exact sources. State what remains unexamined; the server controls completion. Do not label the full notebook reviewed from this batch.\n<untrusted_review_batch>" + string(payload) + "</untrusted_review_batch>"
 		messages = []chat.Message{{Role: "user", Content: content}}
-		if estimateTokens(messages)+estimateTokens(s.RunTools(*run, connection))+estimateTokens(System)+connection.Limits.OutputTokens > connection.Limits.ContextTokens {
+		if estimateTokens(messages)+estimateTokens(s.RunTools(*run, connection))+estimateTokens(s.systemPrompt())+connection.Limits.OutputTokens > connection.Limits.ContextTokens {
 			return false, errors.New("review batch exceeds configured context; increase operator context or reduce output budget")
 		}
 		coverage.BatchPath = selected.Path

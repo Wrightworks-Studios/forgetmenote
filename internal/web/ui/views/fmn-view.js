@@ -5,15 +5,21 @@
 (() => {
   const pending = new Map();
   const framed = parent !== window;
-  let next = 0, height = 0;
-  const send = message => parent.postMessage({fmn: 1, ...message}, '*');
-  addEventListener('message', event => {
-    const data = event.data;
-    if (event.source !== parent || !data || data.fmn !== 1 || !pending.has(data.id)) return;
+  const artifact = document.currentScript.hasAttribute('data-artifact');
+  const channel = artifact && framed ? new MessageChannel() : null;
+  let next = 0,
+    height = 0;
+  const send = message =>
+    channel ? channel.port1.postMessage(message) : parent.postMessage({fmn: 1, ...message}, '*');
+  function receive(data) {
+    if (!data || !pending.has(data.id)) return;
     const {resolve, reject} = pending.get(data.id);
     pending.delete(data.id);
     if (data.ok) resolve(data.result);
     else reject(new Error(String(data.error || 'The view call failed')));
+  }
+  addEventListener('message', event => {
+    if (!channel && event.source === parent && event.data?.fmn === 1) receive(event.data);
   });
   function call(name, args) {
     if (!framed) return Promise.reject(new Error('Open this view in its note to read notebook data.'));
@@ -27,11 +33,69 @@
     const measured = Math.ceil(document.documentElement.getBoundingClientRect().height);
     if (framed && measured !== height) send({resize: (height = measured)});
   }
-  if (framed) send({hello: true});
-  new ResizeObserver(report).observe(document.documentElement);
-  addEventListener('load', report);
+  if (channel) {
+    parent.postMessage({artifactHello: true}, '*', [channel.port2]);
+    const slots = () => [...document.querySelectorAll('fmn-embed[src]')].slice(0, 24);
+    let last = '',
+      queued = false;
+    function update() {
+      queued = false;
+      const boxes = slots().map(el => {
+        const r = el.getBoundingClientRect();
+        return r.width && r.height ? [r.x, r.y, r.width, r.height] : null;
+      });
+      const layout = {
+        height: Math.ceil(document.documentElement.getBoundingClientRect().height),
+        boxes
+      };
+      const key = JSON.stringify(layout);
+      if (key !== last) {
+        last = key;
+        send(layout);
+      }
+    }
+    function queue() {
+      if (!queued) {
+        queued = true;
+        requestAnimationFrame(update);
+      }
+    }
+    channel.port1.onmessage = ({data}) => {
+      if (Number.isInteger(data?.slot) && Number.isFinite(data.height)) {
+        const el = slots()[data.slot];
+        if (el) el.style.height = Math.min(4000, Math.max(48, data.height)) + 'px';
+        queue();
+      } else receive(data);
+    };
+    addEventListener('DOMContentLoaded', () => {
+      for (const el of slots()) {
+        el.style.display = 'block';
+        el.style.minHeight = '80px';
+      }
+      new ResizeObserver(queue).observe(document.documentElement);
+      queue();
+    });
+    addEventListener('scroll', queue, true);
+    addEventListener('resize', queue);
+    document.addEventListener('click', event => {
+      const a = event.target.closest?.('a[href]');
+      if (!a || a.getAttribute('href').startsWith('#')) return;
+      event.preventDefault();
+      if (event.isTrusted) call('note.open', {href: a.getAttribute('href')}).catch(() => {});
+    });
+  } else if (framed) send({hello: true});
+  if (!channel) new ResizeObserver(report).observe(document.documentElement);
+  if (!channel) addEventListener('load', report);
   Object.defineProperty(window, 'fmn', {
     value: Object.freeze({
+      ...(artifact
+        ? {
+            filters: () => call('artifact.filters', {}),
+            data: Object.freeze({
+              read: (name, filters = {}) => call('data.read', {name, filters})
+            })
+          }
+        : {}),
       notes: Object.freeze({
         list: (folder = '') => call('notes.list', {folder}),
         read: path => call('notes.read', {path}),

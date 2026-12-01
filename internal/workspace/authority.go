@@ -148,7 +148,7 @@ func ValidateNotebookSnapshot(ctx context.Context, snapshot NotebookSnapshot) er
 			case strings.HasPrefix(p, "comments/"):
 			case strings.HasPrefix(p, "assets/"):
 				return ErrForbidden
-			case strings.HasSuffix(p, ".md"):
+			case IsNote(p):
 				return invalidInput(fmt.Sprintf("unsupported hidden notebook file: %s", p))
 			}
 			return invalidInput(fmt.Sprintf("unsupported notebook file: %s", p))
@@ -159,14 +159,14 @@ func ValidateNotebookSnapshot(ctx context.Context, snapshot NotebookSnapshot) er
 			if json.Unmarshal(b, &comments) != nil {
 				return invalidInput("invalid notebook discussion metadata")
 			}
-		case strings.HasSuffix(p, ".md") && !strings.HasPrefix(p, "assets/"):
+		case IsNote(p) && !strings.HasPrefix(p, "assets/"):
 			if !utf8.Valid(b) || bytes.IndexByte(b, 0) >= 0 {
 				return invalidInput(fmt.Sprintf("note must be UTF-8: %s", p))
 			}
-			if _, err := ParseMetadata(b); err != nil {
+			if _, err := DocumentMetadata(p, b); err != nil {
 				return fmt.Errorf("invalid metadata in %s: %w", p, err)
 			}
-			id, err := NoteID(b)
+			id, err := documentID(p, b)
 			if err != nil {
 				return fmt.Errorf("invalid identity in %s: %w", p, err)
 			}

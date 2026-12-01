@@ -94,3 +94,37 @@ func TestArchivedTextParticipatesInSemanticIndex(t *testing.T) {
 		t.Fatal("archived text missing from semantic search", results, err)
 	}
 }
+
+func TestArtifactEmbedsAreBacklinksAndCodeIsNotAPassage(t *testing.T) {
+	e, _ := indexFixture(t)
+	ctx := t.Context()
+	for p, source := range map[string]string{"trend.html": "<title>Trend</title><p>Actual series</p><script>const internalQuery=42</script>", "today.html": `<fmn-embed src="trend.html"></fmn-embed>`, "week.html": `<fmn-embed filters='{"days":7}' src="trend.html"></fmn-embed>`} {
+		if _, err := e.Store.Save(ctx, p, []byte(source), "", "owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := e.Evidence(ctx, "trend.html")
+	if err != nil || len(result.Backlinks) != 2 {
+		t.Fatalf("backlinks: %+v %v", result, err)
+	}
+	snap, err := e.Store.Snapshot(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts, err := Split(snap, Config{PassageRunes: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range parts {
+		if p.Path == "trend.html" {
+			if strings.Contains(p.Text, "internalQuery") {
+				t.Fatal(p)
+			}
+			found = found || strings.Contains(p.Text, "Actual series")
+		}
+	}
+	if !found {
+		t.Fatal("missing visible chart text")
+	}
+}

@@ -680,12 +680,13 @@ func jsonString(value string, html bool) []byte {
 type purgeFileKind int
 
 const (
-	purgeBytes        purgeFileKind = iota
-	purgeNoteFile                   // a note, whose fmn-id is its identity
-	purgeTrashIndex                 // the Trash index
-	purgeTrashArchive               // a Trash archive
-	purgeLocks                      // the lock policy
-	purgeComments                   // a note's discussion
+	purgeBytes    purgeFileKind = iota
+	purgeNoteFile               // a note, whose fmn-id is its identity
+	purgeArtifactFile
+	purgeTrashIndex   // the Trash index
+	purgeTrashArchive // a Trash archive
+	purgeLocks        // the lock policy
+	purgeComments     // a note's discussion
 )
 
 func purgeKindOf(path string) purgeFileKind {
@@ -698,6 +699,8 @@ func purgeKindOf(path string) purgeFileKind {
 		return purgeLocks
 	case strings.HasPrefix(path, "comments/") && strings.HasSuffix(path, ".json"):
 		return purgeComments
+	case IsArtifact(path):
+		return purgeArtifactFile
 	case strings.HasSuffix(path, ".md"):
 		return purgeNoteFile
 	}
@@ -789,9 +792,13 @@ func (s *Store) redactFile(m purgeMatcher, kind purgeFileKind, content []byte) (
 	case m.holds(redacted):
 		return redacted, redactReforms
 	}
-	if kind == purgeNoteFile {
-		if id, err := NoteID(content); err == nil {
-			if again, err := NoteID(redacted); err != nil || again != id {
+	if kind == purgeNoteFile || kind == purgeArtifactFile {
+		p := "note.md"
+		if kind == purgeArtifactFile {
+			p = "note.html"
+		}
+		if id, err := documentID(p, content); err == nil {
+			if again, err := documentID(p, redacted); err != nil || again != id {
 				return redacted, redactIdentity
 			}
 		}
@@ -1210,7 +1217,7 @@ func (s *Store) sharedElsewhere(ctx context.Context, list []PurgeOccurrence, blo
 func (s *Store) readHeadText(ctx context.Context, h *purgeHistory, fn func([]byte)) error {
 	var blobs []gitobj.ID
 	for _, f := range h.files {
-		if strings.HasSuffix(f.Path, ".md") || strings.HasSuffix(f.Path, ".json") {
+		if IsNote(f.Path) || strings.HasSuffix(f.Path, ".json") {
 			blobs = append(blobs, f.Blob)
 		}
 	}
@@ -1235,7 +1242,7 @@ func (s *Store) planNote(ctx context.Context, w *purgeWork, h *purgeHistory, ent
 	at := h.pathsOver(entry)
 	discussions := map[string]string{} // each of the note's paths' comment path
 	for p := range notePaths {
-		if strings.HasSuffix(p, ".md") {
+		if IsNote(p) {
 			discussions[p] = commentPath(p)
 		}
 	}
@@ -1424,7 +1431,7 @@ func (s *Store) linkingVersions(ctx context.Context, h *purgeHistory, paths []st
 		return nil, err
 	}
 	notes := func(u purgeUse) bool {
-		return !drop[u.entry] && u.mode != gitobj.ModeGitlink && strings.HasSuffix(u.path, ".md")
+		return !drop[u.entry] && u.mode != gitobj.ModeGitlink && IsNote(u.path)
 	}
 	var blobs []gitobj.ID
 	seen := map[gitobj.ID]bool{}
@@ -1536,13 +1543,17 @@ func (s *Store) planVersions(ctx context.Context, w *purgeWork, h *purgeHistory,
 			return nil, true, nil
 		}
 		placeholder := []byte(purgedText + "\n")
-		if strings.HasSuffix(f.Path, ".md") {
+		if IsNote(f.Path) {
 			raw, err := content()
 			if err != nil {
 				return nil, false, err
 			}
 			if id := NoteEntryID(f.Path, raw); id != "" {
-				placeholder = []byte("---\nfmn-id: " + id + "\n---\n\n" + purgedText + "\n")
+				if IsArtifact(f.Path) {
+					placeholder = []byte(`<meta name="fmn-id" content="` + id + `">` + purgedText)
+				} else {
+					placeholder = []byte("---\nfmn-id: " + id + "\n---\n\n" + purgedText + "\n")
+				}
 			}
 		}
 		return placeholder, true, nil

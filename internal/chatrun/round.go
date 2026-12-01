@@ -249,7 +249,7 @@ func (r *Runner) fit(ctx context.Context, run *chat.Run) (chatRoundRequest, erro
 	if err := r.bindPersonalConsent(run, memory); err != nil {
 		return chatRoundRequest{}, err
 	}
-	request := chat.Request{Model: run.Options.Model, System: System + memory, Messages: run.Messages, Tools: r.s.RunTools(*run, r.connection), MaxOutputTokens: r.connection.Limits.OutputTokens}
+	request := chat.Request{Model: run.Options.Model, System: r.s.systemPrompt() + memory, Messages: run.Messages, Tools: r.s.RunTools(*run, r.connection), MaxOutputTokens: r.connection.Limits.OutputTokens}
 	fitted, fit, err := FitRound(ctx, *run, request, r.connection, provider.EstimateRequest)
 	r.lastFit = fit
 	return chatRoundRequest{provider: provider, request: fitted, fit: fit}, err

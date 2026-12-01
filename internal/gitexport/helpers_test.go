@@ -34,8 +34,8 @@ func declaredID(path string, content []byte) string {
 }
 
 // noteID refuses an fmn-id line that is not 32 lowercase hex characters.
-func noteID(content []byte) (string, error) {
-	if id := declaredID("x.md", content); id != "" {
+func noteID(path string, content []byte) (string, error) {
+	if id := declaredID(path, content); id != "" {
 		return id, nil
 	}
 	if strings.HasPrefix(string(content), "---\n") && strings.Contains(string(content), "\nfmn-id:") {
@@ -64,7 +64,7 @@ func allowed(p string) bool {
 }
 
 func testLimits(t testing.TB) Limits {
-	return Limits{Allowed: allowed, NoteID: noteID, Staging: t.TempDir()}
+	return Limits{Allowed: allowed, IsNote: func(p string) bool { return strings.HasSuffix(p, ".md") }, NoteID: noteID, Staging: t.TempDir()}
 }
 
 type env struct {

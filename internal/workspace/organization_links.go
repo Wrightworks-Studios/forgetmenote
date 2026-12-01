@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/url"
 	"path"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -21,27 +22,37 @@ import (
 // resolve may be left out of the result instead of failing it.
 func organizationLinkTargets(content []byte, note, from, to string, ignore func(href string) bool) ([]string, error) {
 	result := []string{}
-	tree := goldmark.DefaultParser().Parse(text.NewReader(MarkdownBody(content)))
-	err := ast.Walk(tree, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
+	var hrefs []string
+	if IsArtifact(note) {
+		hrefs = ArtifactLinks(content)
+	} else {
+		tree := goldmark.DefaultParser().Parse(text.NewReader(MarkdownBody(content)))
+		ast.Walk(tree, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+			if entering {
+				var raw []byte
+				switch n := node.(type) {
+				case *ast.Link:
+					raw = n.Destination
+				case *ast.Image:
+					raw = n.Destination
+				default:
+					return ast.WalkContinue, nil
+				}
+				hrefs = append(hrefs, html.UnescapeString(string(util.UnescapePunctuations(raw))))
+			}
 			return ast.WalkContinue, nil
-		}
-		var raw []byte
-		switch n := node.(type) {
-		case *ast.Link:
-			raw = n.Destination
-		case *ast.Image:
-			raw = n.Destination
-		default:
-			return ast.WalkContinue, nil
-		}
-		href := html.UnescapeString(string(util.UnescapePunctuations(raw)))
+		})
+	}
+	for _, href := range hrefs {
 		u, e := url.Parse(href)
 		if e != nil {
 			if ignore != nil && ignore(href) {
-				return ast.WalkContinue, nil
+				continue
 			}
-			return ast.WalkStop, errors.New("unresolved Markdown destination")
+			if IsArtifact(note) {
+				return nil, errors.New("unresolved HTML destination")
+			}
+			return nil, errors.New("unresolved Markdown destination")
 		}
 		if !u.IsAbs() && u.Host == "" && u.Opaque == "" && u.Path != "" {
 			target := path.Clean(path.Join(path.Dir(note), u.Path))
@@ -55,9 +66,8 @@ func organizationLinkTargets(content []byte, note, from, to string, ignore func(
 			u.RawPath = ""
 		}
 		result = append(result, u.String())
-		return ast.WalkContinue, nil
-	})
-	return result, err
+	}
+	return result, nil
 }
 func verifyOrganizationLinks(before, after []byte, oldNote, newNote, from, to string) error {
 	return verifyLinkTargets(before, after, oldNote, newNote, from, to, nil)
@@ -84,4 +94,18 @@ func verifyLinkTargets(before, after []byte, oldNote, newNote, from, to string, 
 		}
 	}
 	return nil
+}
+
+// Markdown retains its conservative fragment check. In HTML only a link being
+// redirected can lose its fragment, irrespective of CSS and other anchors.
+func organizationFragmentBacklink(content []byte, note, from, to string) bool {
+	if !IsArtifact(note) {
+		return bytes.Contains(content, []byte("#"))
+	}
+	for _, href := range ArtifactLinks(content) {
+		if strings.Contains(href, "#") && movedHref(href, note, note, from, to) != href {
+			return true
+		}
+	}
+	return false
 }

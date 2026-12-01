@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### HTML artifact notes
+
+Create a complete HTML note, edit its source, and share a normal notebook link. A dashboard can embed the same chart as another dashboard, read notes and load declared datasets with the viewer’s connection grants on open and on Refresh. The companion and notebook chat include guidance for finding and reusing existing charts. See [HTML artifacts and example dashboards](docs/artifacts.md).
+
 ### Storage v2
 
 For people and agents:

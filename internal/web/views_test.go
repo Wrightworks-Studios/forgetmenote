@@ -39,7 +39,7 @@ func requireViewDocument(t *testing.T, w *httptest.ResponseRecorder, source stri
 		}
 	}
 	body := w.Body.String()
-	bridge := strings.Index(body, `<script src="/static/views/fmn-view.js"></script>`)
+	bridge := strings.Index(body, `<script src="/static/views/fmn-view.js"`)
 	if bridge < 0 || !strings.Contains(body[bridge:], source) {
 		t.Fatalf("view document must load the bridge before the block %q:\n%s", source, body)
 	}
@@ -97,5 +97,19 @@ func TestViewPreviewServesADraftBlockInTheSameSandbox(t *testing.T) {
 	app.ServeHTTP(w, r)
 	if w.Code != 403 || strings.Contains(w.Body.String(), "Draft") {
 		t.Fatalf("cross-origin preview: %d", w.Code)
+	}
+}
+
+func TestHTMLArtifactRunsInIsolatedView(t *testing.T) {
+	app, store := fixture(t)
+	const source = "<!doctype html><html><head><title>Delivery</title></head><body><p>Chart</p></body></html>"
+	note, err := store.Save(context.Background(), "charts/report.html", []byte(source), "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/view?path=charts%2Freport.html&revision=" + note.Revision
+	requireViewDocument(t, viewCall(app, "GET", path, "", testToken), "<p>Chart</p>")
+	if w := viewCall(app, "GET", path, "", ""); w.Code != 401 {
+		t.Fatalf("anonymous artifact: %d", w.Code)
 	}
 }

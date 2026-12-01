@@ -60,10 +60,13 @@ func (r *Renderer) Render(content string) string {
 	return r.sanitizer.Sanitize(b.String())
 }
 func (r *Renderer) Output(d workspace.Document) NoteOutput {
-	m, err := workspace.ParseMetadata(d.Content)
+	m, err := workspace.DocumentMetadata(d.Path, d.Content)
 	message := ""
 	if err != nil {
 		message = err.Error()
+	}
+	if workspace.IsArtifact(d.Path) {
+		return NoteOutput{Title: m.Title, Path: d.Path, Content: string(d.Content), Revision: d.Revision, Version: d.Version, Metadata: m, MetadataError: message}
 	}
 	title, _ := workspace.NoteSummary(d.Content)
 	if m.Title != "" {

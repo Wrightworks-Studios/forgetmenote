@@ -46,7 +46,8 @@ type Limits struct {
 	Allowed func(path string) bool
 	// NoteID returns the fmn-id a note declares, "" for none, or an error
 	// for a malformed one. Required.
-	NoteID func(content []byte) (string, error)
+	IsNote func(path string) bool
+	NoteID func(path string, content []byte) (string, error)
 	// Staging is the private directory the upload is unbundled in; empty
 	// is the system's temporary directory.
 	Staging string
@@ -97,8 +98,8 @@ var revision = regexp.MustCompile(`^[a-f0-9]{40}$`)
 // the bundle. An import that fails while storing leaves the commits stored so
 // far; the caller deletes the notebook.
 func ImportBundle(ctx context.Context, nb *notestore.Notebook, r io.Reader, l Limits) (notestore.Head, error) {
-	if l.Allowed == nil || l.NoteID == nil {
-		return notestore.Head{}, errors.New("gitexport: a bundle import needs Limits.Allowed and Limits.NoteID")
+	if l.Allowed == nil || l.IsNote == nil || l.NoteID == nil {
+		return notestore.Head{}, errors.New("gitexport: a bundle import needs Limits.Allowed, Limits.IsNote and Limits.NoteID")
 	}
 	if l.BundleBytes <= 0 {
 		l.BundleBytes = int64(capacity.BundleBytes.Limit())
@@ -237,7 +238,7 @@ func checkBundle(ctx context.Context, staging string, input io.Reader, l Limits)
 		if !l.Allowed(name) {
 			return "", fmt.Errorf("%w: unsupported notebook file: %s", ErrBundle, name)
 		}
-		if strings.HasSuffix(name, ".md") && name != "AGENTS.md" {
+		if l.IsNote(name) && name != "AGENTS.md" {
 			id, err := gitobj.ParseID(fields[2])
 			if err != nil {
 				return "", fmt.Errorf("%w: invalid Git objects", ErrBundle)
@@ -257,7 +258,7 @@ func checkBundle(ctx context.Context, staging string, input io.Reader, l Limits)
 			if err != nil {
 				return "", checkFailed(ctx, fmt.Errorf("%w: Git validation failed", ErrBundle))
 			}
-			id, err := l.NoteID(content)
+			id, err := l.NoteID(notePaths[i], content)
 			if err != nil {
 				return "", fmt.Errorf("%w: invalid fmn-id in %s", ErrBundle, notePaths[i])
 			}

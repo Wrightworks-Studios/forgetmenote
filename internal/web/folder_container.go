@@ -51,7 +51,7 @@ func moveFolderContainer(ctx context.Context, store *workspace.Store, folder, co
 	}
 	edits := []workspace.NoteEdit{}
 	for _, file := range snapshot.Files {
-		if !strings.HasPrefix(file.Path, folder+"/") || !strings.HasSuffix(file.Path, ".md") {
+		if !strings.HasPrefix(file.Path, folder+"/") || !workspace.IsNote(file.Path) {
 			continue
 		}
 		if file.Metadata.ContainerError != "" {
@@ -60,7 +60,7 @@ func moveFolderContainer(ctx context.Context, store *workspace.Store, folder, co
 		if file.Metadata.Container == container {
 			continue
 		}
-		content, err := workspace.WithContainer([]byte(file.Content), container)
+		content, err := workspace.WithDocumentContainer(file.Path, []byte(file.Content), container)
 		if err != nil {
 			return folderContainerResult{}, fmt.Errorf("%s: %w", file.Path, err)
 		}

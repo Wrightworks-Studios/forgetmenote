@@ -1,3 +1,4 @@
+import {isNote} from './artifact-path.mjs';
 import {request,notebookPath} from './request.mjs';
 
 // A fenced `view` block in a note runs as an interactive page in a sandboxed
@@ -26,25 +27,25 @@ function element(tag,props={},children=[]) {
   node.append(...children);
   return node;
 }
-const notePath=path=>typeof path==='string' && path.endsWith('.md') && !path.startsWith('/') && !path.split('/').includes('..');
+const notePath=path=>isNote(path) && !path.startsWith('/') && !path.split('/').includes('..');
 const summary=entry=>({path:entry.path,title:entry.title || '',excerpt:entry.excerpt || '',kind:entry.metadata?.kind || '',status:entry.metadata?.status || '',tags:[...(entry.metadata?.tags || [])]});
 
-async function answer(state,name,args) {
+export async function answerView(state,name,args) {
   const base=notebookPath(state.project);
   if(name==='notes.list') {
     const folder=String(args?.folder ?? '').replace(/^\/+|\/+$/g,'');
     const entries=await request(base+'/api/notes');
-    return entries.filter(entry=>entry.path.endsWith('.md') && (!folder || entry.path.startsWith(folder+'/'))).map(summary);
+    return entries.filter(entry=>isNote(entry.path) && (!folder || entry.path.startsWith(folder+'/'))).map(summary);
   }
   if(name==='notes.read') {
-    if(!notePath(args?.path))throw Error('A note path ending in .md is required');
+    if(!notePath(args?.path))throw Error('Choose a notebook note path.');
     const note=await request(base+'/api/note?path='+encodeURIComponent(args.path));
     return {path:note.path,title:note.title,content:note.content,revision:note.revision};
   }
   if(name==='notes.search') {
     const query=String(args?.query ?? '').trim().slice(0,200);
     if(!query)return [];
-    return (await request(base+'/api/notes?q='+encodeURIComponent(query))).filter(entry=>entry.path.endsWith('.md')).map(summary);
+    return (await request(base+'/api/notes?q='+encodeURIComponent(query))).filter(entry=>isNote(entry.path)).map(summary);
   }
   if(name==='view.theme')return {scheme:document.documentElement.dataset.theme==='dark'?'dark':'light'};
   throw Error('Unknown view call: '+name);
@@ -52,7 +53,7 @@ async function answer(state,name,args) {
 
 window.addEventListener('message',event=>{
   const state=event.source && frames.get(event.source),data=event.data;
-  if(!state || !data || data.fmn!==1)return;
+  if(!state?.frame.isConnected || !data || data.fmn!==1)return;
   // A second document in the same frame is not the view this page started.
   if(data.hello) {
     if(state.started)stop(state,'This view left its page and was stopped.');
@@ -69,7 +70,7 @@ window.addEventListener('message',event=>{
   const now=Date.now();
   if(now-state.windowStart>budgetWindow){state.windowStart=now;state.calls=0;}
   if(++state.calls>budget)return reply({ok:false,error:'Too many calls; wait a minute and try again.'});
-  answer(state,data.call,data.args).then(result=>{if(!state.stopped)reply({ok:true,result});},error=>{if(!state.stopped)reply({ok:false,error:error.message || 'The view call failed'});});
+  answerView(state,data.call,data.args).then(result=>{if(!state.stopped)reply({ok:true,result});},error=>{if(!state.stopped)reply({ok:false,error:error.message || 'The view call failed'});});
 });
 
 function stop(state,message) {

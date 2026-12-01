@@ -67,8 +67,8 @@ func (m MutationScope) Validate() error {
 	return nil
 }
 
-func (m MutationScope) checkContent(content []byte) error {
-	metadata, err := ParseMetadata(content)
+func (m MutationScope) checkContent(path string, content []byte) error {
+	metadata, err := DocumentMetadata(path, content)
 	if err != nil || m.Content.Tier(metadata) < 0 {
 		return ErrForbidden
 	}

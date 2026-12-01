@@ -650,7 +650,7 @@ func matches(file workspace.SnapshotFile, query SearchQuery) bool {
 	if query.Path != "" && !strings.HasPrefix(file.Path, query.Path) {
 		return false
 	}
-	if query.Literal != "" && !strings.Contains(strings.ToLower(file.Path+"\n"+workspace.SearchableText(file.Content)), strings.ToLower(query.Literal)) {
+	if query.Literal != "" && !strings.Contains(strings.ToLower(file.Path+"\n"+workspace.SearchableNoteText(file.Path, file.Content)), strings.ToLower(query.Literal)) {
 		return false
 	}
 	if query.Status != "" && !strings.EqualFold(query.Status, file.Metadata.Status) {

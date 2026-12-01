@@ -130,7 +130,7 @@ func (s *Store) validateTrash(index TrashIndex) error {
 	seen := map[string]bool{}
 	for _, r := range index.Records {
 		id, e := hex.DecodeString(r.ID)
-		if e != nil || len(id) != 16 || seen[r.ID] || r.Path != "Trash/"+r.ID+".md" || IsTrash(r.OriginalPath) || r.OriginalPath == "AGENTS.md" || !strings.HasSuffix(r.OriginalPath, ".md") {
+		if e != nil || len(id) != 16 || seen[r.ID] || r.Path != "Trash/"+r.ID+noteExtension(r.OriginalPath) || IsTrash(r.OriginalPath) || r.OriginalPath == "AGENTS.md" || !IsNote(r.OriginalPath) {
 			return invalidInput("invalid Trash entry")
 		}
 		if _, e = s.resolve(r.OriginalPath, false); e != nil {

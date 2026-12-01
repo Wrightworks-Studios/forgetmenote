@@ -75,7 +75,10 @@ func (s *Links) candidates(ctx context.Context, store *workspace.Store) (linkInd
 			}
 			ref.Note = file.Path
 			ref.Label = link.Label
-			ref.Title, _ = workspace.NoteSummary([]byte(file.Content))
+			ref.Title = file.Metadata.Title
+			if ref.Title == "" {
+				ref.Title, _ = workspace.NoteSummary([]byte(file.Content))
+			}
 			next.refs = append(next.refs, ref)
 		}
 		if !next.complete {
@@ -146,7 +149,7 @@ func (s *Links) Resolve(ctx context.Context, actor string, in Target) (Target, e
 	if _, err = s.access(ctx, actor, in.Project, "read"); err != nil {
 		return Target{}, workspace.ErrForbidden
 	}
-	metadata, err := workspace.ParseMetadata(doc.Content)
+	metadata, err := workspace.DocumentMetadata(doc.Path, doc.Content)
 	if err != nil && in.NoteID != "" {
 		return Target{}, err
 	}
@@ -157,8 +160,12 @@ func (s *Links) Resolve(ctx context.Context, actor string, in Target) (Target, e
 	if in.Heading != "" && !knowledge.HasHeading(doc.Content, in.Heading) {
 		return Target{}, ErrHeading
 	}
-	in.Title, _ = workspace.NoteSummary(doc.Content)
-	in.Headings = knowledge.HeadingAnchors(doc.Content)
+	if workspace.IsArtifact(doc.Path) {
+		in.Title = metadata.Title
+	} else {
+		in.Title, _ = workspace.NoteSummary(doc.Content)
+		in.Headings = knowledge.HeadingAnchors(doc.Content)
+	}
 	for _, p := range s.projects(ctx, actor) {
 		if p.ID == in.Project {
 			in.Notebook = p.Name
@@ -191,7 +198,7 @@ func (s *Links) Targets(ctx context.Context, actor, target, query string) ([]Tar
 	q := strings.ToLower(query)
 	out := []Target{}
 	for _, e := range entries {
-		if !strings.HasSuffix(e.Path, ".md") || e.Path == "AGENTS.md" || workspace.IsTrash(e.Path) || !strings.Contains(strings.ToLower(e.Path+" "+e.Title), q) {
+		if !workspace.IsNote(e.Path) || e.Path == "AGENTS.md" || workspace.IsTrash(e.Path) || !strings.Contains(strings.ToLower(e.Path+" "+e.Title), q) {
 			continue
 		}
 		id := ""
@@ -226,7 +233,8 @@ func (s *Links) Evidence(ctx context.Context, actor, project, path string, repos
 	if err != nil {
 		return result, err
 	}
-	id, _ := workspace.NoteID(current.Content)
+	metadata, _ := workspace.DocumentMetadata(current.Path, current.Content)
+	id := metadata.ID
 	for i, original := range result.Sources {
 		if repositories != nil && original.External {
 			if source, sha, p := repositories.Citation(project, original.URL); source != "" {
