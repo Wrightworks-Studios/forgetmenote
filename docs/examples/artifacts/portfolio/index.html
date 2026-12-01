@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Portfolio desk</title>
+    <meta name="description" content="A shared portfolio snapshot and a separately edited workboard." />
+    <style>
+      body {
+        margin: 0 auto;
+        padding: clamp(0.75rem, 3vw, 2rem);
+        font-family: var(--fmn-ui-font);
+      }
+      nav {
+        display: flex;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--fmn-border);
+        padding-bottom: 0.75rem;
+      }
+      nav button {
+        border: 0;
+        padding: 0.5rem 0.75rem;
+        color: inherit;
+        background: transparent;
+        cursor: pointer;
+      }
+      nav [aria-current='page'] {
+        color: var(--fmn-accent);
+        box-shadow: inset 0 -2px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Portfolio desk</h1>
+    <nav aria-label="Dashboard sections">
+      <button data-view="overview">Overview</button>
+      <button data-view="partners">Partners</button>
+      <button data-view="actions">Team actions</button>
+      <button data-view="sources">Sources</button>
+    </nav>
+    <section data-page="overview partners"><fmn-embed src="partners.html"></fmn-embed></section>
+    <section data-page="actions" hidden><fmn-embed src="workboard.html"></fmn-embed></section>
+    <section data-page="sources" hidden><fmn-embed src="publication.html"></fmn-embed></section>
+    <script>
+      function show({view}) {
+        const buttons = [...document.querySelectorAll('nav button')];
+        const selected = buttons.some((b) => b.dataset.view === view) ? view : 'overview';
+        for (const button of buttons) {
+          if (button.dataset.view === selected) button.setAttribute('aria-current', 'page');
+          else button.removeAttribute('aria-current');
+        }
+        for (const page of document.querySelectorAll('[data-page]'))
+          page.hidden = !page.dataset.page.split(' ').includes(selected);
+      }
+      for (const button of document.querySelectorAll('nav button'))
+        button.onclick = () => fmn.route.go(button.dataset.view);
+      document.addEventListener('fmn-routechange', (e) => show(e.detail));
+      fmn.route.current().then(show);
+    </script>
+  </body>
+</html>

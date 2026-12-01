@@ -33,6 +33,13 @@ const markdownColors = HighlightStyle.define([
   {tag: [tags.processingInstruction, tags.meta, tags.quote, tags.contentSeparator], color: 'var(--muted)'},
 ]);
 
+const htmlColors = HighlightStyle.define([
+  {tag: [tags.tagName, tags.keyword], color: 'var(--accent)'},
+  {tag: [tags.attributeName, tags.propertyName], color: 'var(--text)', fontWeight: '600'},
+  {tag: [tags.string, tags.number], color: 'var(--success)'},
+  {tag: [tags.comment, tags.angleBracket, tags.meta], color: 'var(--muted)'},
+]);
+
 // The changes of a CodeMirror change set, each applying to the text the one
 // before it left (right to left, so every position is an old position).
 export function textChanges(changes) {
@@ -156,7 +163,7 @@ export function createSource({root, text, changed, artifact = false, readOnly = 
   // only underlines; a word changes only when the person picks a suggestion.
   const modes = {
     visual: [livePreview({resolveImage: imageURL, video}), EditorView.contentAttributes.of({'aria-label': 'Note content'})],
-    source: [syntaxHighlighting(markdownColors), EditorView.contentAttributes.of({'aria-label': artifact ? 'HTML content' : 'Markdown content'})],
+    source: [syntaxHighlighting(artifact ? htmlColors : markdownColors), EditorView.contentAttributes.of({'aria-label': artifact ? 'HTML content' : 'Markdown content'})],
   };
   const modeOf = value => (value === 'visual' ? modes.visual : modes.source);
   const notes = annotations({openThread});

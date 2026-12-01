@@ -3,6 +3,7 @@ import {citationTarget} from './editor.mjs';
 import {isArtifact, isNote} from './artifact-path.mjs';
 import {answerView} from './view-frames.mjs';
 import {installShellFont, readerAppearance, readerFonts} from './artifact-appearance.mjs';
+import {sharedArtifactData} from './artifact-records.mjs';
 import {element} from './dom.mjs';
 
 function newTabLink(href, label) {
@@ -55,7 +56,7 @@ function draftPreview(root, source, privateDraft) {
 // One trusted layout document owns all the sandboxed frames in this artifact.
 // It can frame only this instance, independent of the surrounding reader's
 // video policy. An embedded chart and its parent cannot read each other's DOM.
-export function renderArtifact(root, {project, path, revision, source, noteURL, openNote, privateDraft = false}) {
+export function renderArtifact(root, {project, path, revision, source, noteURL, openNote, privateDraft = false, editable = false, standalone = false}) {
   if (!revision) {
     draftPreview(root, source, privateDraft);
     return;
@@ -78,9 +79,31 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
   let doc,
     top,
     appearance,
-    onScreen = false;
+    onScreen = false,
+    reviewing = false;
   const active = () => shell.isConnected && root.contains(shell);
   const visible = () => active() && onScreen && !document.hidden;
+  const validPart = value => typeof value === 'string' && /^[A-Za-z0-9_-]{0,80}$/.test(value);
+  function addressRoute() {
+    const url = new URL(location.href);
+    const view = url.searchParams.get('view') || '', item = url.searchParams.get('item') || '';
+    return {view:validPart(view) ? view : '', item:validPart(item) ? item : ''};
+  }
+  let route = standalone ? addressRoute() : {view:'',item:''};
+  function routeURL(base) {
+    const url = new URL(base,location.origin);
+    url.searchParams.set('artifact','1');
+    for(const [key,value] of Object.entries(route)) {
+      if(value)url.searchParams.set(key,value);else url.searchParams.delete(key);
+    }
+    return url;
+  }
+  function applyRoute(next) {
+    route = next;
+    if(!standalone)open.href = routeURL(noteURL);
+    for(const state of states)if(state.project===project)state.port?.postMessage({route});
+  }
+  const restoreRoute = () => applyRoute(addressRoute());
   function remove(state) {
     if (!state || !states.delete(state)) return;
     state.controller.abort();
@@ -89,7 +112,7 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
     for (const slot of state.slots) remove(slot.child);
     state.box.remove();
   }
-  function load(note, container, ancestors, filters, resize) {
+  function load(note, container, ancestors, filters, resize, writable = editable) {
     if (!active()) return;
     const key = note.project + '/' + note.path;
     if (ancestors.includes(key) || ancestors.length >= 5 || states.size >= 24)
@@ -116,12 +139,21 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
       filters,
       resize,
       slots: [],
+      bindings:new Map(),
+      writable,
       calls: 0,
       windowStart: Date.now(),
       controller: new AbortController()
     };
     const parsed = document.createElement('template');
     parsed.innerHTML = note.content;
+    for (const el of parsed.content.querySelectorAll('link[rel="fmn-data"][href][data-name]')) {
+      const name=el.getAttribute('data-name');
+      if (!name || state.bindings.has(name)) continue;
+      const ref=citationTarget(note.path,el.getAttribute('href'));
+      if(ref && !ref.external && (!ref.project || ref.project===note.project))
+        state.bindings.set(name,{project:note.project,path:ref.path,noteId:ref.noteId||'',revision:ref.revision||'',write:el.hasAttribute('data-write')});
+    }
     for (const el of [...parsed.content.querySelectorAll('fmn-embed[src]')].slice(0, 24)) {
       const slot = doc.createElement('section');
       Object.assign(slot.style, {
@@ -179,7 +211,8 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
             slot: index,
             height: height + (open?.offsetHeight || 0)
           });
-        }
+        },
+        state.writable && !ref.revision && resolved.project===project
       );
     } catch (error) {
       if (states.has(state)) slot.el.textContent = error.status === 403 ? 'Artifact unavailable.' : error.message;
@@ -205,6 +238,31 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
     }
   }
   async function call(state, name, args) {
+    if (name === 'route.current') return state.project===project ? route : {view:'',item:''};
+    if (name === 'route.go') {
+      if (state.project!==project || doc.activeElement!==state.frame || !navigator.userActivation.isActive || !validPart(args.view) || !validPart(args.item))
+        throw Error('Choose a dashboard section.');
+      if(args.view!==route.view || args.item!==route.item) {
+        applyRoute({view:args.view,item:args.item});
+        if(standalone)history.pushState(null,'',routeURL(location.href));
+      }
+      return route;
+    }
+    if (name === 'shared.read') return sharedArtifactData(state,state.bindings.get(args.name),args,false,state.writable);
+    if (name === 'shared.save') {
+      if (reviewing || doc.activeElement!==state.frame || !visible()) throw Error('Select the change to review it.');
+      reviewing = true;
+      try { return await sharedArtifactData(state,state.bindings.get(args.name),args,true,state.writable); }
+      finally { reviewing = false; }
+    }
+    if (name === 'file.download') {
+      if (doc.activeElement!==state.frame || !navigator.userActivation.isActive || !/^[a-z0-9_-]{1,80}\.(csv|json)$/i.test(args.name) ||
+          typeof args.text!=='string' || args.text.length>2*1024*1024) throw Error('Choose a CSV or JSON file to download.');
+      const url=URL.createObjectURL(new Blob([args.text],{type:'application/octet-stream'}));
+      const link=element('a',undefined,{href:url,download:args.name});
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      return true;
+    }
     if (name === 'artifact.filters') return state.filters;
     if (name === 'data.read') {
       if (!visible()) throw Error('Open this chart to refresh data.');
@@ -303,6 +361,7 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
       for (const state of states) state.port?.postMessage({appearance});
     };
     applyAppearance();
+    if(standalone)window.addEventListener("popstate",restoreRoute);
     installShellFont(doc).catch(() => {}); // The chrome can use its system sans fallback.
     const preferences = new MutationObserver(applyAppearance);
     preferences.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-reading-font', 'style']});
@@ -318,6 +377,7 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
     intersection.observe(shell);
     shell.contentWindow.addEventListener('pagehide', () => {
       window.removeEventListener('resize', applyAppearance);
+      window.removeEventListener('popstate',restoreRoute);
       preferences.disconnect();
       intersection.disconnect();
       observer.disconnect();
@@ -327,7 +387,7 @@ export function renderArtifact(root, {project, path, revision, source, noteURL, 
   refresh.onclick = reload;
   const bar = document.createElement('div');
   bar.className = 'note-view-bar';
-  const open = newTabLink(noteURL, 'Open in new tab');
+  const open = standalone ? element('a','Back to note',{href:noteURL}) : newTabLink(routeURL(noteURL), 'Open in new tab');
   open.className = 'button quiet';
   bar.append(refresh, status, open);
   root.replaceChildren(bar, shell);
