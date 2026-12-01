@@ -950,7 +950,7 @@ $("artifact-data").onclick=()=>{
   openArtifactDataset(noteEditor,()=>current===note && editing && current.editable);
 };
 const notebookLinks=initNotebookLinks({api,post,getProject:appState.notebook,getNote:appState.note,editor:noteEditor,notice});
-const knowledge=initKnowledge({api,post,openNotebook:openNotebookReference,openCode:ref=>repositories.file(ref.source,ref.revision,ref.path),getProject:appState.notebook,getUser:appState.account,getNote:appState.note,canEdit,canManage,openNote,archiveSource:url=>{sourceBrowser.open({url});},onSearchStatus:status=>search.setMeaningAvailable(!!status?.browserSearch),refresh:()=>refreshNotebook()});
+const knowledge=initKnowledge({api,post,renderArtifact,openNotebook:openNotebookReference,openCode:ref=>repositories.file(ref.source,ref.revision,ref.path),getProject:appState.notebook,getUser:appState.account,getNote:appState.note,canEdit,canManage,openNote,archiveSource:url=>{sourceBrowser.open({url});},onSearchStatus:status=>search.setMeaningAvailable(!!status?.browserSearch),refresh:()=>refreshNotebook()});
 const creation = initCreation({api,getProject:appState.notebook,getCollection:()=>collection,getFolder:()=>browsingFolder ?? current?.path.split("/").slice(0,-1).join("/") ?? "",canCreate:()=>canCreate() && !saving,canEdit,openSource:()=>sourceBrowser.open(),
  ready:()=>!saving && retainForNavigation(),chooseDraft:(path,active)=>draftRecovery.choose(path,active),install:installNewNote});
 // After a purge, what this page shows of the notebook is read again, so no

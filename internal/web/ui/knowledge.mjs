@@ -1,5 +1,4 @@
 import {isNote,isArtifact} from './artifact-path.mjs';
-import {renderArtifact} from './artifact-reader.mjs';
 import {closeSettingsPage} from './settings-pages.mjs';
 import {openDialog} from './overlay.mjs';
 import {feedback} from './feedback.mjs';
@@ -43,7 +42,7 @@ function historyResultDetail(hit) {
   const count=hit.occurrenceCount || hit.occurrences?.length || 1;
   return `${hit.path} · ${hit.revision.slice(0,7)} · ${new Date(hit.committedAt).toLocaleDateString()} · ${hit.current ? "Current version" : "Historical version"}${count>1 ? ` · ${count} recorded versions` : ""}`;
 }
-function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canManage, openNote, openNotebook, openCode, archiveSource, refresh, onSearchStatus }) {
+function initKnowledge({ api, post, getProject, getUser, getNote, canEdit, canManage, openNote, openNotebook, openCode, renderArtifact, archiveSource, refresh, onSearchStatus }) {
   const dialog = $("knowledge-dialog"), body = $("knowledge-body");
   let generation = 0, scope = "", account = "", indexStatus = null;
   let reviewRequest = 0;

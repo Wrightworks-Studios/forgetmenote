@@ -352,8 +352,9 @@ func TestMCPActionParityInventory(t *testing.T) {
 		"GET /api/locks": "note_locks", "POST /api/locks": "set_note_lock",
 		"GET /api/comments": "list_comments", "POST /api/comments": "add_comment", "POST /api/comments/resolve": "resolve_comment", "POST /api/comments/delete": "delete_comment",
 		"GET /api/browse": "browse_folder", "GET /api/notes": "search_notes", "GET /api/note": "read_note", "POST /api/note": "save_note", "GET /api/history": "note_history",
-		// A view runs only in the reader's browser; MCP clients read its source in the note.
-		"POST /api/view/data": "declared read-only artifact dataset", "GET /api/view": "interactive sandboxed view", "POST /api/view/preview": "interactive sandboxed view",
+		// A view runs in the browser. An MCP client can read its declaration and
+		// call the same granted data operation with its concrete arguments.
+		"POST /api/view/data": "call_data_operation", "GET /api/view": "interactive sandboxed view", "POST /api/view/preview": "interactive sandboxed view",
 		"POST /api/preview": "preview_markdown", "GET /api/status": "project_status", "POST /api/upload": "upload_attachment", "GET /api/backup": "export_project_backup",
 		"GET /api/knowledge/status": "knowledge_status", "GET /api/knowledge/snapshot": "read_project_changes", "GET /api/knowledge/changes": "read_project_changes",
 		"GET /api/knowledge/passages": "get_indexing_passages", "POST /api/knowledge/embeddings": "submit_embeddings", "POST /api/knowledge/search": "semantic_search", "POST /api/knowledge/hybrid-search": "hybrid_search", "POST /api/knowledge/config": "set_semantic_config",
