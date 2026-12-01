@@ -1,12 +1,22 @@
 package web
 
 import (
+	_ "embed"
 	"forgetmenote/internal/purgehttp"
 	"forgetmenote/internal/workspace"
 	"io"
 	"net/http"
 	"strconv"
 )
+
+// Include the bridge in the document itself. An opaque frame can run inline
+// scripts even when the browser blocks its requests for script resources.
+//
+//go:embed ui/views/fmn-view.js
+var viewBridge string
+
+//go:embed ui/views/artifact.css
+var artifactDefaults string
 
 // A view block runs in a frame whose document has an opaque origin: it cannot
 // read the app's cookies or storage, call its API, submit forms or reach the
@@ -25,7 +35,7 @@ func (s *Server) viewHeaders(w http.ResponseWriter) {
 func (s *Server) writeView(w http.ResponseWriter, source string) {
 	s.viewHeaders(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script src="/static/views/fmn-view.js"></script></head><body>`+"\n")
+	io.WriteString(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>`+viewBridge+`</script></head><body>`+"\n")
 	io.WriteString(w, source)
 	io.WriteString(w, "\n</body></html>\n")
 }
@@ -53,7 +63,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		at := workspace.HTMLHeadOffset(doc.Content)
 		w.Write(doc.Content[:at])
-		io.WriteString(w, `<script src="/static/views/fmn-view.js" data-artifact></script>`)
+		io.WriteString(w, `<style>`+artifactDefaults+`</style><script data-artifact>`+viewBridge+`</script>`)
 		w.Write(doc.Content[at:])
 		return
 	}

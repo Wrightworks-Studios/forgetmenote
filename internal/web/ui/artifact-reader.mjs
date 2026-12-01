@@ -2,6 +2,7 @@ import {post, request, notebookPath} from './request.mjs';
 import {citationTarget} from './editor.mjs';
 import {isArtifact, isNote} from './artifact-path.mjs';
 import {answerView} from './view-frames.mjs';
+import {installShellFont, readerAppearance, readerFonts} from './artifact-appearance.mjs';
 
 function targetFor(project, path, href) {
   const target = citationTarget(path, href);
@@ -62,13 +63,15 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
   status.setAttribute('role', 'status');
   const shell = document.createElement('iframe');
   shell.title = 'HTML artifact';
-  shell.className = 'note-view-frame';
+  shell.className = 'note-view-frame artifact-frame';
+  shell.style.colorScheme = getComputedStyle(root).colorScheme;
   shell.srcdoc =
     "<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'\"><title>HTML artifact</title><body></body>";
   const frames = new Map(),
     states = new Set();
   let doc,
     top,
+    appearance,
     onScreen = false;
   const active = () => shell.isConnected && root.contains(shell);
   const visible = () => active() && onScreen && !document.hidden;
@@ -97,6 +100,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       width: '100%',
       height: '80px'
     });
+    if (!ancestors.length) frame.style.minHeight = 'var(--fmn-viewport-height, 0px)';
     const state = {
       project: note.project,
       path: note.path,
@@ -155,6 +159,7 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       const open = doc.createElement('a');
       open.href = resolved.url;
       open.textContent = 'Open original';
+      open.style.color = 'var(--fmn-accent)';
       open.onclick = event => {
         event.preventDefault();
         openNote(ref).catch(error => {
@@ -233,11 +238,18 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
       return;
     }
     const port = (state.port = event.ports[0]);
+    port.postMessage({appearance});
+    readerFonts().then(fonts => {
+      if (active() && states.has(state)) port.postMessage({fonts});
+    });
     port.onmessage = async ({data}) => {
       if (!active() || !states.has(state) || !data) return;
       if (Number.isFinite(data.height)) {
         const h = Math.max(48, Math.min(4000, Math.ceil(data.height)));
-        state.frame.style.height = h + 'px';
+        // Keep a viewport-sized page responsive when the reader gets shorter.
+        // Its min-height already provides this space.
+        const floor = state === top ? parseFloat(appearance.tokens['viewport-height']) : 0;
+        state.frame.style.height = (h <= floor + 1 ? 48 : h) + 'px';
         state.resize?.(h);
         layout(state, data.boxes);
         return;
@@ -274,18 +286,45 @@ export function renderArtifact(root, {project, path, revision, source, openNote,
     if (!active()) return;
     doc = shell.contentDocument;
     doc.body.style.margin = '0';
+    const applyAppearance = () => {
+      const next = readerAppearance(root, bar);
+      if (JSON.stringify(next) === JSON.stringify(appearance)) return;
+      appearance = next;
+      const {tokens} = appearance;
+      shell.style.colorScheme = tokens['color-scheme'];
+      doc.documentElement.style.colorScheme = tokens['color-scheme'];
+      doc.body.style.backgroundColor = tokens.surface;
+      doc.body.style.color = tokens.text;
+      doc.body.style.font = '14px/1.5 ' + tokens['ui-font'];
+      doc.body.style.setProperty('--fmn-accent', tokens.accent);
+      if (tokens['viewport-height']) doc.body.style.setProperty('--fmn-viewport-height', tokens['viewport-height']);
+      for (const state of states) state.port?.postMessage({appearance});
+    };
+    applyAppearance();
+    installShellFont(doc).catch(() => {}); // The chrome can use its system sans fallback.
+    const preferences = new MutationObserver(applyAppearance);
+    preferences.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme', 'data-reading-font', 'style']});
+    preferences.observe(document.body, {attributes: true, attributeFilter: ['class', 'style']});
     shell.contentWindow.addEventListener('message', connect);
     const observer = new ResizeObserver(() => {
+      applyAppearance();
       shell.style.height = Math.max(60, doc.body.scrollHeight) + 'px';
     });
     observer.observe(doc.body);
+    observer.observe(bar);
+    window.addEventListener('resize', applyAppearance);
     intersection.observe(shell);
     shell.contentWindow.addEventListener('pagehide', () => {
+      window.removeEventListener('resize', applyAppearance);
+      preferences.disconnect();
       intersection.disconnect();
       observer.disconnect();
       remove(top);
     }, {once: true});
   };
   refresh.onclick = reload;
-  root.replaceChildren(refresh, status, shell);
+  const bar = document.createElement('div');
+  bar.className = 'note-view-bar';
+  bar.append(refresh, status);
+  root.replaceChildren(bar, shell);
 }

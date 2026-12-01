@@ -14,6 +14,27 @@
 
 Choose **New note → HTML artifact** to edit a complete HTML document. The browser keeps unsaved source on the device and can preview static text. Save the note and open Read to run its scripts in the same isolated environment used by Markdown view blocks. Inline styles, JavaScript and local drawing APIs work. Put a title and description in the document so colleagues and agents can find it. The editor supplies a stable `fmn-id` for new notes.
 
+### Match the reader’s appearance
+
+Plain HTML follows the current reader theme, reading font and text size, including in embedded charts. The display updates when a reader changes appearance. Your own CSS takes precedence over the defaults. You can give a dashboard its own layout and use these variables for the parts that should match the notebook.
+
+The main HTML note spans the available reader pane, including in Focus mode. Use ordinary responsive CSS for a dashboard grid or set a `max-width` on individual sections for comfortable reading. A map or canvas can use `min-height: var(--fmn-viewport-height, 100vh)` to fill the space beneath the reader controls. Embedded charts take the width their dashboard gives them.
+
+| Purpose | CSS variables |
+| --- | --- |
+| Page and reading surface | `--fmn-bg`, `--fmn-surface` |
+| Text, secondary labels, links and outlines | `--fmn-text`, `--fmn-muted`, `--fmn-accent`, `--fmn-border` |
+| Fonts and reading size | `--fmn-reading-font`, `--fmn-ui-font`, `--fmn-brand-font`, `--fmn-reading-size` |
+
+```css
+.chart-label { color: var(--fmn-muted); font-family: var(--fmn-ui-font); }
+.chart-bar { fill: var(--fmn-accent); }
+```
+
+Theme-specific artwork can select the root by its `data-fmn-theme` value (`light`, `dark` or `parchment`). CSS and SVG update automatically. Canvas charts can listen for `fmn-appearancechange` on `document` and read the current colors with `getComputedStyle` when they redraw.
+
+### Link notes and read datasets
+
 **Note link** and **Embed artifact** insert notebook links, including stable identities when available. Relative note paths also work. An embed's optional `filters` JSON supplies values to its chart. A link with a revision shows that version of the chart's source. Each chart reads live data as the person viewing it. Directly linking a child does the same access check as opening it in a dashboard.
 
 **Add dataset** inserts an inert JSON declaration based on the reader's available read-only operations. This declaration belongs to the saved revision. Use the actual operation name, schema and metric definition from discovery. The chart reads its named dataset and can handle a denied, empty or partial result in its own UI.

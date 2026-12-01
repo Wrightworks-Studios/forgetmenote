@@ -1,3 +1,4 @@
+import {checkArtifactAppearance} from './artifact-appearance.mjs';
 import {readFile} from 'node:fs/promises';
 import {editorText, fillSource} from './editor-text.mjs';
 import {test, expect} from '@playwright/test';
@@ -302,6 +303,8 @@ test('an HTML dashboard embeds a chart, links to its original and edits its sour
 });
 
 test('the starter dashboards share one chart and independently select weekly and monthly data', async ({page}) => {
+  // Privacy-focused browsers can block script requests from an opaque frame.
+  await page.route('**/static/views/**', route => route.abort('blockedbyclient'));
   for (const name of ['Start-here.md', 'delivery-chart.html', 'weekly.html', 'monthly.html']) {
     const content = await readFile(new URL('../../docs/examples/artifacts/' + name, import.meta.url), 'utf8');
     await api('/p/default/api/note', {path: 'Artifacts/' + name, content, revision: ''});
@@ -318,6 +321,7 @@ test('the starter dashboards share one chart and independently select weekly and
     await expect(chart.locator('#period')).toContainText(days + ' days');
     await expect(chart.locator('#source')).toContainText('Sample data');
     await expect(chart.locator('output').first()).toHaveText(String(count));
+    await expect(chart.locator('output').last()).toBeInViewport();
   }
 });
 
@@ -386,4 +390,44 @@ test('a dashboard reads charts on open and Refresh, preserving a relative revisi
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
   await expect(charts.first().contentFrame().locator('p')).toHaveText('Second reading');
   await expect(charts.last().contentFrame().locator('p')).toHaveText('First reading');
+});
+
+test(
+  'HTML dashboards and embedded charts follow reader appearance and preserve authored styles',
+  checkArtifactAppearance
+);
+
+test('an HTML note uses the available reader pane on desktop, in focus and on mobile', async ({page}) => {
+  await api('/p/default/api/note', {
+    path: 'wide.html',
+    revision: '',
+    content:
+      '<style>body{margin:0} main{min-height:var(--fmn-viewport-height);width:100%} article {max-width:28rem}</style><main><h1>Workspace</h1><article>Bounded paragraph</article></main>'
+  });
+  await login(page);
+  await page.setViewportSize({width: 1500, height: 900});
+  await page.goto(origin + '/?project=default&note=wide.html');
+  const frame = page.frameLocator('iframe[title="HTML artifact"]').frameLocator('iframe[title="wide.html"]');
+  async function expectFits() {
+    const pane = await page.locator('#main').boundingBox();
+    await expect
+      .poll(() => frame.locator('main').evaluate(el => el.getBoundingClientRect().width))
+      .toBeCloseTo(pane.width, 0);
+    await expect
+      .poll(() => frame.locator('main').evaluate(el => el.getBoundingClientRect().height))
+      .toBeGreaterThan(page.viewportSize().height - 190);
+    await expect
+      .poll(() => frame.locator('main').evaluate(el => el.getBoundingClientRect().height))
+      .toBeLessThanOrEqual(page.viewportSize().height);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await expect(frame.getByRole('heading')).toBeVisible();
+  await expectFits();
+  await expect(frame.locator('article')).toHaveCSS('max-width', /px/);
+  expect((await frame.locator('article').boundingBox()).width).toBeLessThan(700);
+  await page.locator('#focus-toggle').click();
+  await expectFits();
+  await page.locator('#focus-toggle').press('Enter');
+  await page.setViewportSize({width: 390, height: 700});
+  await expectFits();
 });
