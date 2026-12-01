@@ -15,6 +15,9 @@ import (
 //go:embed ui/views/fmn-view.js
 var viewBridge string
 
+//go:embed ui/views/artifact.css
+var artifactDefaults string
+
 // A view block runs in a frame whose document has an opaque origin: it cannot
 // read the app's cookies or storage, call its API, submit forms or reach the
 // network. Its only channel is the bridge that fmn-view.js opens to the app
@@ -60,7 +63,7 @@ func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		at := workspace.HTMLHeadOffset(doc.Content)
 		w.Write(doc.Content[:at])
-		io.WriteString(w, `<script data-artifact>`+viewBridge+`</script>`)
+		io.WriteString(w, `<style>`+artifactDefaults+`</style><script data-artifact>`+viewBridge+`</script>`)
 		w.Write(doc.Content[at:])
 		return
 	}

@@ -6,10 +6,14 @@
   <meta name="description" content="Completed deliveries by channel over seven or thirty days.">
   <title>Delivery by channel</title>
   <style>
-    body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem; color-scheme: light dark; }
-    h2 { margin: 0; } ul { list-style: none; padding: 0; }
-    li { display: grid; grid-template-columns: 8em minmax(3em, 1fr) 4em; gap: .6em; align-items: center; }
+    body { margin: 1rem; }
+    h2 { margin: 0; }
+    ul { list-style: none; padding: 0; font: .9rem/1.6 var(--fmn-ui-font, system-ui); }
+    li { display: grid; grid-template-columns: minmax(5em, 9em) minmax(1em, 1fr) max-content; gap: .6em; align-items: center; }
+    #source { color: var(--fmn-muted); }
     meter { width: 100%; } output { font-variant-numeric: tabular-nums; }
+    meter::-webkit-meter-optimum-value { background: var(--fmn-accent); }
+    meter::-moz-meter-bar { background: var(--fmn-accent); }
   </style>
   <script type="application/json" data-fmn-dataset>
     {"name":"delivery","connection":"example-metrics","operation":"delivery_by_channel",

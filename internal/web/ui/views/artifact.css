@@ -1,0 +1,16 @@
+/* A low-priority layer leaves the note's own layout and styling in control. */
+@layer fmn-defaults {
+  :where(html) {
+    color-scheme: var(--fmn-color-scheme, light dark);
+    accent-color: var(--fmn-accent, auto);
+    font: var(--fmn-reading-size, 1rem)/1.55 var(--fmn-reading-font, Georgia, serif);
+  }
+  :where(body) { background-color: var(--fmn-surface, Canvas); color: var(--fmn-text, CanvasText); }
+  :where(h1, h2, h3, h4, h5, h6) { line-height: 1.25; letter-spacing: -.02em; }
+  :where(a:any-link) { color: var(--fmn-accent, LinkText); }
+  :where(button, input, select, textarea) { font: inherit; font-family: var(--fmn-ui-font, system-ui, sans-serif); }
+  :where(table) { border-collapse: collapse; }
+  :where(th, td) { padding: .35em .6em; border-bottom: 1px solid var(--fmn-border, GrayText); text-align: start; }
+  :where(hr) { border: 0; border-top: 1px solid var(--fmn-border, GrayText); }
+  :where(figcaption, caption, small) { color: var(--fmn-muted, CanvasText); }
+}
