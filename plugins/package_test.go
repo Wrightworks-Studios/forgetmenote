@@ -21,7 +21,7 @@ func TestPackagesAreScopedPortableAndAllowlisted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if one.ID == two.ID || one.Version != "0.3.10" {
+	if one.ID == two.ID || one.AntigravityID() == two.AntigravityID() || one.Version != "0.3.11" {
 		t.Fatal(one, two)
 	}
 	renamed, _ := New(one.Origin, "Renamed instance")
@@ -63,7 +63,11 @@ func TestPackagesAreScopedPortableAndAllowlisted(t *testing.T) {
 			if err = json.Unmarshal(files[manifest], &m); err != nil {
 				t.Fatal(err)
 			}
-			if m["name"] != in.ID || m["version"] != in.Version {
+			wantName := in.ID
+			if client == "antigravity" {
+				wantName = in.AntigravityID()
+			}
+			if m["name"] != wantName || m["version"] != in.Version {
 				t.Fatal(m)
 			}
 			if client == "antigravity" {
@@ -79,8 +83,10 @@ func TestPackagesAreScopedPortableAndAllowlisted(t *testing.T) {
 				}
 			}
 			mcpFile := ".mcp.json"
+			wantServer := MCPName(in.Name)
 			if client == "antigravity" {
 				mcpFile = "mcp_config.json"
+				wantServer = AntigravityMCPServer
 			}
 			var config struct {
 				Servers map[string]struct {
@@ -92,13 +98,13 @@ func TestPackagesAreScopedPortableAndAllowlisted(t *testing.T) {
 			if err = json.Unmarshal(files[mcpFile], &config); err != nil {
 				t.Fatal(err)
 			}
-			if len(config.Servers) != 1 || config.Servers[MCPName(in.Name)].URL != in.Endpoint {
+			if len(config.Servers) != 1 || config.Servers[wantServer].URL != in.Endpoint {
 				t.Fatal(config)
 			}
-			if client == "claude" && config.Servers[MCPName(in.Name)].OAuth["scopes"] != EmployeeScopes {
+			if client == "claude" && config.Servers[wantServer].OAuth["scopes"] != EmployeeScopes {
 				t.Fatal(config)
 			}
-			if client == "antigravity" && config.Servers[MCPName(in.Name)].Type != "" {
+			if client == "antigravity" && config.Servers[wantServer].Type != "" {
 				t.Fatalf("antigravity mcp_config.json should not include type: %+v", config)
 			}
 			var buf bytes.Buffer
@@ -235,10 +241,12 @@ func TestPackageMCPNameFollowsInstanceName(t *testing.T) {
 					t.Fatal(err)
 				}
 				paths := []string{".mcp.json", "mcp.json"}
+				wantServer := tc.server
 				if client == "claude" {
 					paths = []string{".mcp.json"}
 				} else if client == "antigravity" {
 					paths = []string{"mcp_config.json"}
+					wantServer = AntigravityMCPServer
 				}
 				for _, path := range paths {
 					var config struct {
@@ -247,8 +255,8 @@ func TestPackageMCPNameFollowsInstanceName(t *testing.T) {
 					if err := json.Unmarshal(files[path], &config); err != nil {
 						t.Fatal(err)
 					}
-					if len(config.Servers) != 1 || config.Servers[tc.server].URL != in.Endpoint {
-						t.Errorf("%s %s: expected %s, got %+v", client, path, tc.server, config.Servers)
+					if len(config.Servers) != 1 || config.Servers[wantServer].URL != in.Endpoint {
+						t.Errorf("%s %s: expected %s, got %+v", client, path, wantServer, config.Servers)
 					}
 				}
 				if client == "codex" {
@@ -273,7 +281,7 @@ func TestPackageMCPNameFollowsInstanceName(t *testing.T) {
 					if err := json.Unmarshal(files["plugin.json"], &manifest); err != nil {
 						t.Fatal(err)
 					}
-					if manifest.Name != in.ID || manifest.DisplayName != strings.TrimSpace(tc.name) {
+					if manifest.Name != in.AntigravityID() || manifest.DisplayName != strings.TrimSpace(tc.name) {
 						t.Fatal("antigravity instance display name or stable identity lost", manifest)
 					}
 				}
@@ -455,7 +463,7 @@ func TestPackagesFollowTheModulesAnInstanceRuns(t *testing.T) {
 	if every != Instructions() || strings.Contains(every, moduleMark) {
 		t.Fatal("the instructions for every module keep a module mark")
 	}
-	for module, tool := range map[string]string{"personal": "assistant_context", "memory": "recall_memory", "repositories": "search_repository_sources", "data-connections": "call_data_operation", "sources": "archive_source"} {
+	for module, tool := range map[string]string{"personal": "assistant_context", "memory": "recall_memory", "repositories": "search_repository_sources", "data-connections": "call_data_operation", "sources": "archive_source", "tasks": "list_tasks"} {
 		off := func(name string) bool { return name != module }
 		if !strings.Contains(every, tool) || strings.Contains(InstructionsFor(off), tool) {
 			t.Errorf("%s: the instructions name %s with every module on: %v, and with %s off: %v", module, tool, strings.Contains(every, tool), module, !strings.Contains(InstructionsFor(off), tool))
@@ -516,7 +524,7 @@ func TestAntigravitySessionHookOutputsValidJSONWithoutCredentials(t *testing.T) 
 	if err = json.Unmarshal(raw, &config); err != nil {
 		t.Fatalf("hooks.json: %v %s", err, raw)
 	}
-	entry := config[in.ID+"-memory"]
+	entry := config[in.AntigravityID()+"-memory"]
 	if len(entry.SessionStart) != 1 || entry.SessionStart[0].Type != "command" || entry.SessionStart[0].Command != "sh ./hooks/memory.sh" {
 		t.Fatalf("unexpected hooks.json: %+v", config)
 	}
@@ -553,7 +561,7 @@ func TestAntigravitySessionHookOutputsValidJSONWithoutCredentials(t *testing.T) 
 	}
 	plain := t.TempDir()
 	msg := runHook(map[string]any{"cwd": plain, "workspacePaths": []string{plain}})
-	if !strings.Contains(msg, "recall_memory without projectKey") || !strings.Contains(msg, in.Name) || !strings.Contains(msg, MCPName(in.Name)) {
+	if !strings.Contains(msg, "recall_memory without projectKey") || !strings.Contains(msg, in.Name) || !strings.Contains(msg, in.AntigravityMCPName()) {
 		t.Fatalf("plain dir: %s", msg)
 	}
 	repo := filepath.Join(t.TempDir(), "my repo")
@@ -623,7 +631,7 @@ func TestAntigravityInstallerLifecyclePreservesOtherPluginsAndConfig(t *testing.
 	}
 	run(source, "install", true)
 	run(source, "install", true)
-	installed := filepath.Join(configDir, "plugins", one.ID)
+	installed := filepath.Join(configDir, "plugins", one.AntigravityID())
 	for _, rel := range []string{"plugin.json", "mcp_config.json", "skills/forgetmenote-workspace/SKILL.md", "skills/port-artifact/SKILL.md", "hooks.json", "hooks/memory.sh", "assets/icon.png", "instance.json", "README.md", "install.py"} {
 		if _, err := os.Stat(filepath.Join(installed, filepath.FromSlash(rel))); err != nil {
 			t.Fatalf("missing installed file %s: %v", rel, err)
@@ -631,6 +639,27 @@ func TestAntigravityInstallerLifecyclePreservesOtherPluginsAndConfig(t *testing.
 	}
 	// Cannot install directly from the installed target onto itself.
 	run(installed, "install", false)
+	// Upgrading from an earlier forgetmenote-<hash> folder for the same origin
+	// removes the legacy folder after installing fmn-<hash>.
+	legacy := filepath.Join(configDir, "plugins", one.ID)
+	if err := one.WriteDirectory(legacy, "antigravity"); err != nil {
+		t.Fatal(err)
+	}
+	legacyManifest := readMap(t, filepath.Join(legacy, "plugin.json"))
+	legacyManifest["name"] = one.ID
+	writeJSON(t, filepath.Join(legacy, "plugin.json"), legacyManifest)
+	writeJSON(t, filepath.Join(legacy, "mcp_config.json"), map[string]any{"mcpServers": map[string]any{MCPName(one.Name): map[string]string{"url": one.Endpoint}}})
+	run(source, "install", true)
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("legacy plugin folder not removed on upgrade: %v", err)
+	}
+	// A tampered legacy folder fails closed without altering the installed plugin.
+	if err := one.WriteDirectory(legacy, "antigravity"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(legacy, "unrelated.txt"), []byte("keep"), 0600)
+	run(source, "install", false)
+	os.RemoveAll(legacy)
 	// Upgrading between memory-on and memory-off packages replaces files cleanly.
 	noMem := one
 	noMem.Enabled = func(name string) bool { return name != "memory" }
@@ -652,7 +681,7 @@ func TestAntigravityInstallerLifecyclePreservesOtherPluginsAndConfig(t *testing.
 		t.Fatal(err)
 	}
 	run(other, "install", true)
-	if _, err := os.Stat(filepath.Join(configDir, "plugins", two.ID, "mcp_config.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(configDir, "plugins", two.AntigravityID(), "mcp_config.json")); err != nil {
 		t.Fatal(err)
 	}
 	// Uninstall removes only this instance and is idempotent.
@@ -661,7 +690,7 @@ func TestAntigravityInstallerLifecyclePreservesOtherPluginsAndConfig(t *testing.
 	if _, err := os.Stat(installed); !os.IsNotExist(err) {
 		t.Fatalf("uninstall did not remove %s", installed)
 	}
-	if _, err := os.Stat(filepath.Join(configDir, "plugins", two.ID, "mcp_config.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(configDir, "plugins", two.AntigravityID(), "mcp_config.json")); err != nil {
 		t.Fatal("uninstall affected second instance", err)
 	}
 	// Existing config.json, mcp_config.json, and unrelated plugins remain untouched.
