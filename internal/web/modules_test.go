@@ -135,7 +135,7 @@ func guidance(t *testing.T, app *Server, session *mcp.ClientSession) map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, client := range []string{"claude", "codex"} {
+	for _, client := range []string{"claude", "codex", "antigravity"} {
 		files, err := companion.Files(client)
 		if err != nil {
 			t.Fatal(err)
