@@ -75,10 +75,10 @@ test('administrator provisions an ordinary work notebook; employee setup and dow
         await expect(agy.getByRole('link', {name: 'Download Research & Design for Antigravity'})).toBeVisible();
         const agyPrompt = await agy.getByLabel('Antigravity installation prompt').inputValue();
         expect(agyPrompt).toContain('"Research & Design"');
-        expect(agyPrompt).toContain('research_design_mcp');
+        expect(agyPrompt).toMatch(/fmn-[a-f0-9]{16}_mcp/);
         expect(agyPrompt).toContain(app.origin + '/mcp');
         expect(agyPrompt).toContain('install.py install');
-        expect(agyPrompt).toContain('customization://forgetmenote-');
+        expect(agyPrompt).toMatch(/customization:\/\/fmn-[a-f0-9]{16}/);
         await withClipboard(async () => {
           await agy.getByRole('button', {name: 'Copy installation prompt'}).click();
           await expect(user.locator('#connect-status')).toHaveText('Copied.');
@@ -88,7 +88,7 @@ test('administrator provisions an ordinary work notebook; employee setup and dow
       const downloadPromise = user.waitForEvent('download');
       await user.locator('[data-client=' + client + '] [data-download]').click();
       const download = await downloadPromise;
-      expect(download.suggestedFilename()).toMatch(new RegExp('forgetmenote-[a-f0-9]{16}-' + client + '-0.3.10.zip'));
+      expect(download.suggestedFilename()).toMatch(new RegExp('forgetmenote-[a-f0-9]{16}-' + client + '-0.3.11.zip'));
       await download.saveAs(info.outputPath(client + '.zip'));
     }
     await user.route('**/account/connect/download/claude', route =>

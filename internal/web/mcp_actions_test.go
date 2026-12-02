@@ -8,6 +8,7 @@ import (
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
+	"forgetmenote/plugins"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -635,5 +637,95 @@ func TestMCPManagementRequiresConsentAndAuthority(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Connected agents follow the MCP instructions and bundled workspace skill, and
+// Antigravity qualifies every plugin MCP tool as mcp_<plugin>_<server>_<tool>
+// with a 64-character limit. Keep every named tool real and every qualified
+// tool name within that budget even for a long instance display name.
+func TestMCPGuidanceToolsExistAndFitAntigravityLimit(t *testing.T) {
+	app, _ := fixture(t)
+	if err := app.catalog.SetInstanceName(catalog.Bootstrap, "Research & Design Operations"); err != nil {
+		t.Fatal(err)
+	}
+	full := actionClient(t, app, catalog.Bootstrap, moduleScopes)
+	fullTools, err := full.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, tool := range fullTools.Tools {
+		listed[tool.Name] = true
+	}
+	employee := actionClient(t, app, catalog.Bootstrap, plugins.EmployeeScopes)
+	employeeTools, err := employee.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	companion, err := app.companion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{
+		"MCP instructions": employee.InitializeResult().Instructions,
+	}
+	for _, client := range []string{"codex", "claude", "antigravity"} {
+		files, err := companion.Files(client)
+		if err != nil {
+			t.Fatal(client, err)
+		}
+		skillPath := "skills/workspace/SKILL.md"
+		if client == "antigravity" {
+			skillPath = "skills/forgetmenote-workspace/SKILL.md"
+		}
+		texts[client+" "+skillPath] = string(files[skillPath])
+	}
+	toolRef := regexp.MustCompile("`([a-z]+_[a-z0-9_]+)`")
+	for where, text := range texts {
+		for _, match := range toolRef.FindAllStringSubmatch(text, -1) {
+			if !listed[match[1]] {
+				t.Errorf("%s references unknown MCP tool %q", where, match[1])
+			}
+		}
+		for _, want := range []string{"search_notebooks", "list_tasks", "read_live_note", "prepare_source"} {
+			if !strings.Contains(text, "`"+want+"`") {
+				t.Errorf("%s does not mention %q", where, want)
+			}
+		}
+	}
+	agyFiles, err := companion.Files("antigravity")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(agyFiles["plugin.json"], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	var mcpCfg struct {
+		Servers map[string]struct {
+			URL string `json:"url"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(agyFiles["mcp_config.json"], &mcpCfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(mcpCfg.Servers) != 1 {
+		t.Fatalf("expected 1 MCP server in antigravity mcp_config.json, got %+v", mcpCfg.Servers)
+	}
+	var serverKey string
+	for k := range mcpCfg.Servers {
+		serverKey = k
+	}
+	const antigravityMaxToolName = 64
+	for label, result := range map[string]*mcp.ListToolsResult{"employee": employeeTools, "full": fullTools} {
+		for _, tool := range result.Tools {
+			qualified := "mcp_" + manifest.Name + "_" + serverKey + "_" + tool.Name
+			if len(qualified) > antigravityMaxToolName {
+				t.Errorf("%s tool %q exceeds %d-char Antigravity limit: %q (%d chars)", label, tool.Name, antigravityMaxToolName, qualified, len(qualified))
+			}
+		}
 	}
 }

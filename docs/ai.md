@@ -162,9 +162,15 @@ See [Claude’s plugin reference](https://code.claude.com/docs/en/plugins-refere
 Download the Antigravity ZIP from **Connect your AI**, click **Copy installation
 prompt**, and paste it into Antigravity on the same computer. Your agent locates
 the package, checks its instance identity and installer, extracts it into a fresh
-directory, and installs it into `~/.gemini/config/plugins/forgetmenote-INSTANCE_HASH`.
+directory, and installs it into `~/.gemini/config/plugins/fmn-INSTANCE_HASH`.
 No employee needs to type terminal commands, and no restart is required. Sign-in
 remains yours.
+
+Antigravity qualifies plugin MCP tool names as `mcp_<plugin>_<server>_<tool>`
+with a 64-character limit, so the Antigravity package uses the compact plugin ID
+`fmn-INSTANCE_HASH` (preserving the same 64-bit origin hash) and the short
+server key `mcp` (registered as `fmn-INSTANCE_HASH_mcp`). This keeps every
+ForgetMeNote tool within 64 characters regardless of the instance display name.
 
 For manual setup, extract the ZIP, inspect `install.py`, and run from that directory:
 
@@ -174,7 +180,8 @@ python3 install.py install
 
 If you use the Antigravity CLI, you can also extract the ZIP and run
 `agy plugin install .` from that directory. The installer writes only
-`~/.gemini/config/plugins/forgetmenote-INSTANCE_HASH`, refuses symlinks and
+`~/.gemini/config/plugins/fmn-INSTANCE_HASH` (removing any validated earlier
+`forgetmenote-INSTANCE_HASH` directory for the same origin), refuses symlinks and
 conflicting packages, and never edits `config.json`, `mcp_config.json`, or
 OAuth credentials. `--home DIRECTORY` selects an isolated home for testing.
 
