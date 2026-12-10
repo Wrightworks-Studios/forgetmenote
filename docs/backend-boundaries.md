@@ -115,8 +115,8 @@ filenames and section-specific size limits remain supported.
 `internal/agentmemory` owns agent memory: the `recall_memory`, `remember` and
 `confirm_memory` actions, memory search and its per-process vectors, the memory
 instructions connected agents receive, and the memory a direct message reads and
-writes. It refuses credentials before they reach a notebook. `internal/memory`
-owns the Markdown memory format: parsing `memory.md`, item IDs, and adding,
+writes. It refuses credentials before they reach a notebook. Core's `memory`
+package owns the Markdown memory format: parsing `memory.md`, item IDs, and adding,
 confirming and retiring items, with no storage or permissions. Web registers the actions
 through the shared action dispatcher, and `internal/messaginghttp` decides whose
 memory a direct message uses, which is the messaging link. The required hooks bind the

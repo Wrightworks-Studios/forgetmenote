@@ -1,7 +1,7 @@
 // Package agentmemory owns agent memory: the recall_memory, remember and
 // confirm_memory actions, memory search, the instructions connected agents get
 // about memory, and the memory a direct message conversation reads and writes.
-// The memory.md format itself is the memory package's.
+// The memory.md format itself is ForgetMeNote Core's memory package.
 package agentmemory
 
 import (
@@ -17,10 +17,10 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
-	"forgetmenote/internal/memory"
 	"forgetmenote/internal/tasks"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 )
 
 // Agent memory is memory.md in private notebooks: core memory in the owner's

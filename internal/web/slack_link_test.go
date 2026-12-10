@@ -14,8 +14,8 @@ import (
 
 	"forgetmenote/internal/agentmemory"
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/memory"
 	"forgetmenote/internal/messaging"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 )
 
 // slackLinkFixture serves Slack workspace members through a service account,

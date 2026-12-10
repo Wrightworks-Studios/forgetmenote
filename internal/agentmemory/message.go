@@ -10,8 +10,8 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/memory"
 	"forgetmenote/internal/webcore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 )
 
 // A direct, unshared messaging conversation uses the core memory of the person

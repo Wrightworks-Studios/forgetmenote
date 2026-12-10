@@ -11,7 +11,7 @@ import (
 	"forgetmenote/internal/agentmemory"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/memory"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 )
 
 // slackMemoryRequests records what each model request offered and contained.

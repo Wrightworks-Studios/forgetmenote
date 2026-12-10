@@ -11,8 +11,8 @@ import (
 
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/knowledge"
-	"forgetmenote/internal/memory"
 	"forgetmenote/internal/webcore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
