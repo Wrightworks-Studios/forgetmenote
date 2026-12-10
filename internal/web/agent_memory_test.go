@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/workspace"
 	"forgetmenote/plugins"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -713,7 +713,7 @@ func TestAgentMemoryFailedReviewIsLoggedAndKeepsTheItem(t *testing.T) {
 			entry = e
 		}
 	}
-	if entry == nil || entry["level"] != "WARN" || entry["feature"] != "personal-assistant" || entry["step"] != "provider" || entry["status"] != float64(401) || entry["questions"] != float64(1) || entry["existing"] != float64(1) || entry["error"] != decision.ErrUnavailable.Error() {
+	if entry == nil || entry["level"] != "WARN" || entry["feature"] != "personal-assistant" || entry["step"] != "provider" || entry["status"] != float64(401) || entry["questions"] != float64(1) || entry["existing"] != float64(1) || entry["error"] != decide.ErrUnavailable.Error() {
 		t.Fatalf("review failure log: %v\n%s", entry, logs.String())
 	}
 	if strings.Contains(logs.String(), "Payments") || strings.Contains(logs.String(), "invalid key") {

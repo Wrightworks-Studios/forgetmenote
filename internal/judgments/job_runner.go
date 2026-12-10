@@ -8,6 +8,7 @@ import (
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
@@ -110,7 +111,7 @@ func (s *Service) runJudgmentJob(ctx context.Context, job judgmentJob) {
 			return
 		}
 		if work.Verdict == "" {
-			var request decision.Request
+			var request decide.Request
 			feature := job.Kind
 			switch work.Kind {
 			case "consistency":
@@ -127,7 +128,7 @@ func (s *Service) runJudgmentJob(ctx context.Context, job judgmentJob) {
 				pause("Unknown durable review task.")
 				return
 			}
-			result, callErr := judge.Evaluate(ctx, decision.Evaluation{Scope: decision.Scope{Actor: job.AccountID, Notebook: job.Project, Feature: feature, Run: job.ID, Operation: fmt.Sprintf("task-%d-%d", job.Cursor, work.Attempt)}, Background: true, Request: request, Check: func(checkCtx context.Context) error { return s.checkJudgmentJob(checkCtx, job, judge) }})
+			result, callErr := judge.Evaluate(ctx, decision.Evaluation{Scope: decide.Scope{Actor: job.AccountID, Notebook: job.Project, Feature: feature, Run: job.ID, Operation: fmt.Sprintf("task-%d-%d", job.Cursor, work.Attempt)}, Background: true, Request: request, Check: func(checkCtx context.Context) error { return s.checkJudgmentJob(checkCtx, job, judge) }})
 			if callErr != nil {
 				pause("A judgment was not completed. Usage is retained, including unknown usage. Continue retries this task with a new recorded attempt.")
 				return
@@ -213,7 +214,7 @@ func (s *Service) runJudgmentJob(ctx context.Context, job judgmentJob) {
 		}
 		if err = s.writeJudgmentResult(job, result); err != nil {
 			// ErrInvalid: cancelled, or another run moved this job on.
-			if !errors.Is(err, decision.ErrInvalid) {
+			if !errors.Is(err, decide.ErrInvalid) {
 				pause("The task's result could not be saved. Continue records it again.")
 			}
 			return

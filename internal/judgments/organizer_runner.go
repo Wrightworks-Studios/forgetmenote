@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/auth"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
@@ -22,7 +23,7 @@ const organizationLinkThreshold = .95
 const organizationMoveThreshold = .98
 const organizationDuplicateThreshold = .995
 
-func organizationChoice(a decision.Answer, choice string, minimum float64) bool {
+func organizationChoice(a decide.Answer, choice string, minimum float64) bool {
 	if a.Choice != choice || a.Confidence == nil || *a.Confidence < .9 || a.Probabilities[choice] < minimum {
 		return false
 	}
@@ -59,7 +60,7 @@ func (s *Service) organizationEvidence(ctx context.Context, store *workspace.Sto
 	}
 	return knowledge.JudgmentEvidence{}, errors.New("note was removed by an earlier action")
 }
-func (s *Service) prepareOrganizationAction(ctx context.Context, store *workspace.Store, job judgmentJob, action *organizationAction) (decision.Request, []knowledge.JudgmentEvidence, error) {
+func (s *Service) prepareOrganizationAction(ctx context.Context, store *workspace.Store, job judgmentJob, action *organizationAction) (decide.Request, []knowledge.JudgmentEvidence, error) {
 	question, evidence, err := organizationRequest(job, action, func(p string) (knowledge.JudgmentEvidence, error) {
 		return s.organizationEvidence(ctx, store, job, p)
 	})
@@ -82,15 +83,15 @@ func (s *Service) prepareOrganizationAction(ctx context.Context, store *workspac
 
 // One builder owns evidence selection and fingerprints. Actual model work uses
 // freshly authorized reads; Undo only needs fingerprints from its pinned snapshot.
-func organizationRequest(job judgmentJob, action *organizationAction, read func(string) (knowledge.JudgmentEvidence, error)) (decision.Request, []knowledge.JudgmentEvidence, error) {
+func organizationRequest(job judgmentJob, action *organizationAction, read func(string) (knowledge.JudgmentEvidence, error)) (decide.Request, []knowledge.JudgmentEvidence, error) {
 	source, err := read(action.Path)
 	if err != nil {
-		return decision.Request{}, nil, err
+		return decide.Request{}, nil, err
 	}
 	evidence := []knowledge.JudgmentEvidence{source}
 	policy := job.Organization.Input.Policy
 	request := workspace.OrganizationAction{ID: job.ID + ":" + strconv.Itoa(job.Cursor), Kind: action.Kind, Path: source.Path, Folders: policy.Folders}
-	var question decision.Request
+	var question decide.Request
 	switch action.Kind {
 	case "tags":
 		question = knowledge.TagRequest(source, action.Vocabulary)
@@ -130,7 +131,7 @@ func organizationRequest(job judgmentJob, action *organizationAction, read func(
 		}
 		question = knowledge.OrganizationFolderRequest(source, destinations)
 	default:
-		return question, evidence, decision.ErrInvalid
+		return question, evidence, decide.ErrInvalid
 	}
 	total := 0
 	for _, e := range evidence {
@@ -191,7 +192,7 @@ func (s *Service) runOrganizationJob(ctx context.Context, job judgmentJob) {
 			return
 		}
 		if a.Status == "" {
-			var question decision.Request
+			var question decide.Request
 			if a.Request != nil && job.Organization.Input.Mode == "apply" {
 				// Reconcile a successful commit before checking now-obsolete source guards.
 				result, e := store.OrganizationReceipt(ctx, *a.Request, job.AccountID)
@@ -249,7 +250,7 @@ func (s *Service) runOrganizationJob(ctx context.Context, job judgmentJob) {
 					if !s.checkpointJudgmentJob(&job) {
 						return
 					}
-					result, e := judge.Evaluate(ctx, decision.Evaluation{Scope: decision.Scope{Actor: job.AccountID, Notebook: job.Project, Feature: "organization", Run: job.ID, Operation: fmt.Sprintf("organize-%d-%d", job.Cursor, work.Attempt)}, Background: true, Request: question, Check: func(check context.Context) error {
+					result, e := judge.Evaluate(ctx, decision.Evaluation{Scope: decide.Scope{Actor: job.AccountID, Notebook: job.Project, Feature: "organization", Run: job.ID, Operation: fmt.Sprintf("organize-%d-%d", job.Cursor, work.Attempt)}, Background: true, Request: question, Check: func(check context.Context) error {
 						if e := s.checkOrganizationJob(check, job, judge); e != nil {
 							return e
 						}
@@ -328,7 +329,7 @@ func (s *Service) runOrganizationJob(ctx context.Context, job judgmentJob) {
 		if err = s.writeJudgmentResult(job, record); err != nil {
 			s.judgmentState.organizationMu.Unlock()
 			// ErrInvalid: cancelled, or another run moved this job on.
-			if !errors.Is(err, decision.ErrInvalid) {
+			if !errors.Is(err, decide.ErrInvalid) {
 				pause("The action's result could not be saved. Continue records it again.")
 			}
 			return

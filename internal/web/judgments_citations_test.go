@@ -17,6 +17,7 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/chatrun"
 	"forgetmenote/internal/citationchecks"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
 )
@@ -50,7 +51,7 @@ func configureSyntheticJudgments(t *testing.T, app *Server, handler http.Handler
 
 func syntheticCitationAnswer(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Questions map[string]decision.Question `json:"questions"`
+		Questions map[string]decide.Question `json:"questions"`
 	}
 	if json.NewDecoder(r.Body).Decode(&request) != nil {
 		http.Error(w, "fixture", 500)

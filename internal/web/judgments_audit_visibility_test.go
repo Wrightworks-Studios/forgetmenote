@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,7 +13,7 @@ import (
 func TestJudgmentAuditNotificationValidatesEvidenceBeyondVisiblePreview(t *testing.T) {
 	app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Questions map[string]decision.Question `json:"questions"`
+			Questions map[string]decide.Question `json:"questions"`
 		}
 		json.NewDecoder(r.Body).Decode(&request)
 		probabilities := map[string]float64{}

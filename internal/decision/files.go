@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/filestate"
 	"forgetmenote/internal/pg"
 
@@ -87,7 +88,7 @@ func ImportFiles(ctx context.Context, db *pg.DB, tx pgx.Tx, src *filestate.Sourc
 				if err != nil {
 					return filestate.Sum{}, err
 				}
-				if len(raw) > recordBytes || !DecodeRecord(raw, new(json.RawMessage)) {
+				if len(raw) > recordBytes || !decide.DecodeStrict(raw, new(json.RawMessage)) {
 					return filestate.Sum{}, fmt.Errorf("%s/%s: %w", jevDir, name, ErrStorage)
 				}
 				canonical, err := canonicalRecord(raw)
@@ -119,14 +120,14 @@ func importLedger(db *pg.DB, raw []byte) ([][]any, error) {
 		Version *int               `json:"version"`
 		Records *[]json.RawMessage `json:"records"`
 	}
-	if len(raw) > ledgerBytes || !strictJSON(raw, &envelope) || envelope.Version == nil || *envelope.Version != 1 || envelope.Records == nil || len(*envelope.Records) > ledgerRecords {
+	if len(raw) > ledgerBytes || !decide.DecodeStrict(raw, &envelope) || envelope.Version == nil || *envelope.Version != 1 || envelope.Records == nil || len(*envelope.Records) > ledgerRecords {
 		return nil, errLedgerFile
 	}
 	rows := make([][]any, 0, len(*envelope.Records))
 	seen := map[string]bool{}
 	for _, rawRecord := range *envelope.Records {
 		var r Record
-		if !strictJSON(rawRecord, &r) || !validRecord(r) || seen[r.ID] {
+		if !decide.DecodeStrict(rawRecord, &r) || !validRecord(r) || seen[r.ID] {
 			return nil, errLedgerFile
 		}
 		seen[r.ID] = true
@@ -163,7 +164,7 @@ func ExportFiles(ctx context.Context, db *pg.DB, q pg.Querier, out *filestate.Ta
 		ledger := ledgerFile{Version: 1, Records: make([]Record, 0, len(usage))}
 		for _, raw := range usage {
 			var r Record
-			if !strictJSON(raw, &r) || !validRecord(r) {
+			if !decide.DecodeStrict(raw, &r) || !validRecord(r) {
 				return filestate.Sum{}, errLedgerFile
 			}
 			// Every gateway has stopped, so no ledger can settle a call still

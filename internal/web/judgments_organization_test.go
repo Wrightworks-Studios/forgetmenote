@@ -3,7 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/workspace"
 	"net/http"
 	"strings"
@@ -12,7 +12,7 @@ import (
 
 func syntheticOrganizationAnswer(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Questions map[string]decision.Question `json:"questions"`
+		Questions map[string]decide.Question `json:"questions"`
 	}
 	json.NewDecoder(r.Body).Decode(&request)
 	answers := map[string]any{}
@@ -84,7 +84,7 @@ func TestJudgmentTagProposalPreservesMetadataBodyAndMultipleTags(t *testing.T) {
 		t.Run(map[bool]string{false: "multiple", true: "none"}[none], func(t *testing.T) {
 			app := reviewFixture(t, func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
-					Questions map[string]decision.Question `json:"questions"`
+					Questions map[string]decide.Question `json:"questions"`
 				}
 				json.NewDecoder(r.Body).Decode(&request)
 				answers := map[string]any{}

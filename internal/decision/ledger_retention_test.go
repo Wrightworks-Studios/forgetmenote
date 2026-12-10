@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
 )
@@ -99,7 +100,7 @@ func TestFullLedgerTurnsOldSettledAttemptsIntoDailyTotals(t *testing.T) {
 	if len(totals) != 1 || totals[0] != (usageTotal{Day: "2026-10-01", Feature: "citations", Actor: "alice", Notebook: "notebook", Requested: "jev-1.13.0", Returned: "jev-1.13.0", Attempts: 2, Input: 642, Output: 34, Estimate: 2 * records[1].Estimate}) {
 		t.Fatalf("daily totals: %+v", totals)
 	}
-	if _, err := s.Evaluate(context.Background(), uncertain); !errors.Is(err, ErrAlreadyAttempted) || calls.Load() != 8 {
+	if _, err := s.Evaluate(context.Background(), uncertain); !errors.Is(err, decide.ErrAlreadyAttempted) || calls.Load() != 8 {
 		t.Fatalf("an uncertain call lost its fence: %v, %d calls", err, calls.Load())
 	}
 }
@@ -125,7 +126,7 @@ func TestFullLedgerOfRecentAttemptsFailsClosedAtReserve(t *testing.T) {
 	e := evaluation()
 	e.Scope.Operation = "next"
 	_, err := s.Evaluate(context.Background(), e)
-	if !errors.Is(err, ErrLimit) || err.Error() != ErrLimit.Error() || failureOf(err) != (Failure{Step: "reserve"}) || calls.Load() != 3 {
+	if !errors.Is(err, decide.ErrLimit) || err.Error() != decide.ErrLimit.Error() || failureOf(err) != (decide.Failure{Step: "reserve"}) || calls.Load() != 3 {
 		t.Fatalf("full ledger: %v %+v, %d calls", err, failureOf(err), calls.Load())
 	}
 	if records, _ := ledger.Records(); len(records) != 3 || len(usageTotals(t, db)) != 0 {
@@ -133,8 +134,8 @@ func TestFullLedgerOfRecentAttemptsFailsClosedAtReserve(t *testing.T) {
 	}
 }
 
-func failureOf(err error) Failure {
-	f, _ := Failed(err)
+func failureOf(err error) decide.Failure {
+	f, _ := decide.Failed(err)
 	return f
 }
 
@@ -147,7 +148,7 @@ func TestEvaluateReportsTheStepThatFailed(t *testing.T) {
 		})
 		defer s.Close()
 		_, err := s.Evaluate(context.Background(), evaluation())
-		if !errors.Is(err, ErrUnavailable) || err.Error() != ErrUnavailable.Error() || failureOf(err) != (Failure{Step: "provider", Status: 401}) {
+		if !errors.Is(err, decide.ErrUnavailable) || err.Error() != decide.ErrUnavailable.Error() || failureOf(err) != (decide.Failure{Step: "provider", Status: 401}) {
 			t.Fatalf("provider failure: %v %+v", err, failureOf(err))
 		}
 	})
@@ -157,12 +158,12 @@ func TestEvaluateReportsTheStepThatFailed(t *testing.T) {
 		denied := errors.New("synthetic permission change")
 		e := evaluation()
 		e.Check = func(context.Context) error { return denied }
-		if _, err := s.Evaluate(context.Background(), e); !errors.Is(err, denied) || failureOf(err) != (Failure{Step: "check"}) {
+		if _, err := s.Evaluate(context.Background(), e); !errors.Is(err, denied) || failureOf(err) != (decide.Failure{Step: "check"}) {
 			t.Fatalf("check failure: %v %+v", err, failureOf(err))
 		}
 	})
 	t.Run("not Evaluate", func(t *testing.T) {
-		if f, ok := Failed(ErrLimit); ok || f != (Failure{}) {
+		if f, ok := decide.Failed(decide.ErrLimit); ok || f != (decide.Failure{}) {
 			t.Fatalf("a bare error named a step: %+v", f)
 		}
 	})

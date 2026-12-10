@@ -1,6 +1,23 @@
-package decision
+// Package decide holds provider-neutral typed judgments: Boolean (yes or no),
+// Choice and Score questions about structured state, their answers and
+// reported usage; the request encoding and answer checks for TypeSafe's Jev
+// decision API; and the paid-attempt loop that journals every attempt in a
+// host's Ledger. Hosts own HTTP transport, credentials, durable storage,
+// admission and permission checks.
+package decide
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+var (
+	ErrLimit            = errors.New("decision execution or storage limit reached")
+	ErrInvalid          = errors.New("invalid decision request or provider answer")
+	ErrUnavailable      = errors.New("decision service is unavailable")
+	ErrAlreadyAttempted = errors.New("decision operation already attempted; inspect its durable checkpoint")
+)
 
 const (
 	Boolean = "boolean"
@@ -44,7 +61,7 @@ func (u *Usage) UnmarshalJSON(raw []byte) error {
 		Input  *int64 `json:"input_tokens"`
 		Output *int64 `json:"output_tokens"`
 	}
-	if !strictJSON(raw, &wire) || wire.Input == nil || wire.Output == nil || *wire.Input < 0 || *wire.Output < 0 || *wire.Input > 1000000000 || *wire.Output > 1000000000 {
+	if !DecodeStrict(raw, &wire) || wire.Input == nil || wire.Output == nil || *wire.Input < 0 || *wire.Output < 0 || *wire.Input > 1000000000 || *wire.Output > 1000000000 {
 		return ErrInvalid
 	}
 	*u = Usage{InputTokens: *wire.Input, OutputTokens: *wire.Output}
@@ -59,7 +76,7 @@ type answerRecord Answer
 func (a *answerRecord) UnmarshalJSON(raw []byte) error {
 	type plain answerRecord
 	var decoded plain
-	if !strictJSON(raw, &decoded) {
+	if !DecodeStrict(raw, &decoded) {
 		return ErrInvalid
 	}
 	var wire struct {
@@ -99,4 +116,18 @@ func (a Answer) MarshalJSON() ([]byte, error) {
 		record.Type = "noul"
 	}
 	return json.Marshal(record)
+}
+
+// ValidID reports whether s is a non-empty identifier of at most limit bytes of
+// printable ASCII without spaces, as models, question IDs and scope fields are.
+func ValidID(s string, limit int) bool {
+	if s == "" || len(s) > limit || strings.TrimSpace(s) != s {
+		return false
+	}
+	for _, r := range s {
+		if r < 33 || r > 126 {
+			return false
+		}
+	}
+	return true
 }

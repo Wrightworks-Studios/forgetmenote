@@ -5,6 +5,7 @@ import (
 	"errors"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/webcore"
@@ -262,7 +263,7 @@ func (s *Service) judgmentNotificationsRead(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if len(input.IDs) > 2000 {
-		webcore.Fail(w, decision.ErrLimit)
+		webcore.Fail(w, decide.ErrLimit)
 		return
 	}
 	items, err := s.notifications(r.Context(), user)
@@ -295,7 +296,7 @@ func (s *Service) judgmentNotificationsRead(w http.ResponseWriter, r *http.Reque
 			state.Read[id] = true
 		}
 		if len(state.Read) > 10000 {
-			return decision.ErrLimit
+			return decide.ErrLimit
 		}
 		return nil
 	})

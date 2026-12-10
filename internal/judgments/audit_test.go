@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/knowledge"
 	"net/http"
 	"strings"
@@ -20,7 +20,7 @@ func TestJudgmentExtractionAuditCoversAllSelectedDestinations(t *testing.T) {
 			State struct {
 				Destinations []knowledge.JudgmentEvidence `json:"destinations"`
 			} `json:"state"`
-			Questions map[string]decision.Question `json:"questions"`
+			Questions map[string]decide.Question `json:"questions"`
 		}
 		json.NewDecoder(r.Body).Decode(&request)
 		selected := "missing"

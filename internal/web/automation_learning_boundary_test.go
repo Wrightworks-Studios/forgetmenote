@@ -15,7 +15,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/automationrun"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 )
 
 func learningAnswer(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +158,7 @@ func testLearningConsolidation(t *testing.T, repeats int) {
 	configureSyntheticJudgments(t, app, func(w http.ResponseWriter, r *http.Request) {
 		judgmentCalls++
 		var req struct {
-			Questions map[string]decision.Question `json:"questions"`
+			Questions map[string]decide.Question `json:"questions"`
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		if len(req.Questions) != repeats {

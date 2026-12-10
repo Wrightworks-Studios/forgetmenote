@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg/pgtest"
 	"maps"
 	"net/http"
@@ -22,7 +22,7 @@ import (
 // no findings.
 func compatibleReviewAnswer(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Questions map[string]decision.Question `json:"questions"`
+		Questions map[string]decide.Question `json:"questions"`
 	}
 	json.NewDecoder(r.Body).Decode(&request)
 	answers := map[string]any{}

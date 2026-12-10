@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/workspace"
 )
 
@@ -34,7 +34,7 @@ func TestJudgmentReviewHTTPExcludesContainersAndUncommittedLiveText(t *testing.T
 			leaked.Store(true)
 		}
 		var request struct {
-			Questions map[string]decision.Question `json:"questions"`
+			Questions map[string]decide.Question `json:"questions"`
 		}
 		if err := json.Unmarshal(raw, &request); err != nil {
 			t.Error(err)

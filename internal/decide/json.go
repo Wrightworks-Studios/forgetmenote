@@ -1,4 +1,4 @@
-package decision
+package decide
 
 import (
 	"bytes"
@@ -8,8 +8,12 @@ import (
 	"strings"
 )
 
-// Reject duplicate object keys as well as trailing documents and unknown fields.
-func strictJSON(raw []byte, out any) bool {
+// DecodeStrict decodes one JSON document into out and reports whether it
+// succeeded. It refuses duplicate object keys, trailing documents, unknown
+// fields and case aliases of declared field names, while user-defined map keys
+// stay case-sensitive. Provider answers and usage records are decoded this way;
+// hosts may decode their own records the same way.
+func DecodeStrict(raw []byte, out any) bool {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	if !uniqueValue(d, 0) {
 		return false

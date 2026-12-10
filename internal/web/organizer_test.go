@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/judgments"
 	"net/http"
 	"strings"
@@ -28,8 +28,8 @@ func organizerStart(t *testing.T, app *Server, body string) string {
 
 func organizerChoiceAnswer(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		State     map[string]any               `json:"state"`
-		Questions map[string]decision.Question `json:"questions"`
+		State     map[string]any             `json:"state"`
+		Questions map[string]decide.Question `json:"questions"`
 	}
 	json.NewDecoder(r.Body).Decode(&request)
 	answers := map[string]any{}

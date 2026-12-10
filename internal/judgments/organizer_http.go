@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/webcore"
@@ -241,7 +242,7 @@ func (s *Service) suppressOrganization(project, reason string, keys ...string) e
 				continue
 			}
 			if len(record.Organization.Suppressed) >= 10000 && record.Organization.Suppressed[key] == "" {
-				return decision.ErrLimit
+				return decide.ErrLimit
 			}
 			record.Organization.Suppressed[key] = reason
 		}
@@ -378,11 +379,11 @@ func (s *Service) organizationControl(w http.ResponseWriter, r *http.Request) {
 	ctx := attribution.WithSource(r.Context(), account.Identity(), "jev", "organizer-undo")
 	command := r.PathValue("action")
 	if command != "undo" && command != "dismiss" {
-		webcore.Fail(w, decision.ErrInvalid)
+		webcore.Fail(w, decide.ErrInvalid)
 		return
 	}
 	if input.Index != nil && (*input.Index < 0 || *input.Index >= job.Cursor) {
-		webcore.Fail(w, decision.ErrInvalid)
+		webcore.Fail(w, decide.ErrInvalid)
 		return
 	}
 	outcomes := []map[string]any{}

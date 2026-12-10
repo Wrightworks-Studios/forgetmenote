@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg/pgtest"
 	"net/http"
 	"net/http/httptest"
@@ -83,7 +84,7 @@ func TestProviderAnswerValidationAndUnknownUsage(t *testing.T) {
 			})
 			defer s.Close()
 			result, err := s.Evaluate(context.Background(), evaluation())
-			if !errors.Is(err, ErrInvalid) || len(result.Answers) != 0 {
+			if !errors.Is(err, decide.ErrInvalid) || len(result.Answers) != 0 {
 				t.Fatalf("accepted malformed answer: %+v %v", result, err)
 			}
 			records, _ := l.Records()
@@ -115,7 +116,7 @@ func TestTypedChoiceAndScore(t *testing.T) {
 			s, _ := fixture(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
 			defer s.Close()
 			e := evaluation()
-			e.Request.Questions = map[string]Question{"choice": {Type: "choice", Instructions: "Support?", Criteria: map[string]string{"support": "Source supports", "uncertain": "Unknown"}}, "score": {Type: "score", Instructions: "Relevance?", Criteria: []string{"unrelated", "related", "answers"}}}
+			e.Request.Questions = map[string]decide.Question{"choice": {Type: "choice", Instructions: "Support?", Criteria: map[string]string{"support": "Source supports", "uncertain": "Unknown"}}, "score": {Type: "score", Instructions: "Relevance?", Criteria: []string{"unrelated", "related", "answers"}}}
 			_, err := s.Evaluate(context.Background(), e)
 			if (err == nil) != (mutate == "valid") {
 				t.Fatalf("%s: %v", mutate, err)
@@ -145,7 +146,7 @@ func TestPaidRetriesAreSeparatelyReservedAndReauthorized(t *testing.T) {
 	if calls.Load() != 2 || checks.Load() != 3 || len(records) != 2 || records[0].Status != "unknown" || records[1].Status != "settled" {
 		t.Fatalf("retry lost identity/usage: %+v calls %d checks %d", records, calls.Load(), checks.Load())
 	}
-	if _, err := s.Evaluate(context.Background(), e); !errors.Is(err, ErrAlreadyAttempted) {
+	if _, err := s.Evaluate(context.Background(), e); !errors.Is(err, decide.ErrAlreadyAttempted) {
 		t.Fatalf("replayed a durable operation: %v", err)
 	}
 	if calls.Load() != 2 {
@@ -302,10 +303,10 @@ func TestLedgerFencesAttemptsAcrossGatewaysAndRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.reserve(e.Scope, 1, []byte("synthetic"), 500, c); !errors.Is(err, ErrAlreadyAttempted) {
+	if _, err := other.reserve(e.Scope, 1, []byte("synthetic"), 500, c); !errors.Is(err, decide.ErrAlreadyAttempted) {
 		t.Fatalf("another gateway reserved the same attempt: %v", err)
 	}
-	if err := other.settle(id, Result{Usage: &Usage{InputTokens: 1, OutputTokens: 1}}); !errors.Is(err, ErrAlreadyAttempted) {
+	if err := other.settle(id, decide.Result{Usage: &decide.Usage{InputTokens: 1, OutputTokens: 1}}); !errors.Is(err, decide.ErrAlreadyAttempted) {
 		t.Fatalf("another gateway settled the attempt: %v", err)
 	}
 	if records, _ := l.Records(); len(records) != 1 || records[0].Status != "reserved" {
@@ -321,10 +322,10 @@ func TestLedgerFencesAttemptsAcrossGatewaysAndRestarts(t *testing.T) {
 	if len(records) != 1 || records[0].Status != "unknown" || records[0].Tokens() != 500 {
 		t.Fatalf("restart forgave interrupted work: %+v", records)
 	}
-	if err := l.settle(id, Result{Usage: &Usage{InputTokens: 1, OutputTokens: 1}}); !errors.Is(err, ErrAlreadyAttempted) {
+	if err := l.settle(id, decide.Result{Usage: &decide.Usage{InputTokens: 1, OutputTokens: 1}}); !errors.Is(err, decide.ErrAlreadyAttempted) {
 		t.Fatalf("restart settled interrupted work: %v", err)
 	}
-	if _, err := l.reserve(e.Scope, 1, []byte("synthetic"), 500, c); !errors.Is(err, ErrAlreadyAttempted) {
+	if _, err := l.reserve(e.Scope, 1, []byte("synthetic"), 500, c); !errors.Is(err, decide.ErrAlreadyAttempted) {
 		t.Fatalf("restart replayed operation: %v", err)
 	}
 	c.Limits.DailyTokens = 600

@@ -4,11 +4,13 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"forgetmenote/internal/decide"
 )
 
 type Evaluation struct {
-	Scope      Scope
-	Request    Request
+	Scope      decide.Scope
+	Request    decide.Request
 	LocalOnly  bool
 	Background bool
 	// Check revalidates actor, permission, source classification and exact evidence
@@ -28,11 +30,12 @@ type Service struct {
 	wg                                     sync.WaitGroup
 }
 
-// A provider owns its wire format, validation and transport. The service keeps
-// authorization checks, concurrency, retries and durable accounting shared.
+// A provider owns its transport and uses its wire format from decide. The
+// service keeps authorization checks and concurrency; decide.Run makes the
+// attempts, with retries and durable accounting in the ledger.
 type provider interface {
-	prepare(Request) ([]byte, int64, error)
-	call(context.Context, []byte, Request) (Result, bool, error)
+	prepare(decide.Request) ([]byte, int64, error)
+	call(context.Context, []byte, decide.Request) (decide.Result, bool, error)
 	close()
 }
 
@@ -108,66 +111,42 @@ func (s *Service) release(background bool) {
 	s.mu.Unlock()
 	s.wg.Done()
 }
-func (s *Service) Evaluate(ctx context.Context, e Evaluation) (Result, error) {
+func (s *Service) Evaluate(ctx context.Context, e Evaluation) (decide.Result, error) {
 	if e.LocalOnly {
-		return Result{}, ErrLocalOnly
+		return decide.Result{}, ErrLocalOnly
 	}
 	if s == nil {
-		return Result{}, ErrDisabled
+		return decide.Result{}, ErrDisabled
 	}
 	if e.Check == nil || !validScope(e.Scope) {
-		return Result{}, failure("scope", ErrInvalid)
+		return decide.Result{}, decide.Fail("scope", decide.ErrInvalid)
 	}
 	cfg := *s.config
 	raw, estimate, err := s.provider.prepare(e.Request)
 	if err != nil {
-		return Result{}, failure("prepare", err)
+		return decide.Result{}, decide.Fail("prepare", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Limits.TimeoutSeconds)*time.Second)
 	defer cancel()
 	stop := context.AfterFunc(s.ctx, cancel)
 	defer stop()
 	if err = s.acquire(ctx, e.Background); err != nil {
-		return Result{}, failure("queue", err)
+		return decide.Result{}, decide.Fail("queue", err)
 	}
 	defer s.release(e.Background)
-	for attempt := 1; attempt <= cfg.Limits.Retries+1; attempt++ {
-		if ctx.Err() != nil {
-			return Result{}, failure("deadline", ctx.Err())
-		}
-		if err = e.Check(ctx); err != nil {
-			return Result{}, failure("check", err)
-		}
-		id, err := s.ledger.reserve(e.Scope, attempt, raw, estimate, cfg)
-		if err != nil {
-			return Result{}, failure("reserve", err)
-		}
-		result, retry, callErr := s.provider.call(ctx, raw, e.Request)
-		if err = s.ledger.settle(id, result); err != nil {
-			return Result{}, failure("settle", err)
-		}
-		if callErr == nil {
-			if ctx.Err() != nil {
-				return Result{}, failure("deadline", ctx.Err())
-			}
-			if err = e.Check(ctx); err != nil {
-				return Result{}, failure("check", err)
-			}
-			if ctx.Err() != nil {
-				return Result{}, failure("deadline", ctx.Err())
-			}
-			return result, nil
-		}
-		if !retry || attempt > cfg.Limits.Retries {
-			return Result{}, failure("provider", callErr)
-		}
-		timer := time.NewTimer(time.Duration(250*(1<<(attempt-1))) * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return Result{}, failure("deadline", ctx.Err())
-		case <-timer.C:
-		}
-	}
-	return Result{}, failure("provider", ErrUnavailable)
+	return decide.Run(ctx, attempts{s.ledger, cfg}, decide.Attempts{
+		Scope: e.Scope, Request: raw, Estimate: estimate, Retries: cfg.Limits.Retries, Check: e.Check,
+		Call: func(ctx context.Context) (decide.Result, bool, error) { return s.provider.call(ctx, raw, e.Request) },
+	})
 }
+
+// attempts is the Postgres ledger as Run sees it, for one configuration.
+type attempts struct {
+	ledger *Ledger
+	config Config
+}
+
+func (a attempts) Reserve(scope decide.Scope, attempt int, request []byte, estimate int64) (string, error) {
+	return a.ledger.reserve(scope, attempt, request, estimate, a.config)
+}
+func (a attempts) Settle(id string, result decide.Result) error { return a.ledger.settle(id, result) }

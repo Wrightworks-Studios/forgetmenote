@@ -7,6 +7,7 @@ import (
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/webcore"
@@ -122,7 +123,7 @@ func (j *judgmentState) jobIDs() ([]string, error) {
 		return nil, err
 	}
 	if len(names) > judgmentJobLimit {
-		return nil, decision.ErrLimit
+		return nil, decide.ErrLimit
 	}
 	ids := []string{}
 	for _, name := range names {
@@ -307,7 +308,7 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 			return err
 		}
 		if len(ids) >= judgmentJobLimit {
-			return decision.ErrLimit
+			return decide.ErrLimit
 		}
 		return nil
 	})
@@ -323,10 +324,10 @@ func (s *Service) createJudgmentJob(ctx context.Context, user, project string, i
 func (s *Service) admitJudgmentJob(ctx context.Context, user, project string, input JobInput, automatic bool) (*decision.Service, *workspace.Store, catalog.Account, error) {
 	var none catalog.Account
 	if input.Organization != nil {
-		return nil, nil, none, decision.ErrInvalid
+		return nil, nil, none, decide.ErrInvalid
 	}
 	if input.Kind != "consistency" && input.Kind != "audit" && input.Kind != "organization" || strings.TrimSpace(input.OperationID) == "" || len(input.OperationID) > 128 || len(input.Sources) > 100 || len(input.Destinations) > 100 || len(input.Tags) > 100 || input.ExpectedWork != nil && *input.ExpectedWork < 0 {
-		return nil, nil, none, decision.ErrInvalid
+		return nil, nil, none, decide.ErrInvalid
 	}
 	judge, _ := s.hooks.Judge()
 	if err := s.hooks.Authorize(ctx, user, project, input.Kind, judge); err != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
@@ -63,7 +64,7 @@ type organizationAction struct {
 	Target       string                        `json:"target,omitempty"`
 	Key          string                        `json:"key,omitempty"`
 	Request      *workspace.OrganizationAction `json:"request,omitempty"`
-	Answers      map[string]decision.Answer    `json:"answers,omitempty"`
+	Answers      map[string]decide.Answer      `json:"answers,omitempty"`
 	Attempted    bool                          `json:"attempted,omitempty"`
 	Status       string                        `json:"status,omitempty"`
 	Reason       string                        `json:"reason,omitempty"`
@@ -99,7 +100,7 @@ func normalizeOrganizationPolicy(p organizationPolicy, snapshot workspace.Snapsh
 		return p, errors.New("choose at least one organization action")
 	}
 	if len(p.Vocabulary) > 100 || len(p.Folders) > 32 {
-		return p, decision.ErrLimit
+		return p, decide.ErrLimit
 	}
 	if p.Tags && len(p.Vocabulary) == 0 {
 		for _, f := range snapshot.Files {
@@ -111,7 +112,7 @@ func normalizeOrganizationPolicy(p organizationPolicy, snapshot workspace.Snapsh
 	for _, tag := range p.Vocabulary {
 		tag = strings.TrimSpace(tag)
 		if tag == "" || len(tag) > 80 || strings.ContainsAny(tag, "\x00\r\n") {
-			return p, decision.ErrInvalid
+			return p, decide.ErrInvalid
 		}
 		key := strings.ToLower(tag)
 		if !unique[key] {
@@ -146,11 +147,11 @@ func normalizeOrganizationPolicy(p organizationPolicy, snapshot workspace.Snapsh
 func (s *Service) createOrganizationJob(ctx context.Context, user, project string, input JobInput, automatic bool, changed map[string]bool) (judgmentJob, error) {
 	empty := judgmentJob{}
 	if input.Organization == nil || input.OperationID == "" || len(input.OperationID) > 128 || len(input.Sources) > 0 || len(input.Tags) > 0 || len(input.Destinations) > 0 {
-		return empty, decision.ErrInvalid
+		return empty, decide.ErrInvalid
 	}
 	request := *input.Organization
 	if request.Mode != "preview" && request.Mode != "apply" {
-		return empty, decision.ErrInvalid
+		return empty, decide.ErrInvalid
 	}
 	role := "comment"
 	if request.Mode == "apply" || automatic {
@@ -203,13 +204,13 @@ func (s *Service) createOrganizationJob(ctx context.Context, user, project strin
 		return empty, err
 	}
 	if request.Scope != "all" && request.Scope != "folder" && request.Scope != "selected" {
-		return empty, decision.ErrInvalid
+		return empty, decide.ErrInvalid
 	}
 	if request.Scope == "selected" && len(request.Paths) == 0 || request.Scope != "selected" && len(request.Paths) > 0 || request.Scope != "folder" && request.Folder != "" {
-		return empty, decision.ErrInvalid
+		return empty, decide.ErrInvalid
 	}
 	if request.Scope == "folder" && !slices.Contains(organizationFolders(snapshot), request.Folder) {
-		return empty, decision.ErrInvalid
+		return empty, decide.ErrInvalid
 	}
 	available := map[string]bool{}
 	for _, f := range snapshot.Files {
@@ -331,7 +332,7 @@ func (s *Service) createOrganizationJob(ctx context.Context, user, project strin
 			return err
 		}
 		if len(ids) >= judgmentJobLimit {
-			return decision.ErrLimit
+			return decide.ErrLimit
 		}
 		if request.Mode != "apply" {
 			return nil
@@ -355,7 +356,7 @@ func (s *Service) createOrganizationJob(ctx context.Context, user, project strin
 }
 func (s *Service) checkOrganizationJob(ctx context.Context, job judgmentJob, judge *decision.Service) error {
 	if job.Organization == nil {
-		return decision.ErrInvalid
+		return decide.ErrInvalid
 	}
 	if err := s.hooks.Authorize(ctx, job.Owner, job.Project, "organization", judge); err != nil {
 		return err

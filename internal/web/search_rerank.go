@@ -3,7 +3,7 @@ package web
 import (
 	"context"
 
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
 )
@@ -42,7 +42,7 @@ func (s *Server) bindSearchRerank(ctx context.Context, store *workspace.Store, p
 	}
 	query.Judgments = &knowledge.JudgmentRanking{
 		Service: judge,
-		Scope:   decision.Scope{Actor: account.ID, Notebook: project, Feature: "rerank", Run: "notebook-search-" + RandomToken(), Operation: "search"},
+		Scope:   decide.Scope{Actor: account.ID, Notebook: project, Feature: "rerank", Run: "notebook-search-" + RandomToken(), Operation: "search"},
 		Check: func(ctx context.Context) error {
 			if err := s.judgmentsAuthorized(ctx, user, project, "rerank", judge); err != nil {
 				return err

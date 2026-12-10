@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/filestate"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
@@ -99,7 +100,7 @@ func TestJudgmentFilesRoundTrip(t *testing.T) {
 	if err != nil || len(usage) != 3 || usage[0].Status != "settled" || usage[0].Tokens() != 942 || usage[1].Status != "unknown" || usage[1].Scope.Chat != "chat-7" || usage[2].Usage == nil {
 		t.Fatalf("the ledger changed: %+v %v", usage, err)
 	}
-	if _, err = ledger.ReserveExternal(usage[0].Scope, "fixture-model", []byte("again"), 1); !errors.Is(err, ErrAlreadyAttempted) {
+	if _, err = ledger.ReserveExternal(usage[0].Scope, "fixture-model", []byte("again"), 1); !errors.Is(err, decide.ErrAlreadyAttempted) {
 		t.Fatal("an imported attempt was reserved again:", err)
 	}
 	records, err := OpenRecords(db)
@@ -171,7 +172,7 @@ func TestJudgmentExportRecordsReservedCallsAsUnknown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = ledger.ReserveExternal(Scope{Actor: "alice", Notebook: "work", Feature: "rerank", Run: "run-4", Operation: "rank-1"}, "fixture-model", []byte("in flight"), 5); err != nil {
+	if _, err = ledger.ReserveExternal(decide.Scope{Actor: "alice", Notebook: "work", Feature: "rerank", Run: "run-4", Operation: "rank-1"}, "fixture-model", []byte("in flight"), 5); err != nil {
 		t.Fatal(err)
 	}
 	_, dir := exportFiles(t, db)

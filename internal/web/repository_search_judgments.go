@@ -5,7 +5,7 @@ import (
 	"sort"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/workspace"
@@ -79,7 +79,7 @@ func (s *Server) rerankRepositoryResults(ctx context.Context, q reposource.Searc
 		}
 		values, err := knowledge.ScorePassages(ctx, q.Query, passages, knowledge.JudgmentRanking{
 			Service: judge,
-			Scope:   decision.Scope{Actor: account.ID, Notebook: project, Feature: "rerank", Run: runID, Chat: chatID, Operation: state.Downloaded},
+			Scope:   decide.Scope{Actor: account.ID, Notebook: project, Feature: "rerank", Run: runID, Chat: chatID, Operation: state.Downloaded},
 			Check:   check,
 		})
 		if err != nil {

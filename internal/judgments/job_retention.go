@@ -2,7 +2,7 @@ package judgments
 
 import (
 	"errors"
-	"forgetmenote/internal/decision"
+	"forgetmenote/internal/decide"
 	"log/slog"
 	"slices"
 	"strings"
@@ -78,7 +78,7 @@ func (s *Service) roomForJudgmentJob() error {
 	if err == nil && len(ids) < judgmentJobLimit {
 		return nil
 	}
-	if err != nil && !errors.Is(err, decision.ErrLimit) {
+	if err != nil && !errors.Is(err, decide.ErrLimit) {
 		return err
 	}
 	if _, err = s.pruneJudgmentJobs(time.Now()); err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg"
 	"sync"
 	"time"
@@ -25,28 +26,18 @@ const (
 	ledgerKeepShare = 0.75
 )
 
-// Scope is trusted orchestration metadata, never model-selected. Operation is a
-// stable checkpoint identity; retries receive separate attempt numbers.
-type Scope struct {
-	Actor     string `json:"actor"`
-	Notebook  string `json:"notebook"`
-	Feature   string `json:"feature"`
-	Run       string `json:"run"`
-	Chat      string `json:"chat,omitempty"`
-	Operation string `json:"operation"`
-}
 type Record struct {
-	ID             string `json:"id"`
-	Scope          Scope  `json:"scope"`
-	Attempt        int    `json:"attempt"`
-	Day            string `json:"day"`
-	CreatedAt      string `json:"createdAt"`
-	InputHash      string `json:"inputHash"`
-	RequestedModel string `json:"requestedModel"`
-	ReturnedModel  string `json:"returnedModel,omitempty"`
-	Estimate       int64  `json:"estimate"`
-	Status         string `json:"status"`
-	Usage          *Usage `json:"usage,omitempty"`
+	ID             string        `json:"id"`
+	Scope          decide.Scope  `json:"scope"`
+	Attempt        int           `json:"attempt"`
+	Day            string        `json:"day"`
+	CreatedAt      string        `json:"createdAt"`
+	InputHash      string        `json:"inputHash"`
+	RequestedModel string        `json:"requestedModel"`
+	ReturnedModel  string        `json:"returnedModel,omitempty"`
+	Estimate       int64         `json:"estimate"`
+	Status         string        `json:"status"`
+	Usage          *decide.Usage `json:"usage,omitempty"`
 }
 
 func (r Record) Tokens() int64 {
@@ -75,8 +66,8 @@ func OpenLedger(db *pg.DB) (*Ledger, error) {
 	rand.Read(holder[:])
 	return &Ledger{db: db, holder: hex.EncodeToString(holder[:]), now: time.Now}, nil
 }
-func validScope(s Scope) bool {
-	if !identity(s.Actor, 128) || !identity(s.Notebook, 128) || !identity(s.Run, 128) || !identity(s.Operation, 128) || s.Chat != "" && !identity(s.Chat, 128) {
+func validScope(s decide.Scope) bool {
+	if !decide.ValidID(s.Actor, 128) || !decide.ValidID(s.Notebook, 128) || !decide.ValidID(s.Run, 128) || !decide.ValidID(s.Operation, 128) || s.Chat != "" && !decide.ValidID(s.Chat, 128) {
 		return false
 	}
 	switch s.Feature {
@@ -86,7 +77,7 @@ func validScope(s Scope) bool {
 	return false
 }
 func validRecord(r Record) bool {
-	if !validScope(r.Scope) || r.Attempt < 1 || r.Attempt > 3 || r.ID != recordID(r.Scope, r.Attempt) || !identity(r.RequestedModel, 128) || r.ReturnedModel != "" && !identity(r.ReturnedModel, 128) || r.Estimate < 1 || r.Estimate > 1000000000 || len(r.InputHash) != 64 {
+	if !validScope(r.Scope) || r.Attempt < 1 || r.Attempt > 3 || r.ID != recordID(r.Scope, r.Attempt) || !decide.ValidID(r.RequestedModel, 128) || r.ReturnedModel != "" && !decide.ValidID(r.ReturnedModel, 128) || r.Estimate < 1 || r.Estimate > 1000000000 || len(r.InputHash) != 64 {
 		return false
 	}
 	if _, err := hex.DecodeString(r.InputHash); err != nil {
@@ -103,9 +94,9 @@ func validRecord(r Record) bool {
 	}
 	return r.Status == "settled" && r.Usage != nil || (r.Status == "reserved" || r.Status == "unknown") && r.Usage == nil
 }
-func recordID(s Scope, attempt int) string {
+func recordID(s decide.Scope, attempt int) string {
 	raw, _ := json.Marshal(struct {
-		Scope   Scope
+		Scope   decide.Scope
 		Attempt int
 	}{s, attempt})
 	return digest(raw)
@@ -141,7 +132,7 @@ func (l *Ledger) Records() ([]Record, error) {
 		var holder string
 		var raw []byte
 		var r Record
-		if rows.Scan(&holder, &raw) != nil || !strictJSON(raw, &r) || !validRecord(r) {
+		if rows.Scan(&holder, &raw) != nil || !decide.DecodeStrict(raw, &r) || !validRecord(r) {
 			return nil, ErrStorage
 		}
 		if r.Status == "reserved" && holder != l.holder {
@@ -154,12 +145,12 @@ func (l *Ledger) Records() ([]Record, error) {
 	}
 	return out, nil
 }
-func (l *Ledger) reserve(scope Scope, attempt int, raw []byte, estimate int64, c Config) (string, error) {
+func (l *Ledger) reserve(scope decide.Scope, attempt int, raw []byte, estimate int64, c Config) (string, error) {
 	if !l.open() {
 		return "", ErrStorage
 	}
 	if !validScope(scope) || attempt < 1 || attempt > 3 || estimate < 1 {
-		return "", ErrInvalid
+		return "", decide.ErrInvalid
 	}
 	now := l.now().UTC()
 	id := recordID(scope, attempt)
@@ -183,9 +174,9 @@ func (l *Ledger) reserve(scope Scope, attempt int, raw []byte, estimate int64, c
 		case inserted:
 			return id, nil
 		case exists:
-			return "", ErrAlreadyAttempted
+			return "", decide.ErrAlreadyAttempted
 		case compacted:
-			return "", ErrLimit
+			return "", decide.ErrLimit
 		}
 		if err = l.compact(ctx, now, c.Limits.LedgerRecords); err != nil {
 			return "", ErrStorage
@@ -232,7 +223,7 @@ func (l *Ledger) compact(ctx context.Context, now time.Time, capacity int) error
 		return err
 	})
 }
-func (l *Ledger) settle(id string, result Result) error {
+func (l *Ledger) settle(id string, result decide.Result) error {
 	if !l.open() {
 		return ErrStorage
 	}
@@ -242,14 +233,14 @@ func (l *Ledger) settle(id string, result Result) error {
 	var raw []byte
 	err := l.db.Pool.QueryRow(ctx, `SELECT holder, record::text FROM jev_usage WHERE org = $1 AND id = $2`, l.db.Org, id).Scan(&holder, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrInvalid
+		return decide.ErrInvalid
 	}
 	var r Record
-	if err != nil || !strictJSON(raw, &r) {
+	if err != nil || !decide.DecodeStrict(raw, &r) {
 		return ErrStorage
 	}
 	if r.Status != "reserved" || holder != l.holder {
-		return ErrAlreadyAttempted
+		return decide.ErrAlreadyAttempted
 	}
 	r.Status = "unknown"
 	if result.Usage != nil {
@@ -257,11 +248,11 @@ func (l *Ledger) settle(id string, result Result) error {
 		r.Usage = &u
 		r.Status = "settled"
 	}
-	if identity(result.Model, 128) {
+	if decide.ValidID(result.Model, 128) {
 		r.ReturnedModel = result.Model
 	}
 	if !validRecord(r) {
-		return ErrInvalid
+		return decide.ErrInvalid
 	}
 	if raw, err = json.Marshal(r); err != nil {
 		return ErrStorage
@@ -272,7 +263,7 @@ func (l *Ledger) settle(id string, result Result) error {
 		return ErrStorage
 	}
 	if tag.RowsAffected() != 1 {
-		return ErrAlreadyAttempted
+		return decide.ErrAlreadyAttempted
 	}
 	return nil
 }
@@ -280,12 +271,12 @@ func (l *Ledger) settle(id string, result Result) error {
 // ReserveExternal extends the existing paid-work journal to source processing.
 // A stable operation can be reserved once; restart and unknown usage never make
 // it eligible for replay. Inputs are hashed, never retained in the ledger.
-func (l *Ledger) ReserveExternal(scope Scope, model string, input []byte, estimate int64) (string, error) {
-	if !identity(model, 128) {
-		return "", ErrInvalid
+func (l *Ledger) ReserveExternal(scope decide.Scope, model string, input []byte, estimate int64) (string, error) {
+	if !decide.ValidID(model, 128) {
+		return "", decide.ErrInvalid
 	}
 	return l.reserve(scope, 1, input, estimate, Config{Model: model, Limits: Limits{LedgerRecords: 20000}})
 }
-func (l *Ledger) SettleExternal(id string, model string, usage *Usage) error {
-	return l.settle(id, Result{Model: model, Usage: usage})
+func (l *Ledger) SettleExternal(id string, model string, usage *decide.Usage) error {
+	return l.settle(id, decide.Result{Model: model, Usage: usage})
 }

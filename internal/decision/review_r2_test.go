@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"forgetmenote/internal/decide"
 	"net/http"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func TestTypedAliasesCannotOverrideAnswersOrAccounting(t *testing.T) {
 			})
 			defer s.Close()
 			result, err := s.Evaluate(context.Background(), evaluation())
-			if !errors.Is(err, ErrInvalid) || len(result.Answers) != 0 {
+			if !errors.Is(err, decide.ErrInvalid) || len(result.Answers) != 0 {
 				t.Fatalf("aliased typed fields escaped: %+v %v", result, err)
 			}
 			records, _ := l.Records()
@@ -72,9 +73,9 @@ func TestIndependentAccountingSurvivesHTTPFailuresAndAnswerDuplicates(t *testing
 			})
 			defer s.Close()
 			result, err := s.Evaluate(context.Background(), evaluation())
-			expected := ErrInvalid
+			expected := decide.ErrInvalid
 			if kind == "http error" {
-				expected = ErrUnavailable
+				expected = decide.ErrUnavailable
 			}
 			if !errors.Is(err, expected) || len(result.Answers) > 0 || strings.Contains(err.Error(), "private-marker") {
 				t.Fatalf("unsafe provider failure: %+v %v", result, err)
@@ -123,7 +124,7 @@ func TestRoundedDistributionSupportsAllDeclaredChoiceSizes(t *testing.T) {
 			s, _ := fixture(t, func(w http.ResponseWriter, r *http.Request) { w.Write(body) })
 			defer s.Close()
 			e := evaluation()
-			e.Request.Questions["support"] = Question{Type: "choice", Instructions: "Which option?", Criteria: criteria}
+			e.Request.Questions["support"] = decide.Question{Type: "choice", Instructions: "Which option?", Criteria: criteria}
 			_, err := s.Evaluate(context.Background(), e)
 			if (err == nil) != (probability == .06) {
 				t.Fatalf("rounded distribution %v: %v", probability, err)
@@ -146,7 +147,7 @@ func TestAccountingAmbiguityAndResponseLimitsRemainUnknown(t *testing.T) {
 			}
 			s, l := fixture(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500); w.Write([]byte(body)) })
 			defer s.Close()
-			if _, err := s.Evaluate(context.Background(), evaluation()); !errors.Is(err, ErrUnavailable) {
+			if _, err := s.Evaluate(context.Background(), evaluation()); !errors.Is(err, decide.ErrUnavailable) {
 				t.Fatal(err)
 			}
 			records, _ := l.Records()
@@ -162,7 +163,7 @@ func TestUserDefinedQuestionAndOptionKeysRemainCaseSensitive(t *testing.T) {
 	})
 	defer s.Close()
 	e := evaluation()
-	e.Request.Questions["SUPPORT"] = Question{Type: "choice", Instructions: "Which?", Criteria: map[string]string{"yes": "first", "YES": "second"}}
+	e.Request.Questions["SUPPORT"] = decide.Question{Type: "choice", Instructions: "Which?", Criteria: map[string]string{"yes": "first", "YES": "second"}}
 	result, err := s.Evaluate(context.Background(), e)
 	if err != nil || len(result.Answers) != 2 || result.Answers["SUPPORT"].Probabilities["YES"] != .1 {
 		t.Fatalf("case-sensitive user keys collapsed: %+v %v", result, err)
