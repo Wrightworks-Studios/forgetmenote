@@ -12,10 +12,10 @@ import (
 	"strings"
 	"sync"
 
-	"forgetmenote/internal/gitpack"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitpack"
 )
 
 // writePack writes the objects of nb's revisions after seq after into the
