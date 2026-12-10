@@ -1,7 +1,8 @@
-package sources
+package sourcefmt
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -9,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"forgetmenote/internal/workspace"
+	"forgetmenote/internal/notefmt"
 )
 
 func attr(e xml.StartElement, name string) string {
@@ -29,6 +30,17 @@ func headingLevel(style string) int {
 	}
 	return 0
 }
+
+// DOCXText extracts a Word document's main text: paragraphs, headings by
+// their style or outline level, and tables after a "## Table N" heading.
+func DOCXText(ctx context.Context, data []byte, limits Limits) (string, error) {
+	p, err := openPackage(ctx, data, limits)
+	if err != nil {
+		return "", err
+	}
+	return docxText(p)
+}
+
 func docxText(p *documentPackage) (string, error) {
 	part, err := p.officePart("word/document.xml")
 	if err != nil {
@@ -130,7 +142,7 @@ func docxText(p *documentPackage) (string, error) {
 						if level > 0 {
 							out.WriteString(strings.Repeat("#", level) + " ")
 						}
-						out.WriteString(workspace.EscapeSourceText(value) + "\n\n")
+						out.WriteString(notefmt.EscapeSourceText(value) + "\n\n")
 					}
 					inParagraph = false
 				}
@@ -138,28 +150,28 @@ func docxText(p *documentPackage) (string, error) {
 				if inCell {
 					cells = append(cells, strings.Join(cell, "\n"))
 					inCell = false
-					if len(cells) > maxTableColumns() {
+					if len(cells) > p.limits.tableColumns() {
 						return "", errors.New("DOCX table exceeds 128 columns")
 					}
 				}
 			case "tr":
 				if table {
 					rows = append(rows, tableRow{len(rows) + 1, cells})
-					if len(rows) > maxTableRows() {
+					if len(rows) > p.limits.tableRows() {
 						return "", errors.New("DOCX table exceeds the row budget derived from FMN_LIMIT_SOURCE_TEXT_BYTES")
 					}
 				}
 			case "tbl":
 				if table {
 					fmt.Fprintf(&out, "## Table %d\n\n", tableNumber)
-					if err := writeTable(&out, rows); err != nil {
+					if err := writeTable(&out, rows, p.limits); err != nil {
 						return "", err
 					}
 					table = false
 				}
 			}
 		}
-		if out.Len()+paragraph.Len() > workspace.MaxSourceText() {
+		if out.Len()+paragraph.Len() > p.limits.TextBytes {
 			return "", errors.New("extracted DOCX text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
 		}
 	}
@@ -198,6 +210,16 @@ type worksheetCell struct {
 	Inline  stringRuns `xml:"is"`
 }
 
+// XLSXText extracts a workbook's stored cell values, one "## Sheet N — Name"
+// section per sheet, hidden ones included. Formulas are never calculated.
+func XLSXText(ctx context.Context, data []byte, limits Limits) (string, error) {
+	p, err := openPackage(ctx, data, limits)
+	if err != nil {
+		return "", err
+	}
+	return xlsxText(p)
+}
+
 func xlsxText(p *documentPackage) (string, error) {
 	part, err := p.officePart("xl/workbook.xml")
 	if err != nil {
@@ -233,7 +255,7 @@ func xlsxText(p *documentPackage) (string, error) {
 			if err = p.xml(target, &doc); err != nil {
 				return "", err
 			}
-			if len(doc.Items) > maxTableCells() {
+			if len(doc.Items) > p.limits.tableCells() {
 				return "", errors.New("too many shared spreadsheet strings")
 			}
 			for _, item := range doc.Items {
@@ -248,7 +270,7 @@ func xlsxText(p *documentPackage) (string, error) {
 		if sheet.State == "hidden" || sheet.State == "veryHidden" {
 			name += " (hidden)"
 		}
-		fmt.Fprintf(&out, "## Sheet %d — %s\n\n", index+1, workspace.EscapeSourceText(name))
+		fmt.Fprintf(&out, "## Sheet %d — %s\n\n", index+1, notefmt.EscapeSourceText(name))
 		link, ok := links[sheet.ID]
 		if !ok {
 			return "", errors.New("worksheet relationship is missing")
@@ -274,7 +296,7 @@ func xlsxText(p *documentPackage) (string, error) {
 		if err = p.xml(target, &doc); err != nil {
 			return "", err
 		}
-		if len(doc.Rows) > maxTableRows() {
+		if len(doc.Rows) > p.limits.tableRows() {
 			return "", errors.New("worksheet exceeds the row budget derived from FMN_LIMIT_SOURCE_TEXT_BYTES")
 		}
 		rows := []tableRow{}
@@ -302,7 +324,7 @@ func xlsxText(p *documentPackage) (string, error) {
 						return "", errors.New("cell row does not match worksheet row")
 					}
 				}
-				if col <= lastCol || col >= maxTableColumns() {
+				if col <= lastCol || col >= p.limits.tableColumns() {
 					return "", errors.New("invalid or oversized worksheet columns")
 				}
 				lastCol = col
@@ -334,12 +356,12 @@ func xlsxText(p *documentPackage) (string, error) {
 					}
 				}
 				textBytes += len(value)
-				if textBytes > workspace.MaxSourceText() {
+				if textBytes > p.limits.TextBytes {
 					return "", errors.New("worksheet cell text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
 				}
 				cells[col] = value
 				total++
-				if total > maxTableCells() {
+				if total > p.limits.tableCells() {
 					return "", errors.New("workbook exceeds the logical cell budget derived from FMN_LIMIT_SOURCE_TEXT_BYTES")
 				}
 			}
@@ -348,7 +370,7 @@ func xlsxText(p *documentPackage) (string, error) {
 		if len(rows) == 0 {
 			out.WriteString("No stored cells.\n\n")
 		}
-		if err = writeTable(&out, rows); err != nil {
+		if err = writeTable(&out, rows, p.limits); err != nil {
 			return "", err
 		}
 	}

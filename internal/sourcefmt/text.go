@@ -1,4 +1,4 @@
-package sources
+package sourcefmt
 
 import (
 	"bytes"
@@ -6,17 +6,18 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/capacity"
 	"io"
 	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"forgetmenote/internal/workspace"
+	"forgetmenote/internal/notefmt"
 )
 
-func plainText(raw []byte) (string, error) {
+// PlainText decodes UTF-8, or UTF-16 with a byte-order mark, to text with \n
+// line endings. It does not escape the text.
+func PlainText(raw []byte, limits Limits) (string, error) {
 	data := bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
 	if len(data) >= 2 && (bytes.Equal(data[:2], []byte{0xff, 0xfe}) || bytes.Equal(data[:2], []byte{0xfe, 0xff})) {
 		if len(data)%2 != 0 {
@@ -45,17 +46,11 @@ func plainText(raw []byte) (string, error) {
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", errors.New("text must be UTF-8 or UTF-16 with a byte-order mark")
 	}
-	if len(data) > workspace.MaxSourceText() {
+	if len(data) > limits.TextBytes {
 		return "", errors.New("text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
 	}
 	return strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"), nil
 }
-
-func maxTableRows() int    { return maxTableCells() }
-func maxTableColumns() int { return maxTableCells() }
-
-// Each logical cell retains strings and row/grid metadata, even when empty.
-func maxTableCells() int { return capacity.SourceTextBytes.Limit() / 40 }
 
 type tableRow struct {
 	number int
@@ -71,11 +66,11 @@ func columnName(index int) string {
 	return out
 }
 func tableCell(value string) string {
-	value = workspace.EscapeSourceText(strings.ReplaceAll(value, "\r", ""))
+	value = notefmt.EscapeSourceText(strings.ReplaceAll(value, "\r", ""))
 	return strings.ReplaceAll(value, "\n", "<br>")
 }
-func writeTable(out *strings.Builder, rows []tableRow) error {
-	if len(rows) > maxTableRows() {
+func writeTable(out *strings.Builder, rows []tableRow, limits Limits) error {
+	if len(rows) > limits.tableRows() {
 		return errors.New("table exceeds the row budget derived from FMN_LIMIT_SOURCE_TEXT_BYTES")
 	}
 	width, total, textBytes := 0, 0, 0
@@ -86,10 +81,10 @@ func writeTable(out *strings.Builder, rows []tableRow) error {
 			textBytes += len(cell)
 		}
 	}
-	if textBytes > workspace.MaxSourceText() {
+	if textBytes > limits.TextBytes {
 		return errors.New("table cell text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
 	}
-	if width > maxTableColumns() || total > maxTableCells() || width*len(rows) > maxTableCells() {
+	if width > limits.tableColumns() || total > limits.tableCells() || width*len(rows) > limits.tableCells() {
 		return errors.New("table exceeds the logical cell budget derived from FMN_LIMIT_SOURCE_TEXT_BYTES")
 	}
 	for start := 0; start < len(rows); start += 100 {
@@ -109,7 +104,7 @@ func writeTable(out *strings.Builder, rows []tableRow) error {
 				out.WriteString(" " + cell + " |")
 			}
 			out.WriteByte('\n')
-			if out.Len() > workspace.MaxSourceText() {
+			if out.Len() > limits.TextBytes {
 				return errors.New("extracted text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
 			}
 		}
@@ -117,8 +112,11 @@ func writeTable(out *strings.Builder, rows []tableRow) error {
 	}
 	return nil
 }
-func delimitedText(raw []byte, delimiter rune) (string, error) {
-	text, err := plainText(raw)
+
+// DelimitedText reads CSV, or another delimiter's records, as a numbered
+// table whose first record is data like the rest.
+func DelimitedText(raw []byte, delimiter rune, limits Limits) (string, error) {
+	text, err := PlainText(raw, limits)
 	if err != nil {
 		return "", err
 	}
@@ -136,13 +134,13 @@ func delimitedText(raw []byte, delimiter rune) (string, error) {
 			return "", fmt.Errorf("invalid delimited text at record %d: %w", len(rows)+1, err)
 		}
 		cells += len(record)
-		if len(rows) >= maxTableRows() || len(record) > maxTableColumns() || cells > maxTableCells() {
+		if len(rows) >= limits.tableRows() || len(record) > limits.tableColumns() || cells > limits.tableCells() {
 			return "", errors.New("table exceeds the logical cell budget derived from FMN_LIMIT_SOURCE_TEXT_BYTES")
 		}
 		rows = append(rows, tableRow{len(rows) + 1, record})
 	}
 	var out strings.Builder
-	err = writeTable(&out, rows)
+	err = writeTable(&out, rows, limits)
 	return out.String(), err
 }
 func cellColumn(ref string) (int, int, error) {

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
@@ -154,7 +155,7 @@ func TestContainerConcurrentDifferentNotesAndLiveConflict(t *testing.T) {
 func TestContainerSourceCaptureAndRefreshPreserveMembership(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	capture := SourceCapture{Title: "Original source", Original: []byte("Original evidence"), Text: "Original evidence\n", Record: SourceRecord{MIME: "text/plain", Method: "uploaded"}}
+	capture := SourceCapture{Title: "Original source", Original: []byte("Original evidence"), Text: "Original evidence\n", Record: notefmt.SourceRecord{MIME: "text/plain", Method: "uploaded"}}
 	doc, err := s.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -163,12 +164,12 @@ func TestContainerSourceCaptureAndRefreshPreserveMembership(t *testing.T) {
 	if err != nil || container != "" {
 		t.Fatalf("source archive auto-classified: %s %v", container, err)
 	}
-	original := ParseSource(doc.Content)
+	original := notefmt.ParseSource(doc.Content)
 	doc, err = s.SetContainer(ctx, doc.Path, "archive", doc.Revision, "editor")
 	if err != nil {
 		t.Fatal(err)
 	}
-	classified := ParseSource(doc.Content)
+	classified := notefmt.ParseSource(doc.Content)
 	if *original != *classified {
 		t.Fatalf("source identity changed: %+v %+v", original, classified)
 	}

@@ -1,7 +1,8 @@
-package sources
+package sourcefmt
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -23,7 +24,7 @@ func documentTree(p *documentPackage, part string) (*xmlNode, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateDocumentXML(p.ctx, raw); err != nil {
+	if err := validateDocumentXML(p.ctx, raw, p.limits); err != nil {
 		return nil, err
 	}
 	decoder := xml.NewDecoder(contextReader{p.ctx, bytes.NewReader(raw)})
@@ -125,7 +126,7 @@ func pptxParagraph(n *xmlNode) string {
 	}
 	return strings.TrimSpace(out.String())
 }
-func tableRows(n *xmlNode, odf bool) ([][]string, error) {
+func tableRows(n *xmlNode, odf bool, limits Limits) ([][]string, error) {
 	var rows [][]string
 	rowName, cellName := "tr", "tc"
 	if odf {
@@ -158,7 +159,7 @@ func tableRows(n *xmlNode, odf bool) ([][]string, error) {
 			if odf && cell.attribute("number-columns-repeated") != "" {
 				count, _ = strconv.Atoi(cell.attribute("number-columns-repeated"))
 			}
-			if count < 1 || len(cells)+count > maxTableColumns() {
+			if count < 1 || len(cells)+count > limits.tableColumns() {
 				return nil, errors.New("document table exceeds column budget")
 			}
 			for range count {
@@ -169,7 +170,7 @@ func tableRows(n *xmlNode, odf bool) ([][]string, error) {
 		if odf && row.attribute("number-rows-repeated") != "" {
 			count, _ = strconv.Atoi(row.attribute("number-rows-repeated"))
 		}
-		if count < 1 || len(rows)+count > maxTableRows() || (len(rows)+count)*len(cells) > maxTableCells() {
+		if count < 1 || len(rows)+count > limits.tableRows() || (len(rows)+count)*len(cells) > limits.tableCells() {
 			return nil, errors.New("document table exceeds cell budget")
 		}
 		for range count {
@@ -188,10 +189,10 @@ func tableRows(n *xmlNode, odf bool) ([][]string, error) {
 	}
 	return rows, nil
 }
-func structuredBlocks(n *xmlNode, odf bool) ([]documentBlock, error) {
+func structuredBlocks(n *xmlNode, odf bool, limits Limits) ([]documentBlock, error) {
 	switch n.name.Local {
 	case "tbl", "table":
-		rows, err := tableRows(n, odf)
+		rows, err := tableRows(n, odf, limits)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +219,7 @@ func structuredBlocks(n *xmlNode, odf bool) ([]documentBlock, error) {
 	}
 	var blocks []documentBlock
 	for _, child := range n.children {
-		found, err := structuredBlocks(child, odf)
+		found, err := structuredBlocks(child, odf, limits)
 		if err != nil {
 			return nil, err
 		}
@@ -265,7 +266,7 @@ func pptxResult(p *documentPackage) (documentResult, error) {
 		if tree.name.Local != "sld" {
 			return result, errors.New("invalid PowerPoint slide part")
 		}
-		blocks, err := structuredBlocks(tree, false)
+		blocks, err := structuredBlocks(tree, false, p.limits)
 		if err != nil {
 			return result, err
 		}
@@ -295,7 +296,7 @@ func odfResult(p *documentPackage, extension string) (documentResult, error) {
 		groups = body
 	}
 	for _, group := range groups {
-		blocks, err := structuredBlocks(group, true)
+		blocks, err := structuredBlocks(group, true, p.limits)
 		if err != nil {
 			return result, err
 		}
@@ -303,9 +304,37 @@ func odfResult(p *documentPackage, extension string) (documentResult, error) {
 	}
 	return result, nil
 }
-func nativeStructured(extension string, p *documentPackage) (string, string, string, error) {
+
+// StructuredText extracts a PowerPoint (".pptx") or OpenDocument (".odt",
+// ".ods", ".odp") package as numbered sections: one per slide, sheet or
+// document. It returns the Markdown, the extractor's name and the extraction
+// state: "extracted", "partial" when a table's text was lost, or "no-text".
+func StructuredText(ctx context.Context, extension string, data []byte, limits Limits) (markdown, extractor, state string, err error) {
+	if extension != ".pptx" && extension != ".odt" && extension != ".ods" && extension != ".odp" {
+		return "", "", "", errors.New("unsupported native source format")
+	}
+	p, err := openPackage(ctx, data, limits)
+	if err != nil {
+		return "", "", "", err
+	}
+	// Bound expansion and reject XML entities before any third-party parser
+	// reads the package. Parts are never extracted into the filesystem.
+	for name := range p.files {
+		if strings.HasSuffix(name, ".xml") || strings.HasSuffix(name, ".rels") {
+			raw, err := p.read(name)
+			if err != nil {
+				return "", "", "", err
+			}
+			if err := validateDocumentXML(ctx, raw, limits); err != nil {
+				return "", "", "", err
+			}
+		}
+	}
+	// The parse reads the package again, with a read budget of its own.
+	if p, err = openPackage(ctx, data, limits); err != nil {
+		return "", "", "", err
+	}
 	var result documentResult
-	var err error
 	if extension == ".pptx" {
 		result, err = pptxResult(p)
 	} else {
@@ -314,5 +343,5 @@ func nativeStructured(extension string, p *documentPackage) (string, string, str
 	if err != nil {
 		return "", "", "", err
 	}
-	return renderDocumentResult(result)
+	return renderDocumentResult(result, limits)
 }

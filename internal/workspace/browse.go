@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"forgetmenote/internal/notefmt"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 )
@@ -80,7 +81,7 @@ func NoteSummary(content []byte) (string, string) {
 }
 
 func noteText(content []byte) (string, string) {
-	body := MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	if len(body) > displayTextBudget {
 		end := displayTextBudget
 		for end > 0 && !utf8.RuneStart(body[end]) {
@@ -135,7 +136,7 @@ func shortenPreview(value string, limit int) string {
 // SearchExcerpt is display text only. Citations and evidence retain their original Markdown.
 func SearchExcerpt(content []byte, query string) string {
 	query = strings.TrimSpace(query)
-	body := MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	offset := len(content) - len(body)
 	index := 0
 	if query != "" {
@@ -181,7 +182,7 @@ func MarkdownRangeExcerpts(content []byte, ranges [][2]int, query string) []stri
 	return markdownRangeExcerpts(content, ranges, query, false)
 }
 func markdownRangeExcerpts(content []byte, ranges [][2]int, query string, omitTitle bool) []string {
-	body := MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	offset := len(content) - len(body)
 	selection := &excerptSelection{ranges: make([][2]int, len(ranges)), unavailable: make([]bool, len(ranges))}
 	for i, r := range ranges {

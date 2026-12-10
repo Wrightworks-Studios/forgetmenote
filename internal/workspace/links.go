@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"forgetmenote/internal/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -33,7 +34,7 @@ func rewriteLinks(source []byte, oldNote, newNote, from, to string) []byte {
 			}
 		}
 	}
-	body := MarkdownBody(source)
+	body := notefmt.MarkdownBody(source)
 	hide(0, len(source)-len(body))
 	tree := goldmark.DefaultParser().Parse(text.NewReader(masked))
 	ast.Walk(tree, func(node ast.Node, entering bool) (ast.WalkStatus, error) {

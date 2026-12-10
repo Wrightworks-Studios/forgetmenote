@@ -11,6 +11,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chatrun"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 )
 
@@ -117,7 +118,7 @@ func (s *Service) routeLearning(ctx context.Context, r *automation.Run, groups m
 		if !slices.Contains(r.Learning.Sources, p) {
 			r.Learning.Sources = append(r.Learning.Sources, p)
 		}
-		body := string(workspace.MarkdownBody(profiles[p].Content))
+		body := string(notefmt.MarkdownBody(profiles[p].Content))
 		stateProfiles[fmt.Sprintf("p%d", i)] = map[string]any{"path": p, "excerpt": chatrun.TextLimit(body, 1400)}
 	}
 	patterns := map[string]any{}

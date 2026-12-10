@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 
+	"forgetmenote/internal/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"golang.org/x/net/html"
@@ -12,7 +13,7 @@ import (
 // Visible text is derived, never a second persisted representation of a note.
 func commentText(content []byte) string {
 	var rendered bytes.Buffer
-	goldmark.New(goldmark.WithExtensions(extension.GFM)).Convert(MarkdownBody(content), &rendered)
+	goldmark.New(goldmark.WithExtensions(extension.GFM)).Convert(notefmt.MarkdownBody(content), &rendered)
 	root, err := html.Parse(&rendered)
 	if err != nil {
 		return ""

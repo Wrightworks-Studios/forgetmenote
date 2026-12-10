@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"forgetmenote/internal/capacity"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
@@ -654,7 +655,7 @@ func (n *dbNotebook) prepareIdentities(ctx context.Context, changes map[string][
 		}
 		id, err := documentID(p, content)
 		if err != nil {
-			if !IsArtifact(p) && n.identityIDs[p] == "" && !hasFrontMatterField(content, "fmn-id") {
+			if !IsArtifact(p) && n.identityIDs[p] == "" && !notefmt.HasField(content, "fmn-id") {
 				continue
 			}
 			return err

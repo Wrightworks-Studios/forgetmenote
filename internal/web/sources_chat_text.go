@@ -14,7 +14,9 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/outgoing"
+	"forgetmenote/internal/sourcefmt"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
@@ -115,7 +117,7 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 	if err != nil {
 		return sourceChatTextOutput{}, err
 	}
-	record := workspace.ParseSource(note.Content)
+	record := notefmt.ParseSource(note.Content)
 	if record == nil {
 		return sourceChatTextOutput{}, webcore.Error{Status: 400, Code: "invalid_request", Message: "the note is not an archived source"}
 	}
@@ -212,7 +214,7 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 	if text == "" {
 		return sourceChatTextOutput{}, chatTextEmpty
 	}
-	capture, err := sources.PrepareSupplied(path.Base(record.Original), record.URL, original.Content, "ForgetMeNote chat; "+model, sources.SuppliedText{Unit: "page", Sections: []sources.SuppliedSection{{Number: 1, Text: text}}})
+	capture, err := sources.PrepareSupplied(path.Base(record.Original), record.URL, original.Content, "ForgetMeNote chat; "+model, sourcefmt.SuppliedText{Unit: "page", Sections: []sourcefmt.SuppliedSection{{Number: 1, Text: text}}})
 	if err != nil {
 		return sourceChatTextOutput{}, chatTextUnstorable
 	}

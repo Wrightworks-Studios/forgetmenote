@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"forgetmenote/internal/gitexport"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 )
 
@@ -205,7 +206,7 @@ func importNoteID(path string, content []byte) (string, error) {
 		return documentID(path, content)
 	}
 	id, err := NoteID(content)
-	if err != nil && !hasFrontMatterField(content, "fmn-id") {
+	if err != nil && !notefmt.HasField(content, "fmn-id") {
 		return "", nil
 	}
 	return id, err

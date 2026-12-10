@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"forgetmenote/internal/auth"
+	"forgetmenote/internal/notefmt"
+	"forgetmenote/internal/sourcefmt"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
@@ -70,8 +72,8 @@ type Input struct {
 	Revision string  `json:"revision,omitempty" jsonschema:"Required current note revision when refreshing an existing source."`
 	// An agent's own extraction replaces the server's. Only the synchronous
 	// archive and preview take it; durable jobs exist for server extraction.
-	Text      *sources.SuppliedText `json:"text,omitempty" jsonschema:"Your own extraction of the original in data, for a format source_formats marks extractedBy agent (or a PDF with scanned pages). The server stores it instead of extracting, labelled client-supplied and unverified. Requires data and extractor."`
-	Extractor string                `json:"extractor,omitempty" jsonschema:"With text: the agent and model that extracted it, such as 'Example Agent 2; example-model-5'. One line of at most 200 characters."`
+	Text      *sourcefmt.SuppliedText `json:"text,omitempty" jsonschema:"Your own extraction of the original in data, for a format source_formats marks extractedBy agent (or a PDF with scanned pages). The server stores it instead of extracting, labelled client-supplied and unverified. Requires data and extractor."`
+	Extractor string                  `json:"extractor,omitempty" jsonschema:"With text: the agent and model that extracted it, such as 'Example Agent 2; example-model-5'. One line of at most 200 characters."`
 }
 type Prepared struct {
 	Capture   workspace.SourceCapture `json:"capture"`
@@ -82,7 +84,7 @@ type Prepared struct {
 }
 
 type FormatView struct {
-	workspace.SourceFormat
+	notefmt.SourceFormat
 	// ExtractedBy is "server" or "agent": whether a connected agent should
 	// read the original itself and upload its text with it.
 	ExtractedBy   string `json:"extractedBy"`
@@ -248,7 +250,7 @@ func Awaiting(ctx context.Context, store *workspace.Store) (AwaitingText, error)
 			out.More = true
 			break
 		}
-		out.Sources = append(out.Sources, AwaitingSource{Path: entry.Path, Title: entry.Metadata.Title, Format: workspace.SourceFormatForMIME(record.MIME).Name, MIME: record.MIME, Extraction: record.Extraction, Warning: record.Warning, Original: record.Original, Revision: revision})
+		out.Sources = append(out.Sources, AwaitingSource{Path: entry.Path, Title: entry.Metadata.Title, Format: notefmt.SourceFormatForMIME(record.MIME).Name, MIME: record.MIME, Extraction: record.Extraction, Warning: record.Warning, Original: record.Original, Revision: revision})
 	}
 	return out, nil
 }

@@ -75,7 +75,7 @@ none. Shared contracts stay in
 every build: the message and card types (`internal/messaging/post.go`), the SQL
 operation contract and guard
 (`internal/connectors/database.go`, `redshift_policy.go`), the source format
-catalog (`internal/workspace/source_formats.go`), and the single gate that maps
+catalog (`internal/notefmt/formats.go`), and the single gate that maps
 a source format to its integration (`internal/sources/formats.go`).
 
 ## Tests

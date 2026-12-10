@@ -21,6 +21,7 @@ import (
 	"forgetmenote/internal/jsonfile"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/notebooks"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/quicknotes"
@@ -125,7 +126,7 @@ var sentinels = []struct {
 	{409, "dirty_workspace", "", []error{workspace.ErrDirty}},
 	{409, "conflict", "", []error{workspace.ErrConflict, backups.ErrConflict, reposource.ErrConflict, reposource.ErrBusy, catalog.ErrLastOwner, catalog.ErrLastAdmin, chat.ErrConflict, chat.ErrDeleteActive, chat.ErrRunActive, connectors.ErrPersonalChanged, connectors.ErrSchemaChanged, pg.ErrConflict}},
 	{413, "too_large", "", []error{workspace.ErrBundleTooLarge, workspace.ErrLimit, reposource.ErrLimit, pg.ErrTooLarge, blob.ErrTooLarge}},
-	{400, "invalid_request", "", []error{workspace.ErrInvalid, workspace.ErrBundle, catalog.ErrLocalInput, quicknotes.ErrInput, sources.ErrRejected, decision.ErrInvalid, connectors.ErrInvalid, pg.ErrNUL}},
+	{400, "invalid_request", "", []error{workspace.ErrInvalid, notefmt.ErrInvalid, workspace.ErrBundle, catalog.ErrLocalInput, quicknotes.ErrInput, sources.ErrRejected, decision.ErrInvalid, connectors.ErrInvalid, pg.ErrNUL}},
 	{429, "capacity", "", []error{workspace.ErrCapacity, workspace.ErrLiveCapacity, chat.ErrCapacity, capacity.ErrBusy, decision.ErrLimit, sources.ErrJobCapacity, connectors.ErrProviderBusy}},
 	{404, "not_found", "Conversation not found", []error{chat.ErrNotFound}},
 	{404, "not_found", "", []error{os.ErrNotExist}},

@@ -10,6 +10,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/personal"
 	"forgetmenote/internal/workspace"
 )
@@ -85,7 +86,7 @@ func TestPersonalMemoryConflictKeepsEmployeeEditAndRecoverableProposal(t *testin
 			t.Fatal(err)
 		}
 		state.Hashes[seed.Path] = workspace.ContentHash(doc.Content)
-		state.Content[seed.Path] = string(workspace.MarkdownBody(doc.Content))
+		state.Content[seed.Path] = string(notefmt.MarkdownBody(doc.Content))
 	}
 	state.Content["SOUL.md"] = "# Proposed preference\nBe formal."
 	raw, _ := json.Marshal(state)

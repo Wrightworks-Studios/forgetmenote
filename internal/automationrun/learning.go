@@ -19,6 +19,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/chatrun"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 )
 
@@ -753,7 +754,7 @@ func learningContent(old []byte, c learningCandidate, record learnedProfile) (st
 		if err != nil || !slices.ContainsFunc(metadata.Tags, func(tag string) bool { return strings.EqualFold(tag, "recipe") }) {
 			return "", errors.New("learning destination is not a recipe")
 		}
-		header = string(old[:len(old)-len(workspace.MarkdownBody(old))])
+		header = string(old[:len(old)-len(notefmt.MarkdownBody(old))])
 	}
 	templates, _ := json.MarshalIndent(record, "", "  ")
 	content := header + "\n" + strings.TrimSpace(c.Content) + "\n\n## Validated call templates\n\n" + learningMarker + string(templates) + "\n```\n\nReplay checked against observed inputs; this does not prove equivalence for every parameter or business interpretation.\n"

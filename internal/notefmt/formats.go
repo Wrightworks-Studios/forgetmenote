@@ -1,22 +1,25 @@
-package workspace
+package notefmt
 
 import (
 	"path"
 	"strings"
 )
 
-// This catalog is shared by storage, downloads, browser discovery, and MCP.
-// Extraction stays in internal/sources; these are the supported file contracts.
+// SourceFormat is one supported source file contract. The catalog is shared by
+// storage, downloads, browser discovery and MCP; each host's extractors read
+// the formats, and the descriptions say what the server's extraction keeps.
 type SourceFormat struct {
 	Name        string   `json:"name"`
 	Extensions  []string `json:"extensions"`
 	MIME        string   `json:"mime"`
 	Description string   `json:"description"`
-	MaxBytes    int      `json:"maxBytes"`
+	// MaxBytes is the largest original the host accepts; the host sets it.
+	MaxBytes int `json:"maxBytes"`
 }
 
+// SourceFormats is the catalog of supported source formats, MaxBytes unset.
 func SourceFormats() []SourceFormat {
-	formats := []SourceFormat{
+	return []SourceFormat{
 		{"PDF", []string{".pdf"}, "application/pdf", "Local Poppler text layer with physical page anchors; scanned regions, figures and images are a connected agent's to read. Tables, equations and reading order need verification.", 0},
 		{"Webpage", []string{".html", ".htm"}, "text/html", "Static page text and headings; no scripts or linked assets.", 0},
 		{"Text", []string{".txt"}, "text/plain", "UTF-8 or BOM-marked UTF-16 text.", 0},
@@ -48,11 +51,10 @@ func SourceFormats() []SourceFormat {
 		{"QuickTime", []string{".mov"}, "video/quicktime", "Stored as the original; a connected agent reads it and adds its text.", 0},
 		{"AVI", []string{".avi"}, "video/x-msvideo", "Stored as the original; a connected agent reads it and adds its text.", 0},
 	}
-	for i := range formats {
-		formats[i].MaxBytes = MaxSourceBytes()
-	}
-	return formats
 }
+
+// SourceFormatForName is the format whose extension name has, or the zero
+// SourceFormat.
 func SourceFormatForName(name string) SourceFormat {
 	ext := strings.ToLower(path.Ext(name))
 	for _, format := range SourceFormats() {
@@ -64,6 +66,8 @@ func SourceFormatForName(name string) SourceFormat {
 	}
 	return SourceFormat{}
 }
+
+// SourceFormatForMIME is the format of a MIME type, or the zero SourceFormat.
 func SourceFormatForMIME(mime string) SourceFormat {
 	for _, format := range SourceFormats() {
 		if format.MIME == mime {

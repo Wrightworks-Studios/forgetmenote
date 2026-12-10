@@ -2,6 +2,7 @@ package webcore
 
 import (
 	"bytes"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
@@ -53,7 +54,7 @@ func (ids headingIDs) Generate(value []byte, kind ast.NodeKind) []byte {
 }
 
 func (r *Renderer) Render(content string) string {
-	content = string(workspace.MarkdownBody([]byte(content)))
+	content = string(notefmt.MarkdownBody([]byte(content)))
 	var b bytes.Buffer
 	ids := headingIDs{parser.NewContext().IDs()}
 	r.markdown.Convert([]byte(content), &b, parser.WithContext(parser.NewContext(parser.WithIDs(ids))))

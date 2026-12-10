@@ -14,6 +14,8 @@ import (
 	"net/textproto"
 	"strings"
 
+	"forgetmenote/internal/notefmt"
+	"forgetmenote/internal/sourcefmt"
 	"forgetmenote/internal/workspace"
 	"golang.org/x/net/html/charset"
 )
@@ -28,7 +30,7 @@ func emailText(ctx context.Context, raw []byte) (string, error) {
 	if err != nil {
 		return "", errors.New("invalid email message")
 	}
-	var out boundedText
+	out := sourcefmt.NewText(workspace.MaxSourceText())
 	words := &mime.WordDecoder{CharsetReader: func(label string, reader io.Reader) (io.Reader, error) { return charset.NewReaderLabel(label, reader) }}
 	for _, key := range []string{"Subject", "From", "To", "Cc", "Date"} {
 		value := message.Header.Get(key)
@@ -39,7 +41,7 @@ func emailText(ctx context.Context, raw []byte) (string, error) {
 		if err != nil {
 			return "", errors.New("invalid encoded email header")
 		}
-		if _, err := out.Write([]byte("**" + key + ":** " + workspace.EscapeSourceText(value) + "\n\n")); err != nil {
+		if _, err := out.Write([]byte("**" + key + ":** " + notefmt.EscapeSourceText(value) + "\n\n")); err != nil {
 			return "", err
 		}
 	}
@@ -52,7 +54,7 @@ func emailText(ctx context.Context, raw []byte) (string, error) {
 		return "", err
 	}
 	if len(body.attachments) > 0 {
-		if _, err := out.Write([]byte("\n\nAttachments (not opened): " + workspace.EscapeSourceText(strings.Join(body.attachments, ", ")))); err != nil {
+		if _, err := out.Write([]byte("\n\nAttachments (not opened): " + notefmt.EscapeSourceText(strings.Join(body.attachments, ", ")))); err != nil {
 			return "", err
 		}
 	}
@@ -99,7 +101,7 @@ func readEmailPart(ctx context.Context, header textproto.MIMEHeader, reader io.R
 		if params["boundary"] == "" {
 			return emailPart{}, errors.New("email multipart has no boundary")
 		}
-		multipartReader := multipart.NewReader(contextReader{ctx, reader}, params["boundary"])
+		multipartReader := multipart.NewReader(sourcefmt.ContextReader(ctx, reader), params["boundary"])
 		var out emailPart
 		chosen := false
 		for {
@@ -140,14 +142,14 @@ func readEmailPart(ctx context.Context, header textproto.MIMEHeader, reader io.R
 			return emailPart{}, errors.New("unsupported email character encoding")
 		}
 	}
-	raw, err := io.ReadAll(io.LimitReader(contextReader{ctx, reader}, int64(workspace.MaxSourceText())+1))
+	raw, err := io.ReadAll(io.LimitReader(sourcefmt.ContextReader(ctx, reader), int64(workspace.MaxSourceText())+1))
 	if err != nil || len(raw) > workspace.MaxSourceText() {
 		return emailPart{}, errors.New("email part exceeds FMN_LIMIT_SOURCE_TEXT_BYTES or is invalid")
 	}
 	if kind == "text/html" {
-		_, text, err := htmlTextContext(ctx, raw, kind)
+		_, text, err := sourcefmt.HTMLText(ctx, raw, extractionLimits())
 		return emailPart{text: text}, err
 	}
-	text, err := plainText(raw)
-	return emailPart{text: workspace.EscapeSourceText(text)}, err
+	text, err := sourcefmt.PlainText(raw, extractionLimits())
+	return emailPart{text: notefmt.EscapeSourceText(text)}, err
 }

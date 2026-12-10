@@ -20,6 +20,7 @@ import (
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
@@ -332,7 +333,7 @@ func sharedWith(p catalog.Project, subject string) bool {
 	return false
 }
 func summarize(doc workspace.Document) (string, string) {
-	body := string(workspace.MarkdownBody(doc.Content))
+	body := string(notefmt.MarkdownBody(doc.Content))
 	title, _ := workspace.NoteSummary(doc.Content)
 	metadata, err := workspace.ParseMetadata(doc.Content)
 	if err == nil && metadata.Title != "" {

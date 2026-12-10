@@ -1,4 +1,4 @@
-package sources
+package sourcefmt
 
 import (
 	"archive/zip"
@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
-	"forgetmenote/internal/capacity"
 	"io"
 	"net/url"
 	"os"
@@ -14,26 +13,24 @@ import (
 	"strings"
 )
 
-func maxPackageBytes() int { return capacity.ImportBytes.Limit() }
-func maxPartBytes() int    { return capacity.SourceTextBytes.Limit() * 2 }
-
 // ZIP parts are read in memory, never expanded to filesystem paths. Both declared
 // and actual sizes are bounded, including media we do not extract.
 type documentPackage struct {
 	ctx       context.Context
+	limits    Limits
 	files     map[string]*zip.File
 	readBytes int
 }
 
-func openPackage(raw []byte) (*documentPackage, error) {
+func openPackage(ctx context.Context, raw []byte, limits Limits) (*documentPackage, error) {
 	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		return nil, errors.New("invalid document ZIP container (encrypted or legacy Office files are not supported)")
 	}
-	if len(reader.File) > capacity.ImportObjects.Limit() {
+	if len(reader.File) > limits.PackageFiles {
 		return nil, errors.New("document exceeds FMN_LIMIT_IMPORT_OBJECTS")
 	}
-	p := &documentPackage{ctx: context.Background(), files: map[string]*zip.File{}}
+	p := &documentPackage{ctx: ctx, limits: limits, files: map[string]*zip.File{}}
 	var total uint64
 	for _, file := range reader.File {
 		name := strings.TrimSuffix(file.Name, "/")
@@ -43,7 +40,7 @@ func openPackage(raw []byte) (*documentPackage, error) {
 		if _, ok := p.files[file.Name]; ok {
 			return nil, errors.New("document contains duplicate ZIP entries")
 		}
-		if file.UncompressedSize64 > uint64(maxPackageBytes()) || total > uint64(maxPackageBytes())-file.UncompressedSize64 {
+		if file.UncompressedSize64 > uint64(limits.PackageBytes) || total > uint64(limits.PackageBytes)-file.UncompressedSize64 {
 			return nil, errors.New("document expansion exceeds FMN_LIMIT_IMPORT_BYTES")
 		}
 		total += file.UncompressedSize64
@@ -56,7 +53,7 @@ func (p *documentPackage) read(name string) ([]byte, error) {
 	if file == nil {
 		return nil, errors.New("document is missing required part: " + name)
 	}
-	if file.UncompressedSize64 > uint64(maxPartBytes()) {
+	if file.UncompressedSize64 > uint64(p.limits.partBytes()) {
 		return nil, errors.New("document XML/chapter exceeds twice FMN_LIMIT_SOURCE_TEXT_BYTES")
 	}
 	reader, err := file.Open()
@@ -64,11 +61,11 @@ func (p *documentPackage) read(name string) ([]byte, error) {
 		return nil, errors.New("document part cannot be opened")
 	}
 	defer reader.Close()
-	data, err := io.ReadAll(io.LimitReader(contextReader{p.ctx, reader}, int64(maxPartBytes())+1))
+	data, err := io.ReadAll(io.LimitReader(contextReader{p.ctx, reader}, int64(p.limits.partBytes())+1))
 	if err != nil {
 		return nil, errors.New("document part is corrupt or encrypted")
 	}
-	if len(data) > maxPartBytes() || p.readBytes > maxPackageBytes()-len(data) {
+	if len(data) > p.limits.partBytes() || p.readBytes > p.limits.PackageBytes-len(data) {
 		return nil, errors.New("document extraction exceeds FMN_LIMIT_IMPORT_BYTES")
 	}
 	p.readBytes += len(data)

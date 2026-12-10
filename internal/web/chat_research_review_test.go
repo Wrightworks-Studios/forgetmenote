@@ -7,6 +7,7 @@ import (
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/chatrun"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
 	"net/http"
@@ -101,8 +102,8 @@ func TestChatResearchReviewRetainsFreshCoverage(t *testing.T) {
 		t.Fatalf("capture receipt missing: %+v", run.Operations)
 	}
 	var capture struct {
-		Archived   bool                   `json:"archived"`
-		Provenance workspace.SourceRecord `json:"provenance"`
+		Archived   bool                 `json:"archived"`
+		Provenance notefmt.SourceRecord `json:"provenance"`
 	}
 	if err = json.Unmarshal(run.Operations[0].Result, &capture); err != nil {
 		t.Fatal(err)

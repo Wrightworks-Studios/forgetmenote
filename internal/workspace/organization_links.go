@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 
+	"forgetmenote/internal/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -26,7 +27,7 @@ func organizationLinkTargets(content []byte, note, from, to string, ignore func(
 	if IsArtifact(note) {
 		hrefs = ArtifactLinks(content)
 	} else {
-		tree := goldmark.DefaultParser().Parse(text.NewReader(MarkdownBody(content)))
+		tree := goldmark.DefaultParser().Parse(text.NewReader(notefmt.MarkdownBody(content)))
 		ast.Walk(tree, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 			if entering {
 				var raw []byte

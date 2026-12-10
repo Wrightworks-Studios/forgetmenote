@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"forgetmenote/internal/catalog"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 	"forgetmenote/plugins"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -286,7 +287,7 @@ func TestSourcesAwaitingTextListing(t *testing.T) {
 			t.Fatalf("listing: %+v", listing)
 		}
 		for _, source := range listing.Sources {
-			if source.Revision != listing.Revision || len(source.Revision) != 40 || !workspace.SourceOriginalPath(source.Original) {
+			if source.Revision != listing.Revision || len(source.Revision) != 40 || !notefmt.SourceOriginalPath(source.Original) {
 				t.Fatalf("listed source: %+v", source)
 			}
 			if source.Path == blank.Path && (source.Title != "Blank page" || source.Format != "Webpage" || source.MIME != "text/html" || source.Extraction != "no-text" || source.Original != blank.Metadata.Source.Original) {

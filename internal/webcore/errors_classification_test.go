@@ -72,6 +72,8 @@ func TestErrorsClassifyAlikeForBrowserAndActionAPI(t *testing.T) {
 // own message.
 func TestNotebookRefusalsClassifyAsInputCapacityOrLimit(t *testing.T) {
 	_, invalid := workspace.ParseContainer([]byte("---\nfmn-container: box\n---\n# Note\n"))
+	_, unclosed := workspace.ParseContainer([]byte("---\ntitle: Note\n# Note\n"))
+	_, tags := workspace.ParseMetadata([]byte("---\ntags: [unfinished\n---\n# Note\n"))
 	for _, test := range []struct {
 		err     error
 		status  int
@@ -79,6 +81,8 @@ func TestNotebookRefusalsClassifyAsInputCapacityOrLimit(t *testing.T) {
 		message string
 	}{
 		{invalid, 400, "invalid_request", "fmn-container must be draft or archive; remove the field for Notes"},
+		{unclosed, 400, "invalid_request", "front matter needs a closing --- line within 64 KiB"},
+		{tags, 400, "invalid_request", "tags: unclosed tag list"},
 		{fmt.Errorf("move: %w", workspace.ErrInvalid), 400, "invalid_request", "move: invalid notebook request"},
 		{fmt.Errorf("Trash index full: %w", workspace.ErrCapacity), 429, "capacity", "Trash index full: notebook capacity reached"},
 		{fmt.Errorf("note history: %w", workspace.ErrLimit), 413, "too_large", "note history: notebook limit exceeded"},

@@ -1,13 +1,24 @@
-package sources
+package sourcefmt
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"strings"
 
-	"forgetmenote/internal/workspace"
+	"forgetmenote/internal/notefmt"
 )
+
+// EPUBText extracts a book's title and its chapters in spine order, one
+// "## Chapter N — Title" section each. Encrypted chapters are refused.
+func EPUBText(ctx context.Context, data []byte, limits Limits) (title, text string, err error) {
+	p, err := openPackage(ctx, data, limits)
+	if err != nil {
+		return "", "", err
+	}
+	return epubText(p)
+}
 
 func epubText(p *documentPackage) (string, string, error) {
 	var container struct {
@@ -92,7 +103,7 @@ func epubText(p *documentPackage) (string, string, error) {
 		if err != nil {
 			return "", "", err
 		}
-		title, text, err := htmlTextContext(p.ctx, raw, item.MIME)
+		title, text, err := HTMLText(p.ctx, raw, p.limits)
 		if err != nil {
 			return "", "", err
 		}
@@ -102,7 +113,7 @@ func epubText(p *documentPackage) (string, string, error) {
 		if entry.Linear == "no" {
 			title += " (supplement)"
 		}
-		fmt.Fprintf(&out, "## Chapter %d — %s\n\n", i+1, workspace.EscapeSourceText(title))
+		fmt.Fprintf(&out, "## Chapter %d — %s\n\n", i+1, notefmt.EscapeSourceText(title))
 		for _, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "###### ") {
 				out.WriteByte('#')
@@ -110,7 +121,7 @@ func epubText(p *documentPackage) (string, string, error) {
 			out.WriteString(line + "\n")
 		}
 		out.WriteByte('\n')
-		if out.Len() > workspace.MaxSourceText() {
+		if out.Len() > p.limits.TextBytes {
 			return "", "", errors.New("extracted EPUB text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
 		}
 	}

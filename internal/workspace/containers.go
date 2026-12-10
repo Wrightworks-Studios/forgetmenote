@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"forgetmenote/internal/notefmt"
 	"strings"
 )
 
@@ -10,14 +11,14 @@ const containerField = "fmn-container"
 // Quoted spellings still name the reserved property. Recognize them so they
 // cannot bypass classification, but keep authoring to one portable key syntax.
 func isContainerKey(key string) bool {
-	value, err := scalar(key)
+	value, err := notefmt.Scalar(key)
 	return err == nil && value == containerField
 }
 
 // Container is committed organization, independent of editorial status and path.
 // Empty is ordinary Notes. Invalid imported values remain readable for repair.
 func ParseContainer(content []byte) (string, error) {
-	lines, _, _, err := frontMatter(content)
+	lines, _, _, err := notefmt.FrontMatter(content)
 	if err != nil {
 		return "", err
 	}
@@ -31,7 +32,7 @@ func ParseContainer(content []byte) (string, error) {
 			return "", invalidInput("use one unquoted top-level fmn-container key; edit it in Markdown")
 		}
 		found = true
-		value, err = scalar(raw)
+		value, err = notefmt.Scalar(raw)
 		if err != nil || value != "draft" && value != "archive" {
 			return "", invalidInput("fmn-container must be draft or archive; remove the field for Notes")
 		}
@@ -58,7 +59,7 @@ func validateDocumentContainer(p string, content []byte) error {
 }
 
 func validateContainerWrite(content []byte) error {
-	if hasFrontMatterField(content, containerField) {
+	if notefmt.HasField(content, containerField) {
 		_, err := ParseContainer(content)
 		return err
 	}
@@ -72,7 +73,7 @@ func WithContainer(content []byte, container string) ([]byte, error) {
 	if container != "" && container != "draft" && container != "archive" {
 		return nil, invalidInput("choose Notes, Drafts, or Archives")
 	}
-	lines, body, newline, err := frontMatter(content)
+	lines, body, newline, err := notefmt.FrontMatter(content)
 	if err != nil {
 		return nil, err
 	}

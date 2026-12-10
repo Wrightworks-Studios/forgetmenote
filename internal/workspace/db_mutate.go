@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
@@ -577,7 +578,7 @@ func (n *dbNotebook) SetMetadata(ctx context.Context, path string, m Metadata, e
 	}
 	m.Tags = tags
 	if m.Cover != nil && *m.Cover != "" {
-		if !ValidCoverPath(*m.Cover) {
+		if !notefmt.ValidCoverPath(*m.Cover) {
 			return Document{}, invalidInput("cover must be an image path under assets/")
 		}
 		if _, err := n.Read(ctx, *m.Cover, ""); err != nil {
@@ -608,8 +609,8 @@ func (n *dbNotebook) SetMetadata(ctx context.Context, path string, m Metadata, e
 		}
 		value := key + ": " + string(raw) + newline
 		if r, ok := ranges[key]; ok {
-			replacements[r.start] = value
-			for j := r.start + 1; j < r.end; j++ {
+			replacements[r.Start] = value
+			for j := r.Start + 1; j < r.End; j++ {
 				skip[j] = true
 			}
 		} else {

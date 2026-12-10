@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"forgetmenote/internal/attribution"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
@@ -20,7 +21,7 @@ func sourceContext() context.Context {
 // sourceFixture is a capture with every field fixed, so both backends
 // write the same note for it.
 func sourceFixture(id, text string) SourceCapture {
-	return SourceCapture{Title: "Study " + id[:4], Original: []byte("<p>" + text + "</p>"), Text: text + "\n", Record: SourceRecord{ID: id, URL: "https://example.com/" + id[:4], MIME: "text/html", Method: "uploaded", CapturedAt: "2026-11-22T00:00:00Z"}}
+	return SourceCapture{Title: "Study " + id[:4], Original: []byte("<p>" + text + "</p>"), Text: text + "\n", Record: notefmt.SourceRecord{ID: id, URL: "https://example.com/" + id[:4], MIME: "text/html", Method: "uploaded", CapturedAt: "2026-11-22T00:00:00Z"}}
 }
 
 // An archived source imports, refreshes and verifies with its note and
@@ -47,12 +48,12 @@ func TestDatabaseSourcesImportRefreshAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saveNote(t, g, ParseSource(changed.Content).Original, "<p>Replaced</p>")
+	saveNote(t, g, notefmt.ParseSource(changed.Content).Original, "<p>Replaced</p>")
 	removed, err := g.ImportSource(ctx, sourceFixture(strings.Repeat("e", 32), "Removed original"), "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	commitFixture(t, g, notestore.FileChange{Path: ParseSource(removed.Content).Original})
+	commitFixture(t, g, notestore.FileChange{Path: notefmt.ParseSource(removed.Content).Original})
 	op := sourceFixture(strings.Repeat("f", 32), "Operation")
 	op.OperationID = "drive-file-version"
 	replayed, err := g.ImportSource(ctx, op, "", "", "", nil)
@@ -150,7 +151,7 @@ func TestDatabaseSourcesImportRefreshAndVerify(t *testing.T) {
 	got, err := s.ImportSource(ctx, fresh, "", "", "Fresh title", folder("notes"))
 	committed("new import", got, err, "notes/")
 	committedAs(t, s, "Archive source: Fresh title", attribution.From(ctx))
-	original := ParseSource(got.Content).Original
+	original := notefmt.ParseSource(got.Content).Original
 	if o, err := s.Read(ctx, original, ""); err != nil || string(o.Content) != string(fresh.Original) {
 		t.Fatal("the original was not committed with its note", err)
 	}

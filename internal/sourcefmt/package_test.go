@@ -1,4 +1,4 @@
-package sources
+package sourcefmt
 
 import (
 	"archive/zip"
@@ -9,24 +9,6 @@ import (
 	"testing"
 )
 
-func packageBytes(t *testing.T, parts map[string]string) []byte {
-	t.Helper()
-	var out bytes.Buffer
-	w := zip.NewWriter(&out)
-	for name, data := range parts {
-		f, err := w.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = f.Write([]byte(data)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return out.Bytes()
-}
 func TestUnsafeDocumentsRejected(t *testing.T) {
 	for name, parts := range map[string]map[string]string{
 		"traversal":     {"../word/document.xml": "<document/>"},
@@ -36,11 +18,12 @@ func TestUnsafeDocumentsRejected(t *testing.T) {
 		"invalid XML":   {"word/document.xml": "<document><broken>"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Prepare(context.Background(), "bad.docx", "", packageBytes(t, parts)); err == nil {
+			if _, err := DOCXText(context.Background(), packageBytes(t, parts), testLimits); err == nil {
 				t.Fatal("unsafe document accepted")
 			}
 		})
 	}
+	ctx := context.Background()
 	var out bytes.Buffer
 	w := zip.NewWriter(&out)
 	for i := 0; i < 2; i++ {
@@ -48,7 +31,7 @@ func TestUnsafeDocumentsRejected(t *testing.T) {
 		f.Write([]byte("<document/>"))
 	}
 	w.Close()
-	if _, err := openPackage(out.Bytes()); err == nil {
+	if _, err := openPackage(ctx, out.Bytes(), testLimits); err == nil {
 		t.Fatal("duplicate ZIP accepted")
 	}
 	out.Reset()
@@ -58,13 +41,17 @@ func TestUnsafeDocumentsRejected(t *testing.T) {
 	f, _ := w.CreateHeader(h)
 	f.Write([]byte("/etc/passwd"))
 	w.Close()
-	if _, err := openPackage(out.Bytes()); err == nil {
+	if _, err := openPackage(ctx, out.Bytes(), testLimits); err == nil {
 		t.Fatal("symlink ZIP accepted")
 	}
-	t.Setenv("FMN_LIMIT_IMPORT_BYTES", "33554432")
-	huge := packageBytes(t, map[string]string{"word/document.xml": strings.Repeat("x", maxPackageBytes()+1)})
-	if _, err := openPackage(huge); err == nil {
-		t.Fatal("ZIP expansion limit ignored")
+	small := Limits{TextBytes: testLimits.TextBytes, PackageBytes: 1 << 20, PackageFiles: 2}
+	huge := packageBytes(t, map[string]string{"word/document.xml": strings.Repeat("x", small.PackageBytes+1)})
+	if _, err := openPackage(ctx, huge, small); err == nil || err.Error() != "document expansion exceeds FMN_LIMIT_IMPORT_BYTES" {
+		t.Fatal("ZIP expansion limit ignored", err)
+	}
+	many := packageBytes(t, map[string]string{"a": "", "b": "", "c": ""})
+	if _, err := openPackage(ctx, many, small); err == nil || err.Error() != "document exceeds FMN_LIMIT_IMPORT_OBJECTS" {
+		t.Fatal("ZIP entry limit ignored", err)
 	}
 	for _, ref := range []string{"../../secret", "https://example.com/x", "//example.com/x", "a%00b", "../.."} {
 		if _, err := partTarget("word/document.xml", ref); err == nil {
@@ -72,58 +59,54 @@ func TestUnsafeDocumentsRejected(t *testing.T) {
 		}
 	}
 }
+
 func TestDelimitedTextBoundaries(t *testing.T) {
-	text, err := delimitedText([]byte("name,quote\nAmber,\"first\nsecond\"\n=1+2\n"), ',')
+	text, err := DelimitedText([]byte("name,quote\nAmber,\"first\nsecond\"\n=1+2\n"), ',', testLimits)
 	if err != nil || !strings.Contains(text, "first<br>second") || !strings.Contains(text, "=1+2") {
 		t.Fatal(text, err)
 	}
-	text, err = plainText([]byte{0xff, 0xfe, 'A', 0, 'm', 0, 'b', 0, 'e', 0, 'r', 0})
+	text, err = PlainText([]byte{0xff, 0xfe, 'A', 0, 'm', 0, 'b', 0, 'e', 0, 'r', 0}, testLimits)
 	if err != nil || text != "Amber" {
 		t.Fatal("UTF-16", text, err)
 	}
 	for _, raw := range [][]byte{{0xff, 0xfe, 0, 0xd8}, {0xff}, {0, 'a'}} {
-		if _, err := plainText(raw); err == nil {
+		if _, err := PlainText(raw, testLimits); err == nil {
 			t.Fatal("invalid text accepted")
 		}
 	}
-	if _, err := delimitedText([]byte(strings.Repeat("a,", maxTableColumns())+"a"), ','); err == nil {
+	if _, err := DelimitedText([]byte(strings.Repeat("a,", testLimits.tableColumns())+"a"), ',', testLimits); err == nil {
 		t.Fatal("column limit ignored")
 	}
-	if _, err := delimitedText([]byte(strings.Repeat("a\n", maxTableRows()+1)), ','); err == nil {
+	if _, err := DelimitedText([]byte(strings.Repeat("a\n", testLimits.tableRows()+1)), ',', testLimits); err == nil {
 		t.Fatal("row limit ignored")
 	}
-	if _, err := delimitedText([]byte("\"unclosed"), ','); err == nil {
+	if _, err := DelimitedText([]byte("\"unclosed"), ',', testLimits); err == nil {
 		t.Fatal("broken quoting accepted")
 	}
 }
+
 func TestXLSXAndEPUBInvalidReferences(t *testing.T) {
-	for _, test := range []struct{ ext, part, old, new string }{
-		{"xlsx", "xl/worksheets/sheet1.xml", `t="s"><v>0</v>`, `t="s"><v>9999</v>`},
-		{"xlsx", "xl/worksheets/sheet1.xml", `r="A1"`, `r="ZZZ1"`},
-		{"epub", "Book/package.opf", `href="first.xhtml"`, `href="https://example.com/a.xhtml"`},
+	for _, test := range []struct {
+		ext, part, old, new string
+		parts               func() map[string]string
+	}{
+		{"xlsx", "xl/worksheets/sheet1.xml", `t="s"><v>0</v>`, `t="s"><v>9999</v>`, referenceXLSX},
+		{"xlsx", "xl/worksheets/sheet1.xml", `r="A1"`, `r="ZZZ1"`, referenceXLSX},
+		{"epub", "Book/package.opf", `href="first.xhtml"`, `href="https://example.com/a.xhtml"`, referenceEPUB},
 	} {
 		t.Run(test.ext+test.old, func(t *testing.T) {
-			raw, err := os.ReadFile("testdata/reference." + test.ext)
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := openPackage(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			parts := map[string]string{}
-			for name := range p.files {
-				data, err := p.read(name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				parts[name] = string(data)
-			}
+			parts := test.parts()
 			if !strings.Contains(parts[test.part], test.old) {
 				t.Fatal("fixture does not contain replacement", test.part)
 			}
 			parts[test.part] = strings.Replace(parts[test.part], test.old, test.new, 1)
-			if _, err := Prepare(context.Background(), "bad."+test.ext, "", packageBytes(t, parts)); err == nil {
+			var err error
+			if test.ext == "xlsx" {
+				_, err = XLSXText(context.Background(), packageBytes(t, parts), testLimits)
+			} else {
+				_, _, err = EPUBText(context.Background(), packageBytes(t, parts), testLimits)
+			}
+			if err == nil {
 				t.Fatal("invalid reference accepted")
 			}
 		})
@@ -131,47 +114,18 @@ func TestXLSXAndEPUBInvalidReferences(t *testing.T) {
 }
 
 func TestEncryptedEPUBRejected(t *testing.T) {
-	raw, err := os.ReadFile("testdata/reference.epub")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := openPackage(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts := map[string]string{}
-	for name := range p.files {
-		data, err := p.read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		parts[name] = string(data)
-	}
+	parts := referenceEPUB()
 	parts["META-INF/encryption.xml"] = `<encryption><EncryptedData><CipherData><CipherReference URI="Book/first.xhtml"/></CipherData></EncryptedData></encryption>`
-	if _, err := Prepare(context.Background(), "locked.epub", "", packageBytes(t, parts)); err == nil || !strings.Contains(err.Error(), "encrypted") {
+	if _, _, err := EPUBText(context.Background(), packageBytes(t, parts), testLimits); err == nil || !strings.Contains(err.Error(), "encrypted") {
 		t.Fatal("encrypted chapter accepted", err)
 	}
 }
+
 func TestSharedSpreadsheetTextExpansionBounded(t *testing.T) {
-	raw, err := os.ReadFile("testdata/reference.xlsx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := openPackage(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts := map[string]string{}
-	for name := range p.files {
-		data, err := p.read(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		parts[name] = string(data)
-	}
+	parts := referenceXLSX()
 	parts["xl/sharedStrings.xml"] = "<sst><si><t>" + strings.Repeat("a", 2<<20) + "</t></si></sst>"
 	parts["xl/worksheets/sheet1.xml"] = `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>0</v></c><c r="C1" t="s"><v>0</v></c></row></sheetData></worksheet>`
-	if _, err := Prepare(context.Background(), "expanded.xlsx", "", packageBytes(t, parts)); err == nil {
+	if _, err := XLSXText(context.Background(), packageBytes(t, parts), testLimits); err == nil {
 		t.Fatal("repeated shared text exceeded output budget")
 	}
 }

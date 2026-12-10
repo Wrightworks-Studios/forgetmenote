@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/sourcehttp"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
@@ -65,7 +66,7 @@ func (s *Server) sourceTools(server *mcp.Server) {
 		Offset   int64  `json:"offset,omitempty"`
 		Limit    int    `json:"limit,omitempty"`
 	}) (binaryChunk, error) {
-		if !workspace.SourceOriginalPath(in.Path) {
+		if !notefmt.SourceOriginalPath(in.Path) {
 			return binaryChunk{}, workspace.ErrForbidden
 		}
 		return readAttachment(ctx, store, in.Path, in.Revision, in.Offset, in.Limit)

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"forgetmenote/internal/automation"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
 )
@@ -36,8 +37,8 @@ func driveExport(mime, name string) (string, string, bool) {
 		return "application/vnd.google-apps.script+json", "script.json", true
 	}
 	name = path.Base(name)
-	if workspace.SourceFormatForName(name).MIME == "" {
-		format := workspace.SourceFormatForMIME(mime)
+	if notefmt.SourceFormatForName(name).MIME == "" {
+		format := notefmt.SourceFormatForMIME(mime)
 		if len(format.Extensions) == 0 {
 			return "", name, false
 		}

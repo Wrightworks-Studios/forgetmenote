@@ -16,6 +16,7 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/connectors"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 )
 
@@ -328,7 +329,7 @@ func (s *Service) publishPersonalDrafts(ctx context.Context, r *automation.Run, 
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
-		if e == nil && strings.TrimSpace(string(workspace.MarkdownBody(old.Content))) != strings.TrimSpace(content) {
+		if e == nil && strings.TrimSpace(string(notefmt.MarkdownBody(old.Content))) != strings.TrimSpace(content) {
 			draft.State = "edited"
 			state.Drafts[id] = draft
 			if err = persist(); err != nil {

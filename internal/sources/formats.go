@@ -2,19 +2,20 @@ package sources
 
 import (
 	"forgetmenote/internal/integrations"
+	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 )
 
 // formatIntegration names the optional integration that extracts a format,
 // or nothing for the formats every build extracts.
-func formatIntegration(format workspace.SourceFormat) string {
+func formatIntegration(format notefmt.SourceFormat) string {
 	if format.Extensions[0] == ".msg" {
 		return "outlook"
 	}
 	return ""
 }
 
-func formatIncluded(format workspace.SourceFormat) error {
+func formatIncluded(format notefmt.SourceFormat) error {
 	if name := formatIntegration(format); name != "" {
 		if err := integrations.Check(name); err != nil {
 			return rejection(err.Error())
@@ -23,15 +24,17 @@ func formatIncluded(format workspace.SourceFormat) error {
 	return nil
 }
 
-// Formats are the source formats this build imports: the shared catalog, which
-// still describes stored originals of every format, less those whose optional
-// extractor the build leaves out.
-func Formats() []workspace.SourceFormat {
-	var out []workspace.SourceFormat
-	for _, format := range workspace.SourceFormats() {
+// Formats are the source formats this build imports, each with the largest
+// original it accepts: the shared catalog, which still describes stored
+// originals of every format, less those whose optional extractor the build
+// leaves out.
+func Formats() []notefmt.SourceFormat {
+	var out []notefmt.SourceFormat
+	for _, format := range notefmt.SourceFormats() {
 		if formatIncluded(format) != nil {
 			continue
 		}
+		format.MaxBytes = workspace.MaxSourceBytes()
 		out = append(out, format)
 	}
 	return out
