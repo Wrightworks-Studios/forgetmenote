@@ -200,6 +200,137 @@ class FullGateDecisionTests(unittest.TestCase):
                 self.assertEqual(calls, [])
 
 
+class AptInstallTests(unittest.TestCase):
+    """apt-install.sh: Ubuntu packages install on runners whose apt setup is broken."""
+
+    SCRIPT = ROOT / '.github/scripts/apt-install.sh'
+    # The runner image's mirror list, and the ubuntu.sources it installs as
+    # cloud-init's template: both stanzas read the list.
+    MIRRORS = ('http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+               'https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+               'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+    MIRROR_URI = 'mirror+file:/etc/apt/apt-mirrors.txt'
+    RESTORED = (
+        'Types: deb\n'
+        'URIs: mirror+file:/etc/apt/apt-mirrors.txt\n'
+        'Suites: resolute resolute-updates resolute-backports\n'
+        'Components: main universe restricted multiverse\n'
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n'
+        '\n'
+        'Types: deb\n'
+        'URIs: mirror+file:/etc/apt/apt-mirrors.txt\n'
+        'Suites: resolute-security\n'
+        'Components: main universe restricted multiverse\n'
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
+    PACKAGES = ('openssl', 'inotify-tools', 'postgresql')
+
+    def install(self, sources='', mirrors=MIRRORS, sources_list=None,
+                os_release='NAME="Ubuntu"\nVERSION_CODENAME=resolute\n', dns_down=False):
+        """Runs the script against a temporary root; None leaves a file out."""
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            root = directory / 'root'
+            apt = root / 'etc/apt'
+            (apt / 'sources.list.d').mkdir(parents=True)
+            # The failing runners still list Microsoft's repository.
+            (apt / 'sources.list.d/microsoft-prod.list').write_text(
+                'deb [arch=amd64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n')
+            for path, text in (('etc/apt/sources.list.d/ubuntu.sources', sources),
+                               ('etc/apt/apt-mirrors.txt', mirrors),
+                               ('etc/apt/sources.list', sources_list),
+                               ('etc/os-release', os_release)):
+                if text is not None:
+                    (root / path).write_text(text)
+            bin_dir = directory / 'bin'
+            bin_dir.mkdir()
+            for name, body in (
+                    ('sudo', 'exec "$@"'),
+                    ('timeout', 'shift\nexec "$@"'),
+                    ('getent', '[ -z "$FAKE_DNS_DOWN" ]'),
+                    # What apt reads when it updates, beside the calls.
+                    ('apt-get', 'printf \'%s\\n\' "$*" >>"$FAKE_APT_CALLS"\n'
+                                '[ "$1" != update ] || cat "$APT_INSTALL_ROOT"/etc/apt/sources.list.d/*.sources'
+                                ' >"$FAKE_APT_READ" 2>/dev/null || true')):
+                (bin_dir / name).write_text('#!/bin/sh\n' + body + '\n')
+                (bin_dir / name).chmod(0o755)
+            calls = directory / 'calls'
+            read = directory / 'read'
+            calls.touch()
+            result = subprocess.run([str(self.SCRIPT), *self.PACKAGES], capture_output=True, text=True, env={
+                'PATH': f'{bin_dir}:/usr/bin:/bin',
+                'APT_INSTALL_ROOT': str(root),
+                'FAKE_APT_CALLS': str(calls),
+                'FAKE_APT_READ': str(read),
+                'FAKE_DNS_DOWN': '1' if dns_down else '',
+            })
+
+            def text(path):
+                return (root / path).read_text() if (root / path).exists() else None
+            return result, {
+                'sources': text('etc/apt/sources.list.d/ubuntu.sources'),
+                'mirrors': text('etc/apt/apt-mirrors.txt'),
+                'read': read.read_text() if read.exists() else None,
+                'calls': calls.read_text().splitlines(),
+            }
+
+    def assert_installed(self, result, state):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(state['calls'], ['update', 'install -y ' + ' '.join(self.PACKAGES)])
+
+    def test_an_empty_or_missing_ubuntu_sources_reads_the_mirror_list_again(self):
+        # actions/runner-images#15501: cloud-init logs writing ubuntu.sources and
+        # leaves it empty, so apt finds only Microsoft's packages.
+        for sources in ('', None):
+            with self.subTest(sources=sources):
+                result, state = self.install(sources=sources)
+                self.assert_installed(result, state)
+                self.assertIn('::warning::', result.stdout)
+                self.assertIn('actions/runner-images#15501', result.stdout)
+                self.assertEqual(state['sources'], self.RESTORED)
+                self.assertEqual(state['read'], self.RESTORED)
+                self.assertEqual(state['mirrors'], self.MIRRORS)
+
+    def test_a_configured_ubuntu_archive_is_left_alone(self):
+        legacy = 'deb http://archive.ubuntu.com/ubuntu resolute main universe\n'
+        for name, sources, sources_list in (
+                ('healthy runner', '## written by cloud-init\n' + self.RESTORED, None),
+                ('archive in sources.list', '', legacy),
+                ('other content', '# Types: deb\n', None)):
+            with self.subTest(name):
+                result, state = self.install(sources=sources, sources_list=sources_list)
+                self.assert_installed(result, state)
+                self.assertNotIn('::warning::', result.stdout)
+                self.assertEqual(state['sources'], sources)
+                self.assertEqual(state['mirrors'], self.MIRRORS)
+
+    def test_empty_sources_and_unresolvable_mirrors_install_from_independent_mirrors(self):
+        result, state = self.install(dns_down=True)
+        self.assert_installed(result, state)
+        self.assertEqual(result.stdout.count('::warning::'), 2, result.stdout)
+        self.assertEqual(state['mirrors'], 'https://mirrors.edge.kernel.org/ubuntu/\tpriority:1\n'
+                                           'https://mirror.math.princeton.edu/pub/ubuntu/\tpriority:2\n')
+        # The restored stanzas read the replaced list, security updates included.
+        self.assertEqual(state['read'], self.RESTORED)
+
+    def test_without_a_mirror_list_the_sources_name_ubuntus_archive(self):
+        result, state = self.install(mirrors=None)
+        self.assert_installed(result, state)
+        # cloud-init's defaults, as in the stock 26.04 image.
+        expected = self.RESTORED.replace(self.MIRROR_URI, 'http://archive.ubuntu.com/ubuntu/', 1).replace(
+            self.MIRROR_URI, 'http://security.ubuntu.com/ubuntu/')
+        self.assertEqual(state['sources'], expected)
+        self.assertIsNone(state['mirrors'])
+
+    def test_an_unnamed_release_fails_before_apt_runs(self):
+        for os_release in ('NAME="Ubuntu"\n', None):
+            with self.subTest(os_release=os_release):
+                result, state = self.install(os_release=os_release)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('::error::', result.stdout)
+                self.assertEqual(state['calls'], [])
+                self.assertEqual(state['sources'], '')
+
+
 class ScorecardWorkflowTests(unittest.TestCase):
     def test_scorecard_publishes_from_the_default_branch_and_writes_nothing_else(self):
         value, triggers = workflow('scorecard.yml')
