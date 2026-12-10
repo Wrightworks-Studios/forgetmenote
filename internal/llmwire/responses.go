@@ -1,14 +1,11 @@
-package chat
+package llmwire
 
 import (
 	"encoding/json"
 	"io"
-	"net/http"
 )
 
-type responsesFormat struct{}
-
-func (responsesFormat) encode(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
+func encodeResponses(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
 	if req.JSONOutput {
 		body["text"] = map[string]any{"format": map[string]string{"type": "json_object"}}
 	}
@@ -21,7 +18,7 @@ func (responsesFormat) encode(req Request, caps Capabilities, body map[string]an
 		if len(m.Continuation) > 0 {
 			var items []json.RawMessage
 			if json.Unmarshal(m.Continuation, &items) != nil {
-				return nil, "", errProviderData
+				return nil, "", ErrInvalidOutput
 			}
 			for _, item := range items {
 				input = append(input, item)
@@ -73,35 +70,27 @@ func (responsesFormat) encode(req Request, caps Capabilities, body map[string]an
 	return body, "/responses", nil
 
 }
-func (responsesFormat) authorize(header http.Header, credential string) {
-	if credential != "" {
-		header.Set("Authorization", "Bearer "+credential)
-	}
-}
-func (responsesFormat) decode(p *Provider, raw []byte) (Response, error) {
+func decodeResponses(raw []byte) (Response, error) {
 	var v responsesWire
-	if err := providerJSON(raw, &v); err != nil {
+	if err := ParseJSON(raw, &v); err != nil {
 		return Response{}, err
 	}
-	return p.parseResponses(v)
-}
-func (responsesFormat) stream(p *Provider, reader io.Reader, emit func(Event) error) (Response, error) {
-	return p.streamResponses(reader, emit)
+	return parseResponses(v)
 }
 
 type responsesWire struct {
 	Status string            `json:"status"`
 	Output []json.RawMessage `json:"output"`
-	Usage  nativeUsage       `json:"usage"`
+	Usage  NativeUsage       `json:"usage"`
 }
 
-func (p *Provider) parseResponses(v responsesWire) (Response, error) {
-	r := Response{Message: Message{Role: "assistant"}, Usage: v.Usage.normalized("responses"), Finish: v.Status}
-	r.usageFinal = v.Usage.hasTotals("responses") && (v.Status == "completed" || v.Status == "incomplete" || v.Status == "failed")
+func parseResponses(v responsesWire) (Response, error) {
+	r := Response{Message: Message{Role: "assistant"}, Usage: v.Usage.Normalized(Responses), Finish: v.Status}
+	r.UsageFinal = v.Usage.HasTotals(Responses) && (v.Status == "completed" || v.Status == "incomplete" || v.Status == "failed")
 	r.Message.Continuation, _ = json.Marshal(v.Output)
 	for _, raw := range v.Output {
 		var block nativeBlock
-		if err := providerJSON(raw, &block); err != nil {
+		if err := ParseJSON(raw, &block); err != nil {
 			return r, err
 		}
 		switch block.Type {
@@ -111,30 +100,30 @@ func (p *Provider) parseResponses(v responsesWire) (Response, error) {
 					r.Message.Content += c.Text
 				}
 				if c.Type == "refusal" {
-					return r, providerContractError("provider declined the request")
+					return r, ContractError("provider declined the request")
 				}
 			}
 		case "function_call":
 			r.Message.ToolCalls = append(r.Message.ToolCalls, ToolCall{ID: block.CallID, Name: block.Name, Arguments: json.RawMessage(block.Arguments)})
 		case "reasoning":
 		default:
-			return r, errProviderData
+			return r, ErrInvalidOutput
 		}
 	}
 	if v.Status != "completed" {
-		return r, providerContractError("provider response did not complete")
+		return r, ContractError("provider response did not complete")
 	}
 	if len(v.Output) == 0 {
-		return r, errProviderData
+		return r, ErrInvalidOutput
 	}
 	return r, nil
 }
-func (p *Provider) streamResponses(reader io.Reader, emit func(Event) error) (result Response, streamErr error) {
+func streamResponses(reader io.Reader, limit int, emit func(Event) error) (result Response, streamErr error) {
 	result = Response{Message: Message{Role: "assistant"}}
-	observed := providerObservation{limit: p.outputBytes()}
+	observed := observation{limit: limit}
 	defer func() { observed.apply(&result) }()
 	arguments := map[int]string{}
-	err := scanProviderSSE(reader, p.outputBytes(), func(raw []byte) (bool, error) {
+	err := scanSSE(reader, limit, func(raw []byte) (bool, error) {
 		var e struct {
 			Type     string          `json:"type"`
 			Delta    string          `json:"delta"`
@@ -142,19 +131,19 @@ func (p *Provider) streamResponses(reader io.Reader, emit func(Event) error) (re
 			Item     json.RawMessage `json:"item"`
 			Response responsesWire   `json:"response"`
 		}
-		if err := providerJSON(raw, &e); err != nil {
+		if err := ParseJSON(raw, &e); err != nil {
 			return false, err
 		}
 		switch e.Type {
 		case "response.created", "response.in_progress":
-			result.Usage = providerUsageLowerBound(result.Usage, e.Response.Usage.normalized("responses"))
+			result.Usage = usageLowerBound(result.Usage, e.Response.Usage.Normalized(Responses))
 		case "response.output_text.delta":
 			if err := observed.add(e.Delta, false); err != nil {
 				return false, err
 			}
 			result.Message.Content += e.Delta
-			if len(result.Message.Content) > p.outputBytes() {
-				return false, errProviderLimit
+			if len(result.Message.Content) > limit {
+				return false, ErrLimit
 			}
 			return false, emit(Event{Type: "text_delta", Text: e.Delta})
 		case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
@@ -162,18 +151,18 @@ func (p *Provider) streamResponses(reader io.Reader, emit func(Event) error) (re
 		case "response.output_item.done":
 			var block nativeBlock
 			if json.Unmarshal(e.Item, &block) != nil {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			if block.Type == "reasoning" {
 				return false, observed.add(string(e.Item), true)
 			}
 		case "response.output_item.added":
 			if e.Index < 0 || e.Index > 1024 {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			var block nativeBlock
 			if json.Unmarshal(e.Item, &block) != nil {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			if block.Type == "function_call" {
 				if err := observed.add(block.Arguments, false); err != nil {
@@ -190,19 +179,19 @@ func (p *Provider) streamResponses(reader io.Reader, emit func(Event) error) (re
 			}
 			prior, ok := arguments[e.Index]
 			if !ok {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
-			if len(prior)+len(e.Delta) > p.outputBytes() {
-				return false, errProviderLimit
+			if len(prior)+len(e.Delta) > limit {
+				return false, ErrLimit
 			}
 			arguments[e.Index] = prior + e.Delta
 		case "response.completed":
-			parsed, err := p.parseResponses(e.Response)
-			if !parsed.usageFinal {
-				parsed.Usage = providerUsageLowerBound(parsed.Usage, result.Usage)
+			parsed, err := parseResponses(e.Response)
+			if !parsed.UsageFinal {
+				parsed.Usage = usageLowerBound(parsed.Usage, result.Usage)
 			}
 			if result.Message.Content != "" && result.Message.Content != parsed.Message.Content {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			emitCompletedText := result.Message.Content == "" && parsed.Message.Content != ""
 			result = parsed
@@ -214,13 +203,13 @@ func (p *Provider) streamResponses(reader io.Reader, emit func(Event) error) (re
 			return true, err
 		case "response.incomplete", "response.failed", "error":
 			if e.Response.Status != "" || len(e.Response.Output) > 0 {
-				parsed, _ := p.parseResponses(e.Response)
-				if !parsed.usageFinal {
-					parsed.Usage = providerUsageLowerBound(parsed.Usage, result.Usage)
+				parsed, _ := parseResponses(e.Response)
+				if !parsed.UsageFinal {
+					parsed.Usage = usageLowerBound(parsed.Usage, result.Usage)
 				}
 				result = parsed
 			}
-			return false, errProviderData
+			return false, ErrInvalidOutput
 		}
 		return false, nil
 	})

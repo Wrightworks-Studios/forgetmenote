@@ -14,6 +14,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/llmwire"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/webcore"
@@ -144,7 +145,7 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 	if workspace.ContentHash(original.Content) != record.SHA256 {
 		return sourceChatTextOutput{}, webcore.Error{Status: 409, Code: "conflict", Message: "the stored original does not match its recorded checksum"}
 	}
-	image, err := chat.InlineImage(original.Content)
+	image, err := llmwire.InlineImage(original.Content)
 	if err != nil {
 		return sourceChatTextOutput{}, chatTextImage
 	}

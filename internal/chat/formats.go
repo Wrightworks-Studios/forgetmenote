@@ -1,15 +1,17 @@
 package chat
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
+
+	"forgetmenote/internal/llmwire"
 )
 
 // providerWire owns one supported external protocol. Provider retains credentials,
 // admission, cancellation, capabilities and usage validation for all formats.
 type providerWire interface {
-	encode(Request, Capabilities, map[string]any) (map[string]any, string, error)
+	// encode may replace req.Tools with the tools actually sent.
+	encode(*Request, Capabilities) (map[string]any, string, error)
 	authorize(http.Header, string)
 	decode(*Provider, []byte) (Response, error)
 	stream(*Provider, io.Reader, func(Event) error) (Response, error)
@@ -17,56 +19,46 @@ type providerWire interface {
 
 func selectProviderWire(format string) (providerWire, error) {
 	switch format {
-	case "responses":
-		return responsesFormat{}, nil
-	case "messages":
-		return messagesFormat{}, nil
-	case "chat-completions":
-		return completionFormat{}, nil
+	case llmwire.Responses, llmwire.Messages, llmwire.ChatCompletions:
+		return nativeWire(format), nil
 	case "cloudflare-moondream":
 		return moondreamFormat{}, nil
 	case "cloudflare-mistral":
 		return mistralFormat{}, nil
 	default:
-		return nil, providerContractError("unsupported configured provider format")
+		return nil, llmwire.ContractError("unsupported configured provider format")
 	}
 }
 
-// Existing transcripts persist opaque continuations alongside semantic text and
-// tool calls. Their native block kinds identify the protocol without rewriting
-// private history or introducing another persisted schema. Never reinterpret one
-// protocol's encrypted reasoning or signed thinking as another's input.
-func validateContinuation(raw json.RawMessage, format string) error {
-	if len(raw) == 0 {
-		return nil
+// nativeWire is one of the provider protocols llmwire encodes and decodes.
+type nativeWire string
+
+func (w nativeWire) encode(req *Request, caps Capabilities) (map[string]any, string, error) {
+	prepared, err := llmwire.Prepare(string(w), req.wire(), caps)
+	if err != nil {
+		return nil, "", err
 	}
-	if format == "chat-completions" {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(raw, &fields) != nil || fields == nil {
-			return errProviderData
-		}
-		var reasoning string
-		if value, ok := fields["reasoning_content"]; !ok || json.Unmarshal(value, &reasoning) != nil {
-			return errProviderData
-		}
-		return nil
+	// Admission, fitting and response checks see the tools actually sent.
+	req.Tools = prepared.Tools
+	return llmwire.Body(string(w), prepared, caps)
+}
+func (w nativeWire) authorize(header http.Header, credential string) {
+	for name, value := range llmwire.Header(string(w)) {
+		header.Set(name, value)
 	}
-	var blocks []struct {
-		Type string `json:"type"`
+	if credential != "" {
+		name, prefix := llmwire.CredentialHeader(string(w))
+		header.Set(name, prefix+credential)
 	}
-	if json.Unmarshal(raw, &blocks) != nil || blocks == nil {
-		return errProviderData
-	}
-	for _, block := range blocks {
-		supported := false
-		if format == "responses" {
-			supported = block.Type == "reasoning" || block.Type == "message" || block.Type == "function_call"
-		} else if format == "messages" {
-			supported = block.Type == "text" || block.Type == "thinking" || block.Type == "redacted_thinking" || block.Type == "tool_use"
-		}
-		if !supported {
-			return providerContractError("saved continuation belongs to another provider format")
-		}
-	}
-	return nil
+}
+func (w nativeWire) decode(p *Provider, raw []byte) (Response, error) {
+	return llmwire.Decode(string(w), raw, p.connection.Capabilities)
+}
+func (w nativeWire) stream(p *Provider, reader io.Reader, emit func(Event) error) (Response, error) {
+	return llmwire.Stream(string(w), reader, p.connection.Capabilities, p.outputBytes(), emit)
+}
+
+func (p *Provider) parseResponse(raw []byte) (Response, error) { return p.wire.decode(p, raw) }
+func (p *Provider) readStream(r io.Reader, emit func(Event) error) (Response, error) {
+	return p.wire.stream(p, r, emit)
 }

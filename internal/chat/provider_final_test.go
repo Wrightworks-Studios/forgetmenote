@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"forgetmenote/internal/llmwire"
 )
 
 func TestProviderFinalAnswerNativeContracts(t *testing.T) {
@@ -161,7 +163,7 @@ func TestProviderFinalAnswerNativeContracts(t *testing.T) {
 				}
 				return nil
 			})
-			if !errors.Is(err, errProviderData) || toolEvents != 0 {
+			if !errors.Is(err, llmwire.ErrInvalidOutput) || toolEvents != 0 {
 				t.Errorf("unexpected final-answer tools escaped validation: err=%v tool events=%d", err, toolEvents)
 			}
 			if rejected.Usage != tt.usage || !reflect.DeepEqual(rejected.Message, initial.Message) {
@@ -253,10 +255,10 @@ func TestProviderEstimatePreservesRawHistoryFloor(t *testing.T) {
 			}
 			req.Messages[1].Content = "small"
 			req.Messages[1].Continuation = json.RawMessage(`{"invalid":"array required"}`)
-			if _, err = p.EstimateRequest(req); !errors.Is(err, errProviderData) {
+			if _, err = p.EstimateRequest(req); !errors.Is(err, llmwire.ErrInvalidOutput) {
 				t.Fatalf("malformed continuation estimate: %v", err)
 			}
-			if _, err = p.Generate(t.Context(), req, nil); !errors.Is(err, errProviderData) {
+			if _, err = p.Generate(t.Context(), req, nil); !errors.Is(err, llmwire.ErrInvalidOutput) {
 				t.Fatalf("malformed continuation generation: %v", err)
 			}
 			if calls != 0 {

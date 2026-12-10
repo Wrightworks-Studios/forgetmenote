@@ -1,22 +1,19 @@
-package chat
+package llmwire
 
 import (
 	"encoding/json"
 	"io"
-	"net/http"
 	"sort"
 )
 
-type completionFormat struct{}
-
-func (completionFormat) encode(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
+func encodeCompletion(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
 	messages := []any{}
 	if req.System != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": req.System})
 	}
 	for _, m := range req.Messages {
 		if len(m.Continuation) > 0 && !caps.ReasoningContent {
-			return nil, "", providerContractError("saved reasoning requires the configured provider's continuation capability")
+			return nil, "", ContractError("saved reasoning requires the configured provider's continuation capability")
 		}
 		v := map[string]any{"role": m.Role, "content": m.Content}
 		if len(m.Images) > 0 {
@@ -39,12 +36,12 @@ func (completionFormat) encode(req Request, caps Capabilities, body map[string]a
 		if len(m.Continuation) > 0 && caps.ReasoningContent {
 			var cont map[string]json.RawMessage
 			if json.Unmarshal(m.Continuation, &cont) != nil {
-				return nil, "", errProviderData
+				return nil, "", ErrInvalidOutput
 			}
 			if raw, ok := cont["reasoning_content"]; ok {
 				var text string
 				if json.Unmarshal(raw, &text) != nil {
-					return nil, "", errProviderData
+					return nil, "", ErrInvalidOutput
 				}
 				v["reasoning_content"] = text
 			}
@@ -77,26 +74,18 @@ func (completionFormat) encode(req Request, caps Capabilities, body map[string]a
 	}
 	return body, "/chat/completions", nil
 }
-func (completionFormat) authorize(header http.Header, credential string) {
-	if credential != "" {
-		header.Set("Authorization", "Bearer "+credential)
-	}
-}
-func (completionFormat) decode(p *Provider, raw []byte) (Response, error) {
+func decodeCompletion(raw []byte, caps Capabilities) (Response, error) {
 	var v completionWire
-	if err := providerJSON(raw, &v); err != nil {
+	if err := ParseJSON(raw, &v); err != nil {
 		return Response{}, err
 	}
 	if len(v.Choices) != 1 || v.Choices[0].Message.Role != "assistant" {
-		return Response{}, errProviderData
+		return Response{}, ErrInvalidOutput
 	}
-	r, err := p.parseCompletion(v.Choices[0].Message, v.Choices[0].Finish)
-	r.Usage = v.Usage.normalized("chat-completions")
-	r.usageFinal = v.Usage.hasTotals("chat-completions") && v.Choices[0].Finish != ""
+	r, err := parseCompletion(v.Choices[0].Message, v.Choices[0].Finish, caps)
+	r.Usage = v.Usage.Normalized(ChatCompletions)
+	r.UsageFinal = v.Usage.HasTotals(ChatCompletions) && v.Choices[0].Finish != ""
 	return r, err
-}
-func (completionFormat) stream(p *Provider, reader io.Reader, emit func(Event) error) (Response, error) {
-	return p.streamCompletion(reader, emit)
 }
 
 type chatWireMessage struct {
@@ -120,46 +109,46 @@ type completionWire struct {
 		Delta   chatWireMessage `json:"delta"`
 		Finish  string          `json:"finish_reason"`
 	} `json:"choices"`
-	Usage nativeUsage `json:"usage"`
+	Usage NativeUsage `json:"usage"`
 }
 
-func (p *Provider) parseCompletion(m chatWireMessage, finish string) (Response, error) {
+func parseCompletion(m chatWireMessage, finish string, caps Capabilities) (Response, error) {
 	r := Response{Message: Message{Role: "assistant"}, Finish: finish}
 	if m.Content != nil {
 		r.Message.Content = *m.Content
 	}
 	for _, c := range m.ToolCalls {
 		if c.Type != "function" {
-			return r, errProviderData
+			return r, ErrInvalidOutput
 		}
 		r.Message.ToolCalls = append(r.Message.ToolCalls, ToolCall{ID: c.ID, Name: c.Function.Name, Arguments: json.RawMessage(c.Function.Arguments)})
 	}
 	if m.Reasoning != nil {
-		r.observedReasoningBytes = len(*m.Reasoning)
-		r.observedOutputBytes = len(r.Message.Content) + r.observedReasoningBytes
+		r.ObservedReasoningBytes = len(*m.Reasoning)
+		r.ObservedOutputBytes = len(r.Message.Content) + r.ObservedReasoningBytes
 		for _, call := range r.Message.ToolCalls {
-			r.observedOutputBytes += len(call.Arguments)
+			r.ObservedOutputBytes += len(call.Arguments)
 		}
-		if p.connection.Capabilities.ReasoningContent {
+		if caps.ReasoningContent {
 			r.Message.Continuation, _ = json.Marshal(map[string]string{"reasoning_content": *m.Reasoning})
 		} else if len(m.ToolCalls) > 0 && *m.Reasoning != "" {
-			return r, providerContractError("provider requires reasoning continuation that is not configured")
+			return r, ContractError("provider requires reasoning continuation that is not configured")
 		}
 	}
 	if finish != "stop" && finish != "tool_calls" {
-		return r, providerContractError("provider response did not complete")
+		return r, ContractError("provider response did not complete")
 	}
 	if finish == "tool_calls" && len(r.Message.ToolCalls) == 0 {
-		return r, errProviderData
+		return r, ErrInvalidOutput
 	}
 	if m.Content == nil && len(m.ToolCalls) == 0 {
-		return r, errProviderData
+		return r, ErrInvalidOutput
 	}
 	return r, nil
 }
-func (p *Provider) streamCompletion(reader io.Reader, emit func(Event) error) (result Response, streamErr error) {
+func streamCompletion(reader io.Reader, caps Capabilities, limit int, emit func(Event) error) (result Response, streamErr error) {
 	result = Response{Message: Message{Role: "assistant"}}
-	observed := providerObservation{limit: p.outputBytes()}
+	observed := observation{limit: limit}
 	defer func() { observed.apply(&result) }()
 	content, reasoning := "", ""
 	reasoningSeen := false
@@ -179,28 +168,28 @@ func (p *Provider) streamCompletion(reader io.Reader, emit func(Event) error) (r
 		for _, i := range indexes {
 			result.Message.ToolCalls = append(result.Message.ToolCalls, calls[i])
 		}
-		if reasoningSeen && p.connection.Capabilities.ReasoningContent {
+		if reasoningSeen && caps.ReasoningContent {
 			result.Message.Continuation, _ = json.Marshal(map[string]string{"reasoning_content": reasoning})
 		}
 	}
-	err := scanProviderSSE(reader, p.outputBytes(), func(raw []byte) (bool, error) {
+	err := scanSSE(reader, limit, func(raw []byte) (bool, error) {
 		if string(raw) == "[DONE]" {
 			collect()
-			result.usageFinal = finalUsageReceived && finish != ""
+			result.UsageFinal = finalUsageReceived && finish != ""
 			if !seen || (finish != "stop" && finish != "tool_calls") || (finish == "tool_calls" && len(calls) == 0) {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
-			if reasoning != "" && len(calls) > 0 && !p.connection.Capabilities.ReasoningContent {
-				return false, errProviderData
+			if reasoning != "" && len(calls) > 0 && !caps.ReasoningContent {
+				return false, ErrInvalidOutput
 			}
 			return true, nil
 		}
 		var e completionWire
-		if err := providerJSON(raw, &e); err != nil {
+		if err := ParseJSON(raw, &e); err != nil {
 			return false, err
 		}
 		if len(e.Choices) > 1 {
-			return false, errProviderData
+			return false, ErrInvalidOutput
 		}
 		usageAtTerminal := finish != ""
 		for _, choice := range e.Choices {
@@ -208,16 +197,16 @@ func (p *Provider) streamCompletion(reader io.Reader, emit func(Event) error) (r
 				usageAtTerminal = true
 			}
 		}
-		reported := e.Usage.normalized("chat-completions")
-		if e.Usage.hasTotals("chat-completions") && usageAtTerminal {
+		reported := e.Usage.Normalized(ChatCompletions)
+		if e.Usage.HasTotals(ChatCompletions) && usageAtTerminal {
 			result.Usage = reported
 			finalUsageReceived = true
 		} else {
-			result.Usage = providerUsageLowerBound(result.Usage, reported)
+			result.Usage = usageLowerBound(result.Usage, reported)
 		}
 		for _, choice := range e.Choices {
 			if choice.Index != 0 || finish != "" {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			seen = true
 			if choice.Delta.Content != nil {
@@ -226,8 +215,8 @@ func (p *Provider) streamCompletion(reader io.Reader, emit func(Event) error) (r
 					return false, err
 				}
 				content += delta
-				if len(content) > p.outputBytes() {
-					return false, errProviderLimit
+				if len(content) > limit {
+					return false, ErrLimit
 				}
 			}
 			if choice.Delta.Reasoning != nil {
@@ -236,8 +225,8 @@ func (p *Provider) streamCompletion(reader io.Reader, emit func(Event) error) (r
 				}
 				reasoningSeen = true
 				reasoning += *choice.Delta.Reasoning
-				if len(reasoning) > p.outputBytes() {
-					return false, errProviderLimit
+				if len(reasoning) > limit {
+					return false, ErrLimit
 				}
 			}
 			for _, delta := range choice.Delta.ToolCalls {
@@ -245,22 +234,22 @@ func (p *Provider) streamCompletion(reader io.Reader, emit func(Event) error) (r
 					return false, err
 				}
 				if delta.Index < 0 || delta.Index > 1024 {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 				call := calls[delta.Index]
 				if delta.ID != "" {
 					if call.ID != "" && call.ID != delta.ID {
-						return false, errProviderData
+						return false, ErrInvalidOutput
 					}
 					call.ID = delta.ID
 				}
 				if delta.Type != "" && delta.Type != "function" {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 				call.Name += delta.Function.Name
 				call.Arguments = append(call.Arguments, []byte(delta.Function.Arguments)...)
-				if len(call.Arguments) > p.outputBytes() || len(call.Name) > 64 {
-					return false, errProviderLimit
+				if len(call.Arguments) > limit || len(call.Name) > 64 {
+					return false, ErrLimit
 				}
 				calls[delta.Index] = call
 			}

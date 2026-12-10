@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"forgetmenote/internal/llmwire"
 )
 
 func TestProviderMessagesUsageMetadata(t *testing.T) {
@@ -86,7 +88,7 @@ func TestProviderCapabilitiesAreExplicit(t *testing.T) {
 	}
 }
 func TestProviderRejectsOversizedToolsAndHonorsAdmission(t *testing.T) {
-	body := `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_note","arguments":"` + strings.Repeat(" ", encodedLimit(defaultLimits().OutputTokens)+1) + `"}}]},"finish_reason":null}]}` + "\n\n"
+	body := `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_note","arguments":"` + strings.Repeat(" ", llmwire.ByteLimit(defaultLimits().OutputTokens)+1) + `"}}]},"finish_reason":null}]}` + "\n\n"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, body)

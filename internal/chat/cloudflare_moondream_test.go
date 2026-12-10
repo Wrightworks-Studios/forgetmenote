@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"forgetmenote/internal/llmwire"
 )
 
 func TestCloudflareMoondreamNativeQuery(t *testing.T) {
@@ -44,7 +46,7 @@ func TestCloudflareMoondreamNativeQuery(t *testing.T) {
 	if err := png.Encode(&encoded, pixels); err != nil {
 		t.Fatal(err)
 	}
-	inline, err := InlineImage(encoded.Bytes())
+	inline, err := llmwire.InlineImage(encoded.Bytes())
 	if err != nil || len(inline) <= p.inputBytes() {
 		t.Fatal("fixture must exceed text wire budget", err)
 	}

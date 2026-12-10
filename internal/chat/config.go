@@ -31,22 +31,6 @@ type Limits struct {
 	MaxEvents            int `json:"maxEvents"`
 	MaxRecordBytes       int `json:"maxRecordBytes"`
 }
-type Capabilities struct {
-	Images               bool   `json:"images,omitempty"`
-	Tools                bool   `json:"tools"`
-	Stream               bool   `json:"stream"`
-	StrictTools          bool   `json:"strictTools"`
-	StreamUsage          bool   `json:"streamUsage"`
-	JSONOutput           bool   `json:"jsonOutput,omitempty"`
-	StoreFalse           bool   `json:"storeFalse"`
-	CacheControl         bool   `json:"cacheControl"`
-	EncryptedReasoning   bool   `json:"encryptedReasoning"`
-	ThinkingBudget       int    `json:"thinkingBudget,omitempty"`
-	ReasoningContent     bool   `json:"reasoningContent"`
-	Thinking             string `json:"thinking,omitempty"`
-	ReasoningEffort      string `json:"reasoningEffort,omitempty"`
-	OutputTokenParameter string `json:"outputTokenParameter,omitempty"`
-}
 type Connection struct {
 	Cloudflare   *CloudflareConfig `json:"cloudflare,omitempty"`
 	ID           string            `json:"id"`

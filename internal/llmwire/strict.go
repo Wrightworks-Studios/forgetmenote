@@ -1,4 +1,4 @@
-package chat
+package llmwire
 
 import (
 	"bytes"
@@ -200,7 +200,7 @@ func NormalizeStrictToolArguments(schema, arguments json.RawMessage) (json.RawMe
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.UseNumber()
 	if !json.Valid(arguments) || decoder.Decode(&value) != nil {
-		return nil, errProviderData
+		return nil, ErrInvalidOutput
 	}
 	n := strictArgumentNormalizer{root: root, original: &original, validators: map[string]*jsonschema.Resolved{"": resolved}}
 	value, err = n.normalize(root, "", value, 0)
@@ -254,7 +254,7 @@ func (n *strictArgumentNormalizer) validAt(path string, value any) bool {
 }
 func (n *strictArgumentNormalizer) normalize(schema map[string]any, path string, value any, depth int) (any, error) {
 	if depth > 64 {
-		return nil, errProviderLimit
+		return nil, ErrLimit
 	}
 	if ref, ok := schema["$ref"].(string); ok {
 		target, targetPath, err := strictSchemaReference(n.root, ref)

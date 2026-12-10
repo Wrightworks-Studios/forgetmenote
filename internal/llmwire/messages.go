@@ -1,15 +1,12 @@
-package chat
+package llmwire
 
 import (
 	"encoding/json"
 	"io"
-	"net/http"
 	"sort"
 )
 
-type messagesFormat struct{}
-
-func (messagesFormat) encode(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
+func encodeMessages(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
 	messages := []any{}
 	for _, m := range req.Messages {
 		role := m.Role
@@ -20,7 +17,7 @@ func (messagesFormat) encode(req Request, caps Capabilities, body map[string]any
 		} else if len(m.Continuation) > 0 {
 			var native []json.RawMessage
 			if json.Unmarshal(m.Continuation, &native) != nil {
-				return nil, "", errProviderData
+				return nil, "", ErrInvalidOutput
 			}
 			for _, b := range native {
 				blocks = append(blocks, b)
@@ -73,21 +70,12 @@ func (messagesFormat) encode(req Request, caps Capabilities, body map[string]any
 	return body, "/messages", nil
 
 }
-func (messagesFormat) authorize(header http.Header, credential string) {
-	header.Set("anthropic-version", "2023-06-01")
-	if credential != "" {
-		header.Set("x-api-key", credential)
-	}
-}
-func (messagesFormat) decode(p *Provider, raw []byte) (Response, error) {
+func decodeMessages(raw []byte) (Response, error) {
 	var v messagesWire
-	if err := providerJSON(raw, &v); err != nil {
+	if err := ParseJSON(raw, &v); err != nil {
 		return Response{}, err
 	}
-	return p.parseMessages(v)
-}
-func (messagesFormat) stream(p *Provider, reader io.Reader, emit func(Event) error) (Response, error) {
-	return p.streamMessages(reader, emit)
+	return parseMessages(v)
 }
 
 type messagesWire struct {
@@ -95,16 +83,16 @@ type messagesWire struct {
 	Role       string            `json:"role"`
 	Content    []json.RawMessage `json:"content"`
 	StopReason string            `json:"stop_reason"`
-	Usage      nativeUsage       `json:"usage"`
+	Usage      NativeUsage       `json:"usage"`
 }
 
-func (p *Provider) parseMessages(v messagesWire) (Response, error) {
-	r := Response{Message: Message{Role: "assistant"}, Usage: v.Usage.normalized("messages"), Finish: v.StopReason}
-	r.usageFinal = v.Usage.hasTotals("messages") && v.Type == "message" && v.StopReason != ""
+func parseMessages(v messagesWire) (Response, error) {
+	r := Response{Message: Message{Role: "assistant"}, Usage: v.Usage.Normalized(Messages), Finish: v.StopReason}
+	r.UsageFinal = v.Usage.HasTotals(Messages) && v.Type == "message" && v.StopReason != ""
 	r.Message.Continuation, _ = json.Marshal(v.Content)
 	for _, raw := range v.Content {
 		var block nativeBlock
-		if err := providerJSON(raw, &block); err != nil {
+		if err := ParseJSON(raw, &block); err != nil {
 			return r, err
 		}
 		switch block.Type {
@@ -114,23 +102,23 @@ func (p *Provider) parseMessages(v messagesWire) (Response, error) {
 			r.Message.ToolCalls = append(r.Message.ToolCalls, ToolCall{ID: block.ID, Name: block.Name, Arguments: block.Input})
 		case "thinking", "redacted_thinking":
 		default:
-			return r, errProviderData
+			return r, ErrInvalidOutput
 		}
 	}
 	if v.Type != "message" || v.Role != "assistant" || len(v.Content) == 0 {
-		return r, errProviderData
+		return r, ErrInvalidOutput
 	}
 	if v.StopReason != "end_turn" && v.StopReason != "tool_use" && v.StopReason != "stop_sequence" {
-		return r, providerContractError("provider response did not complete")
+		return r, ContractError("provider response did not complete")
 	}
 	if v.StopReason == "tool_use" && len(r.Message.ToolCalls) == 0 {
-		return r, errProviderData
+		return r, ErrInvalidOutput
 	}
 	return r, nil
 }
-func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (result Response, streamErr error) {
+func streamMessages(reader io.Reader, limit int, emit func(Event) error) (result Response, streamErr error) {
 	result = Response{Message: Message{Role: "assistant"}}
-	observed := providerObservation{limit: p.outputBytes()}
+	observed := observation{limit: limit}
 	defer func() { observed.apply(&result) }()
 	wire := messagesWire{Type: "message", Role: "assistant"}
 	started := false
@@ -150,9 +138,9 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 			raw, _ := json.Marshal(blocks[i])
 			wire.Content = append(wire.Content, raw)
 		}
-		result, _ = p.parseMessages(wire)
+		result, _ = parseMessages(wire)
 	}
-	err := scanProviderSSE(reader, p.outputBytes(), func(raw []byte) (bool, error) {
+	err := scanSSE(reader, limit, func(raw []byte) (bool, error) {
 		var e struct {
 			Type         string                     `json:"type"`
 			Index        int                        `json:"index"`
@@ -161,7 +149,7 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 			Delta        map[string]json.RawMessage `json:"delta"`
 			Usage        json.RawMessage            `json:"usage"`
 		}
-		if err := providerJSON(raw, &e); err != nil {
+		if err := ParseJSON(raw, &e); err != nil {
 			return false, err
 		}
 		switch e.Type {
@@ -169,14 +157,14 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 			return false, nil
 		case "message_start":
 			if started || e.Message.Role != "assistant" {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			started = true
 			wire.Usage = e.Message.Usage
-			result.Usage = wire.Usage.normalized("messages")
+			result.Usage = wire.Usage.Normalized(Messages)
 		case "content_block_start":
 			if !started || e.Index < 0 || e.Index > 1024 || blocks[e.Index] != nil || e.ContentBlock == nil {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			blocks[e.Index] = e.ContentBlock
 			var kind, text string
@@ -214,11 +202,11 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 		case "content_block_delta":
 			block := blocks[e.Index]
 			if block == nil || closed[e.Index] {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			var typ string
 			if json.Unmarshal(e.Delta["type"], &typ) != nil {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			var field, source string
 			switch typ {
@@ -234,29 +222,29 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 			case "input_json_delta":
 				var fragment string
 				if json.Unmarshal(e.Delta["partial_json"], &fragment) != nil {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 				if err := observed.add(fragment, false); err != nil {
 					return false, err
 				}
 				partial[e.Index] += fragment
-				if len(partial[e.Index]) > p.outputBytes() {
-					return false, errProviderLimit
+				if len(partial[e.Index]) > limit {
+					return false, ErrLimit
 				}
 				return false, nil
 			default:
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			var before, delta string
 			json.Unmarshal(block[field], &before)
 			if json.Unmarshal(e.Delta[source], &delta) != nil {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			if err := observed.add(delta, typ == "thinking_delta"); err != nil {
 				return false, err
 			}
-			if len(before)+len(delta) > p.outputBytes() {
-				return false, errProviderLimit
+			if len(before)+len(delta) > limit {
+				return false, ErrLimit
 			}
 			block[field], _ = json.Marshal(before + delta)
 			if typ == "text_delta" {
@@ -266,34 +254,34 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 		case "content_block_stop":
 			block := blocks[e.Index]
 			if block == nil || closed[e.Index] {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			if text, ok := partial[e.Index]; ok {
 				var input map[string]json.RawMessage
 				if json.Unmarshal([]byte(text), &input) != nil || input == nil {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 				block["input"] = json.RawMessage(text)
 			}
 			closed[e.Index] = true
 		case "message_delta":
 			if !started {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			if value, ok := e.Delta["stop_reason"]; ok {
 				if json.Unmarshal(value, &wire.StopReason) != nil {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 			}
 			if len(e.Usage) > 0 {
 				var u map[string]json.RawMessage
 				if json.Unmarshal(e.Usage, &u) != nil {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 				for key, dst := range map[string]*int64{"output_tokens": &wire.Usage.OutputTokens, "input_tokens": &wire.Usage.InputTokens, "cache_creation_input_tokens": &wire.Usage.CacheWrite, "cache_read_input_tokens": &wire.Usage.CacheRead} {
 					if raw, ok := u[key]; ok {
 						if json.Unmarshal(raw, dst) != nil {
-							return false, errProviderData
+							return false, ErrInvalidOutput
 						}
 						if key == "output_tokens" && string(raw) != "null" {
 							wire.Usage.outputPresent = true
@@ -304,33 +292,33 @@ func (p *Provider) streamMessages(reader io.Reader, emit func(Event) error) (res
 						}
 					}
 				}
-				result.Usage = wire.Usage.normalized("messages")
+				result.Usage = wire.Usage.Normalized(Messages)
 			}
 		case "message_stop":
 			if !started || len(blocks) == 0 {
-				return false, errProviderData
+				return false, ErrInvalidOutput
 			}
 			for i := range blocks {
 				if !closed[i] {
-					return false, errProviderData
+					return false, ErrInvalidOutput
 				}
 			}
 			terminalReceived = true
 			collect()
 			var err error
-			result, err = p.parseMessages(wire)
-			result.usageFinal = result.usageFinal && outputUsageAtDelta
+			result, err = parseMessages(wire)
+			result.UsageFinal = result.UsageFinal && outputUsageAtDelta
 			return true, err
 		case "error":
-			return false, errProviderData
+			return false, ErrInvalidOutput
 		default:
-			return false, errProviderData
+			return false, ErrInvalidOutput
 		}
 		return false, nil
 	})
 	if err != nil {
 		collect()
-		result.usageFinal = terminalReceived && outputUsageAtDelta && wire.Usage.hasTotals("messages")
+		result.UsageFinal = terminalReceived && outputUsageAtDelta && wire.Usage.HasTotals(Messages)
 	}
 	return result, err
 }

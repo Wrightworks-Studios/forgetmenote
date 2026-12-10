@@ -14,6 +14,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
+	"forgetmenote/internal/llmwire"
 	"forgetmenote/internal/messaging"
 	"forgetmenote/internal/messaginghttp"
 	"forgetmenote/internal/sources"
@@ -467,7 +468,7 @@ func (s *Service) scriptStructured(e *scriptExecution, in scriptRequest) (any, e
 		if err != nil {
 			return nil, err
 		}
-		if _, err = chat.InlineImage(b); err != nil {
+		if _, err = llmwire.InlineImage(b); err != nil {
 			return nil, err
 		}
 	}
@@ -620,7 +621,7 @@ func (s *Service) scriptFetchImage(ctx context.Context, url string, detail bool)
 	if err != nil {
 		return nil, err
 	}
-	img, err := chat.InlineImage(b)
+	img, err := llmwire.InlineImage(b)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"forgetmenote/internal/llmwire"
 )
 
 func TestCloudflareMistralNativeExtraction(t *testing.T) {
@@ -23,7 +25,7 @@ func TestCloudflareMistralNativeExtraction(t *testing.T) {
 	if err := png.Encode(&pngBytes, pixels); err != nil {
 		t.Fatal(err)
 	}
-	original, err := InlineImage(pngBytes.Bytes())
+	original, err := llmwire.InlineImage(pngBytes.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func TestCloudflareMistralRejectsIncompleteOutputWithUsage(t *testing.T) {
 		}
 		raw, _ := json.Marshal(map[string]any{"success": true, "result": map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": content}, "finish_reason": finish}}, "usage": map[string]int{"prompt_tokens": 100, "completion_tokens": 5}}})
 		result, err := (mistralFormat{}).decode(&Provider{}, raw)
-		if err == nil || result.Usage.InputTokens != 100 || result.Usage.OutputTokens != 5 || !result.usageFinal {
+		if err == nil || result.Usage.InputTokens != 100 || result.Usage.OutputTokens != 5 || !result.UsageFinal {
 			t.Fatal("incomplete content must fail while preserving reported usage", result, err)
 		}
 	}
