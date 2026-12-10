@@ -65,7 +65,7 @@ func (c *typesafeClient) call(ctx context.Context, raw []byte, r decide.Request)
 		return decide.Result{}, retry, failure
 	}
 	if response.StatusCode != http.StatusOK {
-		return decide.TypeSafeAccounting(body), retry, &decide.StatusError{Code: response.StatusCode, Err: decide.ErrUnavailable}
+		return c.codec().Accounting(body), retry, &decide.StatusError{Code: response.StatusCode, Err: decide.ErrUnavailable}
 	}
 	result, err := c.codec().Decode(body, r)
 	return result, false, err
