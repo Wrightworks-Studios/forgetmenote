@@ -13,12 +13,12 @@ import (
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/messaging"
 	"forgetmenote/internal/messaginghttp"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 

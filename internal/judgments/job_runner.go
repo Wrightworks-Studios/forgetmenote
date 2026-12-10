@@ -8,10 +8,10 @@ import (
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"sort"
 	"strings"
 )

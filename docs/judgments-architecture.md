@@ -60,13 +60,16 @@ invented token or generation options are sent.
 
 ## Concrete boundary
 
-`internal/decision` exposes Boolean, Choice, and Score questions with normalized
-answers. TypeSafe is the only implemented provider. Its adapter owns endpoint
-validation, credentials, request encoding, native answer validation, usage parsing,
-and retryable HTTP statuses. Boolean questions become TypeSafe Noul questions;
-application code consumes `Answer.Probability` instead of a vendor primitive.
-The shared service owns authorization callbacks, concurrency, cancellation,
-retry scheduling, and durable accounting.
+Core's `decide` package ([ForgetMeNote Core](architecture.md#forgetmenote-core))
+defines Boolean, Choice, and Score questions with normalized answers. TypeSafe is
+the only implemented provider. `decide.TypeSafe` owns its request encoding, native
+answer validation and usage parsing; the server's adapter in `internal/decision`
+owns endpoint validation, credentials, HTTP transport and retryable HTTP statuses.
+Boolean questions become TypeSafe Noul questions; application code consumes
+`Answer.Probability` instead of a vendor primitive. The shared service owns
+authorization callbacks, concurrency and cancellation; `decide.Run` schedules
+retries and reserves and settles each attempt in the Postgres usage ledger, which
+implements `decide.Ledger`.
 
 An omitted `provider` defaults to `typesafe` for existing configurations. Unknown
 providers fail configuration; changing the endpoint does not make an unrelated API
@@ -162,7 +165,7 @@ fail closed with `ErrLimit`. Before November 2026 there was no compaction, and a
 full ledger stopped every feature until a release. `export-files` writes only
 the ledger; the file-based release has no place for the totals.
 
-`Evaluate` errors keep their text and `errors.Is` meaning, and `decision.Failed`
+`Evaluate` errors keep their text and `errors.Is` meaning, and `decide.Failed`
 names the step that failed (`scope`, `prepare`, `queue`, `check`, `reserve`,
 `provider`, `settle` or `deadline`) and the provider's HTTP status, so callers can
 log why without request content.

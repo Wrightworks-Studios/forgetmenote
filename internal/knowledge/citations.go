@@ -2,7 +2,7 @@ package knowledge
 
 import (
 	"fmt"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"

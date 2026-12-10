@@ -17,9 +17,9 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/chatrun"
 	"forgetmenote/internal/citationchecks"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func configureSyntheticJudgments(t *testing.T, app *Server, handler http.HandlerFunc) {

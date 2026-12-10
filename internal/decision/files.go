@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/filestate"
 	"forgetmenote/internal/pg"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 
 	"github.com/jackc/pgx/v5"
 )

@@ -1,7 +1,7 @@
 package knowledge
 
 import (
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"strconv"
 )
 

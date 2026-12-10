@@ -16,7 +16,6 @@ import (
 
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/outgoing"
@@ -26,6 +25,7 @@ import (
 	"forgetmenote/internal/search"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 

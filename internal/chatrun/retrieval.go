@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // Query inference shares the explicit run deadline and leaves most remaining

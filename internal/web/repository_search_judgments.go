@@ -5,10 +5,10 @@ import (
 	"sort"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func (s *Server) rerankRepositoryResults(ctx context.Context, q reposource.SearchQuery, out *reposource.SearchResult) error {

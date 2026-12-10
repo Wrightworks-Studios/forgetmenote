@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/auth"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"io"
 	"net/http"
 	"strings"

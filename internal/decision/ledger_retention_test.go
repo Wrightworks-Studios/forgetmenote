@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type usageTotal struct {

@@ -10,9 +10,9 @@ import (
 
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chatrun"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func (s *Service) routeLearning(ctx context.Context, r *automation.Run, groups map[string][]automation.LearningEvent, profiles map[string]workspace.Document, save func() error) (map[string]string, error) {

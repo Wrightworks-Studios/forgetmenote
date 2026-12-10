@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"strings"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/secretfile"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type typesafeClient struct {

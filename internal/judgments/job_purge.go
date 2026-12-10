@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"os"
 	"strings"
 )

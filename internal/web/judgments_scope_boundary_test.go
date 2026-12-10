@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func TestJudgmentReviewHTTPExcludesContainersAndUncommittedLiveText(t *testing.T) {

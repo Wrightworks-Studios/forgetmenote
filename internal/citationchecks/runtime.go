@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type Item struct {

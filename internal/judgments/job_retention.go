@@ -2,7 +2,7 @@ package judgments
 
 import (
 	"errors"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"log/slog"
 	"slices"
 	"strings"

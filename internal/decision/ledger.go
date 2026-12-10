@@ -7,8 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"sync"
 	"time"
 

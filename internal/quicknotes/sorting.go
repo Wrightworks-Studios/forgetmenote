@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // ConfigureJudgments borrows the gateway's existing client and ledger. Reconfiguration

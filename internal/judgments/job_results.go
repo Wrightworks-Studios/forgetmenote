@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"forgetmenote/internal/auth"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/http"
 	"strconv"
 )

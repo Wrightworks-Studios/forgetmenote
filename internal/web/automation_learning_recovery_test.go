@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"forgetmenote/internal/automation"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func TestLearningConsolidatesRelatedVariantsAcrossBatches(t *testing.T) {

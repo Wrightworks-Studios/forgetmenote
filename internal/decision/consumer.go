@@ -1,6 +1,6 @@
 package decision
 
-import "forgetmenote/internal/decide"
+import "github.com/Wrightworks-Studios/forgetmenote-core/decide"
 
 // ValidateRequest lets concrete consumers form complete, bounded batches before
 // reserving paid work. It does not read credentials or make a request.

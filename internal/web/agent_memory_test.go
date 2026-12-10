@@ -19,9 +19,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/workspace"
 	"forgetmenote/plugins"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )

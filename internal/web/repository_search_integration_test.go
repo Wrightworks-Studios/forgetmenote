@@ -25,8 +25,8 @@ import (
 
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/reposource"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func configureSearchSource(t *testing.T, app *Server, extraFiles ...map[string]string) func(map[string]string) string {

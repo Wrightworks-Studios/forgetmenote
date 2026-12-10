@@ -3,8 +3,8 @@ package web
 import (
 	"context"
 	"encoding/json"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/http"
 	"strings"
 	"testing"

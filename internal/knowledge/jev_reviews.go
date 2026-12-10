@@ -2,7 +2,7 @@ package knowledge
 
 import (
 	"fmt"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // These builders are shared by durable jobs and labeled synthetic evaluations.

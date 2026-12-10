@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/http"
 	"strings"
 	"sync/atomic"

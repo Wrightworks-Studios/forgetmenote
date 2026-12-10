@@ -3,9 +3,9 @@ package knowledge
 import (
 	"context"
 	"encoding/json"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"os"
 	"path/filepath"
 	"testing"

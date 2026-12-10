@@ -3,9 +3,9 @@ package web
 import (
 	"context"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // bindSearchRerank attaches the judge to an explicit notebook search only after the

@@ -1,4 +1,4 @@
-// Package decision runs typed judgments (package decide) for the server: the
+// Package decision runs typed judgments (Core's decide) for the server: the
 // operator's provider configuration and credential, HTTP transport, admission
 // and the shared paid-work ledger. It never loads notes, decides permissions,
 // or applies workspace mutations.
@@ -6,8 +6,8 @@ package decision
 
 import (
 	"errors"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/jsonfile"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"path/filepath"
 )
 

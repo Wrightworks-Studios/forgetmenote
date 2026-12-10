@@ -3,9 +3,9 @@ package decision
 import (
 	"context"
 	"encoding/json"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/http"
 	"net/http/httptest"
 	"os"

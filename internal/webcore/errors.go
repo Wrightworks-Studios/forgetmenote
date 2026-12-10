@@ -17,7 +17,6 @@ import (
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/connectors"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/jsonfile"
 	"forgetmenote/internal/knowledge"
@@ -28,6 +27,7 @@ import (
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type Error struct {

@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func hybridPaths(result HybridResult) []string {

@@ -1,8 +1,8 @@
 package judgments
 
 import (
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"maps"
 	"strings"
 	"time"

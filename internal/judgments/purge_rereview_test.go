@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // appliedMove runs an applying organization run that moves a.md into dest

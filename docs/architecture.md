@@ -224,9 +224,13 @@ produced them; changing notebooks invalidates old results.
 The notebook format and pure logic that apps on a device share with the server
 live in a separate open-source Go module, `github.com/Wrightworks-Studios/forgetmenote-core`
 (MPL-2.0), which the server requires in `go.mod`. It holds `gitobj` (Git objects
-and IDs), `durable` (crash-safe file replacement) and `retrieval` (BM25 and
-evidence budgets). Core has no database, subprocess, network transport or secret
-reading; the server keeps those (`internal/secretfile` reads mounted secrets).
+and IDs), `durable` (crash-safe file replacement), `retrieval` (BM25 and
+evidence budgets) and `decide` (typed judgments, TypeSafe's request encoding and
+answer checks, and the paid-attempt loop over a host's usage ledger). Core has no
+database, subprocess, network transport or secret reading; the server keeps those
+(`internal/secretfile` reads mounted secrets, and `internal/decision` keeps the
+judgment provider's configuration, credential, HTTP transport, admission and
+Postgres usage ledger).
 
 A package moves to Core rather than being copied: Core adds it and tags a
 release, and the change that bumps the server to that release deletes the

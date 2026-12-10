@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 
-	"forgetmenote/internal/decide"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func (s *Server) sourceMapModel() string {

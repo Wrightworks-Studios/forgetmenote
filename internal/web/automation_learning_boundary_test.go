@@ -15,7 +15,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/automationrun"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func learningAnswer(w http.ResponseWriter, r *http.Request) {

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"forgetmenote/internal/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type Evaluation struct {
