@@ -5,6 +5,8 @@ import (
 	"context"
 	"image"
 	"image/png"
+
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 // ImageDetails supplies supplemental native-pixel regions for a second look.
@@ -74,7 +76,7 @@ func imageDetails(ctx context.Context, data []byte, edges bool) ([]WebsiteSectio
 		if encoded.Len() > 4<<20 || total > 8<<20 {
 			return nil, nil
 		}
-		inline, err := InlineImage(encoded.Bytes())
+		inline, err := llmwire.InlineImage(encoded.Bytes())
 		if err != nil {
 			return nil, err
 		}

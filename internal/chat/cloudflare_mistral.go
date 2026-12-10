@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 const mistralModel = "@cf/mistralai/mistral-small-3.1-24b-instruct"
@@ -13,21 +15,25 @@ const mistralModel = "@cf/mistralai/mistral-small-3.1-24b-instruct"
 // Its envelope contains standard completion choices and authoritative usage.
 type mistralFormat struct{}
 
-func (mistralFormat) encode(req Request, caps Capabilities, body map[string]any) (map[string]any, string, error) {
+func (mistralFormat) encode(req *Request, caps Capabilities) (map[string]any, string, error) {
+	if err := cloudflareNativeRequest(*req, "cloudflare-mistral"); err != nil {
+		return nil, "", err
+	}
 	if req.Model != mistralModel || len(req.Tools) != 0 || req.ReasoningEffort != "" || req.JSONOutput {
-		return nil, "", providerContractError("unsupported native Mistral extraction")
+		return nil, "", llmwire.ContractError("unsupported native Mistral extraction")
 	}
 	images := 0
 	for _, message := range req.Messages {
 		if message.Role != "user" || len(message.ToolCalls) != 0 || len(message.Continuation) != 0 {
-			return nil, "", providerContractError("Mistral extraction requires original user evidence without chat history")
+			return nil, "", llmwire.ContractError("Mistral extraction requires original user evidence without chat history")
 		}
 		images += len(message.Images)
 	}
 	if images != 1 {
-		return nil, "", providerContractError("Mistral extraction requires exactly one image")
+		return nil, "", llmwire.ContractError("Mistral extraction requires exactly one image")
 	}
-	encoded, _, err := (completionFormat{}).encode(req, caps, body)
+	// The extraction body is the Chat Completions body without its model.
+	encoded, _, err := llmwire.Body(llmwire.ChatCompletions, req.wire(), caps)
 	if err != nil {
 		return nil, "", err
 	}
@@ -36,7 +42,7 @@ func (mistralFormat) encode(req Request, caps Capabilities, body map[string]any)
 	if len(req.Schema) > 0 {
 		var schema map[string]any
 		if json.Unmarshal(req.Schema, &schema) != nil || schema["type"] != "object" {
-			return nil, "", providerContractError("Mistral extraction requires an object output contract")
+			return nil, "", llmwire.ContractError("Mistral extraction requires an object output contract")
 		}
 		encoded["guided_json"] = schema
 	}
@@ -52,16 +58,16 @@ func (mistralFormat) decode(p *Provider, raw []byte) (Response, error) {
 	if err := cloudflareResult(raw, &completion); err != nil {
 		return Response{}, err
 	}
-	out, err := (completionFormat{}).decode(p, completion)
+	out, err := llmwire.Decode(llmwire.ChatCompletions, completion, p.connection.Capabilities)
 	if err != nil {
 		return out, err
 	}
-	if !out.usageFinal || out.Finish != "stop" || len(out.Message.ToolCalls) != 0 || strings.TrimSpace(out.Message.Content) == "" {
-		return out, errProviderData
+	if !out.UsageFinal || out.Finish != "stop" || len(out.Message.ToolCalls) != 0 || strings.TrimSpace(out.Message.Content) == "" {
+		return out, llmwire.ErrInvalidOutput
 	}
 	return out, nil
 }
 
 func (mistralFormat) stream(_ *Provider, _ io.Reader, _ func(Event) error) (Response, error) {
-	return Response{}, providerContractError("Mistral extraction uses non-streaming native inference")
+	return Response{}, llmwire.ContractError("Mistral extraction uses non-streaming native inference")
 }

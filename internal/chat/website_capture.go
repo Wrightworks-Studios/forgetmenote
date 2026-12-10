@@ -24,6 +24,7 @@ import (
 	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"golang.org/x/net/html"
 )
 
@@ -138,7 +139,7 @@ func websiteSectionsCount(ctx context.Context, raw []byte, width, height, reques
 		if encoded.Len() > 4<<20 {
 			return nil, nil
 		}
-		inline, err := InlineImage(encoded.Bytes())
+		inline, err := llmwire.InlineImage(encoded.Bytes())
 		if err != nil {
 			return nil, err
 		}
@@ -516,7 +517,7 @@ func (c *WebsiteCapture) capture(ctx context.Context, advertised string, dismiss
 		return out, errors.New("invalid website screenshot")
 	}
 	// Preserve Cloudflare's complete PNG; downstream provider limits still apply.
-	inline, err := InlineImage(screenshot)
+	inline, err := llmwire.InlineImage(screenshot)
 	if err != nil {
 		return out, err
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,7 +40,7 @@ func TestLiveOrganizationEvaluation(t *testing.T) {
 	note := func(p, text string) JudgmentEvidence { return JudgmentEvidence{Path: p, Text: text} }
 	cases := []struct {
 		name, expected string
-		request        decision.Request
+		request        decide.Request
 	}{
 		{"identical", "redundant", DuplicateNoteRequest(note("b.md", "# Juniper\nThe Juniper observatory opens at 09:00 on weekdays."), note("a.md", "# Juniper\nThe Juniper observatory opens at 09:00 on weekdays."))},
 		{"paraphrase", "redundant", DuplicateNoteRequest(note("b.md", "Juniper opens on weekdays at nine in the morning."), note("a.md", "Juniper opens at 09:00 on weekdays."))},
@@ -55,7 +56,7 @@ func TestLiveOrganizationEvaluation(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			result, e := service.Evaluate(context.Background(), decision.Evaluation{Scope: decision.Scope{Actor: "synthetic-evaluation", Notebook: "synthetic", Feature: "organization", Run: "organizer-evaluation", Operation: c.name}, Request: c.request, Check: func(context.Context) error { return nil }})
+			result, e := service.Evaluate(context.Background(), decision.Evaluation{Scope: decide.Scope{Actor: "synthetic-evaluation", Notebook: "synthetic", Feature: "organization", Run: "organizer-evaluation", Operation: c.name}, Request: c.request, Check: func(context.Context) error { return nil }})
 			if e != nil {
 				t.Fatal(e)
 			}

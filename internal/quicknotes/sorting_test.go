@@ -15,6 +15,7 @@ import (
 
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func testJudge(t *testing.T, handler http.HandlerFunc) *decision.Service {
@@ -232,13 +233,13 @@ func TestAutomaticApprovedDestinationAndLocalOnly(t *testing.T) {
 func TestRoutingDecisionKeepsAmbiguousAndNoMatchInInbox(t *testing.T) {
 	confidence := 0.45
 	destinations := []Destination{{Project: "one", Name: "Planning"}, {Project: "two", Name: "Planning"}}
-	answer := decision.Answer{Type: "choice", Choice: "destination_000", Confidence: &confidence, Probabilities: map[string]float64{"destination_000": 0.55, "destination_001": 0.44, "inbox": 0.01}}
-	d, automatic, err := RoutingDecision(decision.Result{Answers: map[string]decision.Answer{"destination": answer}}, destinations)
+	answer := decide.Answer{Type: "choice", Choice: "destination_000", Confidence: &confidence, Probabilities: map[string]float64{"destination_000": 0.55, "destination_001": 0.44, "inbox": 0.01}}
+	d, automatic, err := RoutingDecision(decide.Result{Answers: map[string]decide.Answer{"destination": answer}}, destinations)
 	if err != nil || d.Project != "one" || automatic {
 		t.Fatal("ambiguous result auto-filed", d, automatic, err)
 	}
 	answer.Choice = "inbox"
-	d, automatic, err = RoutingDecision(decision.Result{Answers: map[string]decision.Answer{"destination": answer}}, destinations)
+	d, automatic, err = RoutingDecision(decide.Result{Answers: map[string]decide.Answer{"destination": answer}}, destinations)
 	if err != nil || d.Project != "" || automatic {
 		t.Fatal("no match filed", d, automatic, err)
 	}

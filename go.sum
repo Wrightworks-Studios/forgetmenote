@@ -1,5 +1,5 @@
-github.com/Wrightworks-Studios/forgetmenote-core v0.1.0 h1:QErGLLNx14S9NkQmP+9+d09nlyH2dRMe1aRZjPxnh14=
-github.com/Wrightworks-Studios/forgetmenote-core v0.1.0/go.mod h1:dzGJAvZOQ+OS2ec00yCxqJ3HGXsBQbpj3CERsC1oSAc=
+github.com/Wrightworks-Studios/forgetmenote-core v0.2.0 h1:02WKsRrzAdk5o0Uyhl6yRioVs45mT5iKlg3QRm7FDgA=
+github.com/Wrightworks-Studios/forgetmenote-core v0.2.0/go.mod h1:ktGpzhJCCeXacQyjQQvPcg+UK/IIV3Gjcg8Jm+gFkSk=
 github.com/aws/aws-sdk-go-v2 v1.47.1 h1:uOIZnp4PK3ZhKI0dNrJrhTEsLxbpXHTAJlwoS1pvAtw=
 github.com/aws/aws-sdk-go-v2 v1.47.1/go.mod h1:bttEH6JqnUL8LepvDVfdrds/fZ5bCIxzpe3abyUrhDU=
 github.com/aws/aws-sdk-go-v2/config v1.33.6 h1:MBjkSTLczek/UgiK+EYPIoRTqE7gP8vtW3OFbFo7Nug=

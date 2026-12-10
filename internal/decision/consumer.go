@@ -1,12 +1,10 @@
 package decision
 
-// DecodeRecord applies the same exact typed-field and duplicate-key rules to
-// gateway-owned sidecars as to provider answers and the usage ledger.
-func DecodeRecord(raw []byte, value any) bool { return strictJSON(raw, value) }
+import "github.com/Wrightworks-Studios/forgetmenote-core/decide"
 
 // ValidateRequest lets concrete consumers form complete, bounded batches before
 // reserving paid work. It does not read credentials or make a request.
-func (s *Service) ValidateRequest(request Request) error {
+func (s *Service) ValidateRequest(request decide.Request) error {
 	if s == nil {
 		return ErrDisabled
 	}

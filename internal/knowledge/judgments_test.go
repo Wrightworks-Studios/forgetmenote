@@ -9,6 +9,7 @@ import (
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -95,7 +96,7 @@ func TestJudgmentShortlistSharesQueryWithIndependentCandidateQuestions(t *testin
 		}
 		json.NewEncoder(w).Encode(map[string]any{"model": "jev-1.13.0", "answers": answers, "usage": map[string]int{"input_tokens": 300, "output_tokens": 70}})
 	})
-	scores, err := ScorePassages(t.Context(), "workshop", passages, JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error { checks.Add(1); return nil }})
+	scores, err := ScorePassages(t.Context(), "workshop", passages, JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error { checks.Add(1); return nil }})
 	if err != nil || len(scores) != len(passages) || calls.Load() != 1 || checks.Load() != 2 {
 		t.Fatalf("one API batch should use its pre/post authorization: scores=%v calls=%d checks=%d err=%v", scores, calls.Load(), checks.Load(), err)
 	}
@@ -143,7 +144,7 @@ func TestJudgmentRanksAuthorizedShortlistBeforeFinalPacking(t *testing.T) {
 		t.Fatalf("bad ranking fixture: %+v %v", before, err)
 	}
 	service := rankingService(t, scoreRelevance)
-	query.Judgments = &JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "notebook", Feature: "rerank", Run: "run", Operation: "query"}, Check: func(context.Context) error { return nil }}
+	query.Judgments = &JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "notebook", Feature: "rerank", Run: "run", Operation: "query"}, Check: func(context.Context) error { return nil }}
 	after, err := engine.Retrieve(context.Background(), query)
 	if err != nil || len(after.Passages) != 1 || after.Passages[0].Path != "z.md" {
 		t.Fatalf("rerank happened after candidate packing: %+v %v", after, err)
@@ -179,14 +180,14 @@ func TestJudgmentRanksBoundedPoolInParallelBeforePacking(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		var questions map[string]decision.Question
+		var questions map[string]decide.Question
 		json.Unmarshal(body["questions"], &questions)
 		seen.Add(int32(len(questions)))
 		raw, _ := json.Marshal(body)
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		scoreRelevance(w, r)
 	}, decision.Limits{Questions: 16, RequestBytes: 16384})
-	query := RetrievalQuery{Text: "bicycle workshop", Limit: 1, Judgments: &JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error { return nil }}}
+	query := RetrievalQuery{Text: "bicycle workshop", Limit: 1, Judgments: &JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error { return nil }}}
 	result, err := engine.Retrieve(t.Context(), query)
 	if err != nil || !result.Reranked || len(result.Passages) != 1 || result.Passages[0].Path != "z.md" || seen.Load() != 32 || peak.Load() != 2 {
 		t.Fatalf("bounded-pool ranking: result=%+v err=%v candidates=%d concurrent=%d", result, err, seen.Load(), peak.Load())
@@ -218,7 +219,7 @@ func TestJudgmentRankingFallbackAndAuthorizationBoundaries(t *testing.T) {
 				}
 				scoreRelevance(w, r)
 			})
-			query := RetrievalQuery{Text: "bicycle workshop", Limit: 1, TokenBudget: 2000, LocalOnly: mode == "local only", Judgments: &JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error {
+			query := RetrievalQuery{Text: "bicycle workshop", Limit: 1, TokenBudget: 2000, LocalOnly: mode == "local only", Judgments: &JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error {
 				if revoked.Load() {
 					return workspace.ErrForbidden
 				}
@@ -267,7 +268,7 @@ func TestJudgmentPoolFailureIsAtomicAndRevocationStopsQueuedBatches(t *testing.T
 			for i := range passages {
 				passages[i] = Passage{Path: fmt.Sprintf("p%d.md", i), Text: "Workshop evidence."}
 			}
-			scores, err := ScorePassages(t.Context(), "workshop", passages, JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error {
+			scores, err := ScorePassages(t.Context(), "workshop", passages, JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error {
 				if denied.Load() {
 					return workspace.ErrForbidden
 				}
@@ -292,7 +293,7 @@ func TestJudgmentPoolReusesIdenticalInputsWithoutLosingOccurrences(t *testing.T)
 	service := rankingService(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		raw, _ := io.ReadAll(r.Body)
-		var request decision.Request
+		var request decide.Request
 		if err := json.Unmarshal(raw, &request); err != nil {
 			t.Error(err)
 			return
@@ -310,7 +311,7 @@ func TestJudgmentPoolReusesIdenticalInputsWithoutLosingOccurrences(t *testing.T)
 	passages[1].Path = "a.md"
 	passages[2].Heading = "Different context"
 	passages[3].Text = "Distinct evidence."
-	scores, err := ScorePassages(t.Context(), "evidence", passages, JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error { return nil }})
+	scores, err := ScorePassages(t.Context(), "evidence", passages, JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "book", Run: "run", Operation: "query"}, Check: func(context.Context) error { return nil }})
 	if err != nil || len(scores) != len(passages) || calls.Load() != 1 || questions.Load() != 4 {
 		t.Fatalf("duplicate inputs lost evidence or repeated paid work: scores=%v calls=%d questions=%d err=%v", scores, calls.Load(), questions.Load(), err)
 	}
