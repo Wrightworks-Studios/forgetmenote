@@ -10,6 +10,7 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
+	"forgetmenote/internal/memory"
 	"forgetmenote/internal/webcore"
 )
 
@@ -40,8 +41,8 @@ func (s *Service) MessageContext(ctx context.Context, r *automation.Run, person 
 		return text + "\nYou have no memory of this person yet.\n", nil
 	}
 	raw, err := json.Marshal(struct {
-		Items   []Item   `json:"items"`
-		Changed []Change `json:"changed,omitempty"`
+		Items   []memory.Item   `json:"items"`
+		Changed []memory.Change `json:"changed,omitempty"`
 	}{file.Items, file.Changed})
 	if err != nil {
 		return "", err
@@ -59,8 +60,8 @@ func MessageTool() chat.Tool {
 // messaging client. The caller has just checked the person's Memory setting.
 func (s *Service) MessageRemember(ctx context.Context, r *automation.Run, person string, settings catalog.AssistantSettings, via string, raw json.RawMessage) (json.RawMessage, error) {
 	var in struct {
-		Items        []Observation `json:"items"`
-		UserDirected bool          `json:"userDirected,omitempty"`
+		Items        []memory.Observation `json:"items"`
+		UserDirected bool                 `json:"userDirected,omitempty"`
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -68,9 +69,9 @@ func (s *Service) MessageRemember(ctx context.Context, r *automation.Run, person
 		return nil, webcore.Invalid("Remember 1 to 20 items at a time, each with text and kind")
 	}
 	today := time.Now().UTC()
-	items := make([]Item, 0, len(in.Items))
+	items := make([]memory.Item, 0, len(in.Items))
 	for _, observation := range in.Items {
-		item, err := observation.Item(in.UserDirected, today)
+		item, err := newItem(observation, in.UserDirected, today)
 		if err != nil {
 			return nil, err
 		}

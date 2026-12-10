@@ -14,6 +14,7 @@ import (
 
 	"forgetmenote/internal/agentmemory"
 	"forgetmenote/internal/catalog"
+	"forgetmenote/internal/memory"
 	"forgetmenote/internal/messaging"
 )
 
@@ -81,7 +82,7 @@ func newSlackLinkFixture(t *testing.T) *slackLinkFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Save(t.Context(), agentmemory.Path, []byte(agentmemory.Header("")+"\n## Facts\n\n- Alice owns the Denver office rollout.\n"), "", "alice"); err != nil {
+	if _, err = store.Save(t.Context(), memory.Path, []byte(memory.Header("")+"\n## Facts\n\n- Alice owns the Denver office rollout.\n"), "", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -322,11 +323,11 @@ func TestSlackLinkedMemoryIsReviewedAsThePerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, err := agentmemory.Observation{Text: "Alice reviews service health every Monday.", Kind: "fact"}.Item(false, time.Now())
+	seed, err := memory.Observation{Text: "Alice reviews service health every Monday.", Kind: "fact"}.Item(false, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = app.memory.Write(t.Context(), "alice", settings.Project, store, "", []agentmemory.Item{seed}, time.Now(), func(context.Context) error { return nil }); err != nil {
+	if _, err = app.memory.Write(t.Context(), "alice", settings.Project, store, "", []memory.Item{seed}, time.Now(), func(context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	file, err := agentmemory.Read(t.Context(), store, "")
