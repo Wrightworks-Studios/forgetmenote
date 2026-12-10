@@ -257,10 +257,14 @@ class NotifyDeploymentsWorkflowTests(unittest.TestCase):
 
 
 class DependabotTests(unittest.TestCase):
-    def test_only_actions_get_version_updates_and_they_wait_two_weeks(self):
+    def test_actions_wait_two_weeks_and_only_core_gets_go_version_updates(self):
         value = yaml.safe_load((ROOT / '.github/dependabot.yml').read_text())
-        self.assertEqual([update['package-ecosystem'] for update in value['updates']], ['github-actions'])
+        self.assertEqual([update['package-ecosystem'] for update in value['updates']], ['github-actions', 'gomod'])
         self.assertGreaterEqual(value['updates'][0]['cooldown']['default-days'], 14)
+        # Our own Core module is the one Go exception, and its bump runs the full gate.
+        core = value['updates'][1]
+        self.assertEqual(core['allow'], [{'dependency-name': 'github.com/Wrightworks-Studios/forgetmenote-core'}])
+        self.assertIn('full-gate', core['labels'])
 
 
 if __name__ == '__main__':
