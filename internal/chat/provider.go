@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 )
 
 type Message struct {
@@ -121,11 +121,11 @@ func NewProvider(c Connection) (*Provider, error) {
 	token := ""
 	if c.SecretFile != "" {
 		var err error
-		token, err = durable.ReadSecret(c.SecretFile, 16384)
+		token, err = secretfile.Read(c.SecretFile, 16384)
 		switch {
-		case errors.Is(err, durable.ErrOpen):
+		case errors.Is(err, secretfile.ErrOpen):
 			return nil, errors.New("cannot read configured provider credential")
-		case errors.Is(err, durable.ErrNotRegular):
+		case errors.Is(err, secretfile.ErrNotRegular):
 			return nil, errors.New("invalid configured provider credential file")
 		case err != nil:
 			return nil, errors.New("invalid configured provider credential")

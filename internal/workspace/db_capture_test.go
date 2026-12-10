@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // captureGateway opens s's notebook through a notes store of its own, as

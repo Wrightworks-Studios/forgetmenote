@@ -20,8 +20,8 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Purge permanently removes content from every version of a notebook kept in

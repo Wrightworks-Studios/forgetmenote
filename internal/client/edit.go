@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"forgetmenote/internal/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 )
 
 type EditResult struct {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The committed lock policy is parsed once per content, every committed

@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // purgeExporter is an exporter of s's notebooks, which exports only when

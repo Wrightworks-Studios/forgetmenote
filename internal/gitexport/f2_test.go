@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/benchfixture"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // TestF2RoundTrip materializes the F2 benchmark notebook as a Git repository,

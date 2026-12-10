@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // setLocks commits paths as the notebook's lock policy, in the format

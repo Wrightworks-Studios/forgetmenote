@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // findInTrash is what a search that includes the Trash finds in it, named

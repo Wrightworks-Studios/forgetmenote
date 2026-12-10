@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // A live document's snapshot is rewritten whole at every compaction and

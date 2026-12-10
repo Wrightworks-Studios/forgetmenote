@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/retrieval"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 	"net/url"
 	"strconv"
 	"strings"

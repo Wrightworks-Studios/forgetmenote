@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
 type SearchQuery struct {

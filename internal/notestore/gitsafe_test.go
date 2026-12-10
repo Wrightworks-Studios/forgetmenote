@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Apply refuses a revision Git refuses: a NUL anywhere in its message or

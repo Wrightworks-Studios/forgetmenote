@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
 	"image"
 	"math"
@@ -47,7 +47,7 @@ func (c CloudflareConfig) validate(connection Connection) error {
 }
 
 func cloudflareAccount(path string) (string, error) {
-	value, err := durable.ReadSecret(path, 128)
+	value, err := secretfile.Read(path, 128)
 	if err != nil || !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(value) {
 		return "", errors.New("invalid private Cloudflare account ID")
 	}

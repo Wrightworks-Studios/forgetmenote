@@ -17,9 +17,9 @@ import (
 	"testing"
 
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func purgeSecret(t testing.TB) string {

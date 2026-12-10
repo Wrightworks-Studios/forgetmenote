@@ -15,9 +15,9 @@ import (
 	"strings"
 	"sync"
 
-	"forgetmenote/internal/durable"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // packTypes are the pack entry types of the object kinds a notebook holds.

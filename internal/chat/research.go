@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
 	"io"
 	"net"
@@ -32,11 +32,11 @@ func NewResearch(c ResearchConfig) (*Research, error) {
 	if !c.Enabled || c.Format != "brave" || validateEndpoint(c.BaseURL, false) != nil {
 		return nil, errors.New("invalid research configuration")
 	}
-	token, err := durable.ReadSecret(c.SecretFile, 16384)
+	token, err := secretfile.Read(c.SecretFile, 16384)
 	switch {
-	case errors.Is(err, durable.ErrOpen):
+	case errors.Is(err, secretfile.ErrOpen):
 		return nil, errors.New("cannot read configured research credential")
-	case errors.Is(err, durable.ErrNotRegular):
+	case errors.Is(err, secretfile.ErrNotRegular):
 		return nil, errors.New("invalid research credential file")
 	case err != nil:
 		return nil, errors.New("invalid research credential")

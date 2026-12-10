@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/reearth/ygo/crdt"
 )

@@ -35,9 +35,9 @@ import (
 	"syscall"
 	"time"
 
-	"forgetmenote/internal/durable"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Options tune an Exporter. Zero values take the defaults.

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 var fmnID = regexp.MustCompile(`(?m)\A---\n(?:.*\n)*?fmn-id: ([0-9a-f]{32})\n`)

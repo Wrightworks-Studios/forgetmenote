@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/outgoing"
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
 // Endpoint is operator-configured; its URL and secret never enter project data.

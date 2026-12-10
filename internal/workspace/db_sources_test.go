@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func sourceContext() context.Context {

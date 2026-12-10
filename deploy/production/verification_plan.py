@@ -113,11 +113,13 @@ FEATURES = {
 }
 
 # Inputs that always take the full gate, whatever else changed: the notes store and
-# its Git objects and exports, and the notebook workspace on them, test helpers
-# (internal/workspace/workspacetest) included.
+# its exports, and the notebook workspace on them, test helpers
+# (internal/workspace/workspacetest) included. Git objects and durable writes come
+# from ForgetMeNote Core, so they change only through go.mod, which takes the full
+# gate as a dependency change.
 FULL_GATE = {
-    'storage': ('internal/gitobj/', 'internal/notestore/', 'internal/gitexport/',
-                'internal/workspace/', 'internal/blob/', 'internal/pg/', 'internal/durable/'),
+    'storage': ('internal/notestore/', 'internal/gitexport/',
+                'internal/workspace/', 'internal/blob/', 'internal/pg/'),
 }
 
 
@@ -174,7 +176,7 @@ QUICK_CONTAINERS = {'core', 'headless', 'resource', 'chat', 'cluster'}
 # it exercises changed; an explicit full run keeps all of them.
 # Each pattern must match a real path (operator tests); any match selects the scenario.
 # TOTP belongs to the identity provider; oidc_smoke.py drives both scenarios.
-IDENTITY = (r'^internal/auth/', r'^internal/catalog/', r'^internal/backups/', r'^internal/durable/',
+IDENTITY = (r'^internal/auth/', r'^internal/catalog/', r'^internal/backups/', r'^internal/secretfile/',
             r'^internal/instanceconfig/', r'^scripts/oidc_smoke\.py$',
             'auth', 'oidc', 'login', 'session', 'password', 'proxy')
 SLOW_CONTAINERS = {

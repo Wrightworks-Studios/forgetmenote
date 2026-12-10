@@ -3,7 +3,7 @@ package reposource
 import (
 	"context"
 	"errors"
-	"forgetmenote/internal/retrieval"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 	"path"
 	"regexp"
 	"strings"

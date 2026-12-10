@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // A notebook answers without a Git process: with no git executable to

@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/procgroup"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 var (

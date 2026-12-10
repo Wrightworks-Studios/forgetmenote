@@ -17,7 +17,6 @@ import (
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/pg"
@@ -26,6 +25,7 @@ import (
 	"forgetmenote/internal/search"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func TestMain(m *testing.M) {

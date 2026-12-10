@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"forgetmenote/internal/blob"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // testNotes opens the notes store of a stopped catalog's data directory, as

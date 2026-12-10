@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
 	"golang.org/x/net/html"
@@ -259,18 +259,18 @@ func NewWebsiteCapture(c WebsiteCaptureConfig) (*WebsiteCapture, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	account, err := durable.ReadSecret(c.AccountIDFile, 128)
-	if errors.Is(err, durable.ErrOpen) {
+	account, err := secretfile.Read(c.AccountIDFile, 128)
+	if errors.Is(err, secretfile.ErrOpen) {
 		return nil, errors.New("cannot read website capture account ID")
 	}
 	if err != nil || !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(account) {
 		return nil, errors.New("invalid website capture account ID file")
 	}
-	token, err := durable.ReadSecret(c.SecretFile, 4096)
+	token, err := secretfile.Read(c.SecretFile, 4096)
 	switch {
-	case errors.Is(err, durable.ErrOpen):
+	case errors.Is(err, secretfile.ErrOpen):
 		return nil, errors.New("cannot read website capture credential")
-	case errors.Is(err, durable.ErrNotRegular):
+	case errors.Is(err, secretfile.ErrNotRegular):
 		return nil, errors.New("invalid website capture credential file")
 	case err != nil:
 		return nil, errors.New("invalid website capture credential")

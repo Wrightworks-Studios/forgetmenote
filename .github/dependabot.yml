@@ -15,3 +15,14 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  # ForgetMeNote Core (docs/architecture.md, "ForgetMeNote Core") gets a pull request
+  # for each release the day it is tagged, with no cooldown: a Core change lands
+  # there first and reaches the server only through this bump. The full-gate label
+  # makes the merge queue run the complete regression on it.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: github.com/Wrightworks-Studios/forgetmenote-core
+    labels: [dependencies, full-gate]

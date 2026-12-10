@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // PurgedText stands where a purge redacted text, in the notebook and in the

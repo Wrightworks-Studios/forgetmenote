@@ -276,7 +276,7 @@ through another wire format. Invalid or mismatched continuations fail before a
 provider request. This requires no transcript rewrite or rollback migration;
 continuing valid existing histories preserves signatures and encrypted data.
 
-Notebook and repository BM25 now share `internal/retrieval.Lexicon`. The shared
+Notebook and repository BM25 now share Core's `retrieval.Lexicon`. The shared
 owner builds bounded immutable postings and scores fields; notebook ranking
 retains quoted framing, exact names and container order, while repository ranking
 retains identifier tokenization, path scope and structural map roles. Citations

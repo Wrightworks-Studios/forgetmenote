@@ -16,10 +16,10 @@ import (
 	"forgetmenote/internal/benchfixture"
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/reearth/ygo/crdt"
 )

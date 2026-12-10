@@ -19,9 +19,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/blob"
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 
 	"github.com/jackc/pgx/v5"
 )
