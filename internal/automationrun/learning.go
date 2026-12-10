@@ -19,8 +19,8 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/chatrun"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // These fingerprints are retrieval hints only. They never rewrite executable

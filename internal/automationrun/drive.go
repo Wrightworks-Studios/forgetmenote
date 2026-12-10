@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"forgetmenote/internal/automation"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 type driveItem struct {

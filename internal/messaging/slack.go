@@ -21,8 +21,8 @@ import (
 	"unicode"
 
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Slack is the Slack Web API transport for one workspace.

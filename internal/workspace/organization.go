@@ -3,7 +3,7 @@ package workspace
 import (
 	"encoding/json"
 	"errors"
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"path"
 	"strings"
 )

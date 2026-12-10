@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/automation"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // An Interaction is one direct exchange with the person that profile memory

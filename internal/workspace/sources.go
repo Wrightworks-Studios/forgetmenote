@@ -2,7 +2,7 @@ package workspace
 
 import (
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"strconv"
 	"strings"
 )

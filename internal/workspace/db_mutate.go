@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"unicode/utf8"
 
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Moves, duplicates and the property writes for notebooks kept in the notes

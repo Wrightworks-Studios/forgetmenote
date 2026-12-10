@@ -81,9 +81,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 var updateMCPContract = flag.Bool("update-mcp-contract", false, "rewrite the MCP contract golden files in testdata/mcp-contract")

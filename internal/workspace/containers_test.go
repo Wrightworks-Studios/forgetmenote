@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 func TestContainerTransitionsPreservePropertiesDiscussionAndHistory(t *testing.T) {

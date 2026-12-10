@@ -16,8 +16,8 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/connectors"
 	"forgetmenote/internal/decision"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // An Observation is one item read from a source, with the read that fetched

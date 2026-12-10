@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/sourcehttp"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

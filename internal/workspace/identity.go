@@ -3,7 +3,7 @@ package workspace
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"regexp"
 	"strings"
 )

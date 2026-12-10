@@ -20,10 +20,10 @@ import (
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/decision"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 var ErrInput = workspace.ErrCaptureInput

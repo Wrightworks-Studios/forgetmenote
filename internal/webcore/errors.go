@@ -21,13 +21,13 @@ import (
 	"forgetmenote/internal/jsonfile"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/notebooks"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/quicknotes"
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 type Error struct {

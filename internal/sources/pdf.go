@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/procgroup"
-	"forgetmenote/internal/sourcefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
 
 // PDFPage is the restart checkpoint of one physical page. Text is already

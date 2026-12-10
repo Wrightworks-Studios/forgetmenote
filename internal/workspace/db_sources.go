@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Group E: archived sources, project instructions and review findings for

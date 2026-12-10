@@ -12,9 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 func attachmentType(path string) string {

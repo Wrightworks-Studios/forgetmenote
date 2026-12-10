@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"forgetmenote/internal/sourcefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
 
 // Bound synchronous compatibility callers and leave time for a response within the server's

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // ErrBundleTimeout is an import that ran out of time, which does not show

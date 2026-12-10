@@ -14,7 +14,7 @@ import (
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/yuin/goldmark/util"
 )
 

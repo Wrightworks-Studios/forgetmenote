@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 type Metadata struct {

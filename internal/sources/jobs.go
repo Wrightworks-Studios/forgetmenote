@@ -23,7 +23,7 @@ import (
 	"forgetmenote/internal/workspace"
 	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/jackc/pgx/v5"
 )
 

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/sourcefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
 
 func TestDelimitedImportBeyondLegacyRowLimit(t *testing.T) {

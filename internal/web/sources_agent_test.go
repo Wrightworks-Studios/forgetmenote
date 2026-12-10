@@ -12,9 +12,9 @@ import (
 	"testing"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
 	"forgetmenote/plugins"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

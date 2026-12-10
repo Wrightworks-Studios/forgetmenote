@@ -4,7 +4,7 @@
 # copy that drifts, so change the package in Core and take the new version instead.
 # Each move adds its packages to this list.
 set -eu
-moved="gitobj durable retrieval"
+moved="gitobj durable retrieval notefmt sourcefmt"
 status=0
 for name in $moved; do
 	found=$(find cmd internal -type d -name "$name" 2>/dev/null || true)

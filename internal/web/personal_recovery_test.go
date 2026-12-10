@@ -10,9 +10,9 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/personal"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 func TestPersonalInterruptedMemoryRecoveryIsOwnerAndRevisionBound(t *testing.T) {

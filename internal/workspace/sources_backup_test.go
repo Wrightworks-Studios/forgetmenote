@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // A restore keeps a source original the note budget would refuse, and still

@@ -14,9 +14,9 @@ import (
 	"net/textproto"
 	"strings"
 
-	"forgetmenote/internal/notefmt"
-	"forgetmenote/internal/sourcefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 	"golang.org/x/net/html/charset"
 )
 

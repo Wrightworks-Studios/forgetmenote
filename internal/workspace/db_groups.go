@@ -19,8 +19,8 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Edit groups and organization actions for notebooks kept in the notes

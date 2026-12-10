@@ -2,8 +2,8 @@ package sources
 
 import (
 	"forgetmenote/internal/integrations"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // formatIntegration names the optional integration that extracts a format,

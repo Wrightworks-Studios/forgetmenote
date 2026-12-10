@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"forgetmenote/internal/sourcefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 	"golang.org/x/text/encoding/charmap"
 )
 

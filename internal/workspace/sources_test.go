@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // sourceLocks commits the lock policy as SetLock writes it, with these

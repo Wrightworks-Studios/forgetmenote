@@ -2,8 +2,8 @@ package knowledge
 
 import (
 	"context"
-	"forgetmenote/internal/notefmt"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"strings"
 	"testing"
 )
