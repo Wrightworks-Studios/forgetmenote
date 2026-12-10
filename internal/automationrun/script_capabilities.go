@@ -19,6 +19,7 @@ import (
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
 	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -468,7 +469,7 @@ func (s *Service) scriptStructured(e *scriptExecution, in scriptRequest) (any, e
 		if err != nil {
 			return nil, err
 		}
-		if _, err = chat.InlineImage(b); err != nil {
+		if _, err = llmwire.InlineImage(b); err != nil {
 			return nil, err
 		}
 	}
@@ -621,7 +622,7 @@ func (s *Service) scriptFetchImage(ctx context.Context, url string, detail bool)
 	if err != nil {
 		return nil, err
 	}
-	img, err := chat.InlineImage(b)
+	img, err := llmwire.InlineImage(b)
 	if err != nil {
 		return nil, err
 	}
