@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 const mistralModel = "@cf/mistralai/mistral-small-3.1-24b-instruct"

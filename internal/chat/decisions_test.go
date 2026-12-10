@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func TestDecisionsRejectInvalidAnswersAndRetainPaidUsage(t *testing.T) {

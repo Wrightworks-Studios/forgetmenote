@@ -6,7 +6,7 @@ import (
 	"image"
 	"image/png"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 // ImageDetails supplies supplemental native-pixel regions for a second look.

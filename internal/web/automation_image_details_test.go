@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func TestScriptImageDetailsPreserveOriginalPixels(t *testing.T) {

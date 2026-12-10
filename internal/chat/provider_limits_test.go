@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func TestProviderMessagesUsageMetadata(t *testing.T) {

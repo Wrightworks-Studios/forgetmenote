@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func normalizeStrictToolCall(tools []chat.Tool, connection chat.Connection, call chat.ToolCall) (chat.ToolCall, error) {

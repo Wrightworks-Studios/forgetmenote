@@ -21,10 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/llmwire"
 	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"golang.org/x/net/html"
 )
 

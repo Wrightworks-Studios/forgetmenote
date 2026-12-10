@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func TestCloudflareMistralNativeExtraction(t *testing.T) {

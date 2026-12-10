@@ -14,11 +14,11 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
-	"forgetmenote/internal/llmwire"
 	"forgetmenote/internal/messaging"
 	"forgetmenote/internal/messaginghttp"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/llmwire"
 	"forgetmenote/internal/secretfile"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 // The provider wire vocabulary belongs to llmwire.

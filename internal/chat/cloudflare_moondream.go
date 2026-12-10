@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 const moondreamModel = "@cf/moondream/moondream3.1-9B-A2B"

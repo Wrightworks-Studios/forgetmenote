@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 type DecisionChoice struct {

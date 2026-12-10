@@ -14,11 +14,11 @@ import (
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
-	"forgetmenote/internal/llmwire"
 	"forgetmenote/internal/outgoing"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 // The in-app chat reads a browser upload that the server stored without

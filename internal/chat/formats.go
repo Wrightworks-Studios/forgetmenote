@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"forgetmenote/internal/llmwire"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 // providerWire owns one supported external protocol. Provider retains credentials,
