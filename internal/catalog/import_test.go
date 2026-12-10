@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 type importCallbackReader struct {

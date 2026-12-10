@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 )
 
 type typesafeClient struct {
@@ -24,7 +24,7 @@ type typesafeClient struct {
 }
 
 func newTypeSafeClient(c *Config) (*typesafeClient, error) {
-	secret, err := durable.ReadSecret(c.SecretFile, 4096)
+	secret, err := secretfile.Read(c.SecretFile, 4096)
 	if err != nil || !identity(secret, 4096) {
 		return nil, errorsSecret()
 	}

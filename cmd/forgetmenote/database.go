@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/instanceconfig"
 	"forgetmenote/internal/pg"
+	"forgetmenote/internal/secretfile"
 )
 
 // openDatabase returns nil when the instance has no database configured;
@@ -23,7 +23,7 @@ func openDatabase(ctx context.Context, config *instanceconfig.Database) (*pg.DB,
 	if !filepath.IsAbs(config.URLFile) {
 		return nil, errors.New("database urlFile requires an absolute private path")
 	}
-	url, err := durable.ReadSecret(config.URLFile, 4096)
+	url, err := secretfile.Read(config.URLFile, 4096)
 	if err != nil {
 		return nil, fmt.Errorf("database urlFile: %w", err)
 	}

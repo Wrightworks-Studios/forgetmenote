@@ -22,8 +22,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/blob"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/pg"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"

@@ -11,10 +11,10 @@ import (
 
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The catalog keeps every notebook in the notes store, where each revision

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // PathVersion names the commit "git log -1 rev -- path" names along the

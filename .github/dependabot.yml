@@ -2,8 +2,8 @@
 # request to the default branch, and only for releases at least two weeks old, so a
 # compromised release has time to be noticed first. Go and npm modules get pull
 # requests only for known vulnerabilities (Dependabot security updates, a repository
-# setting); other upgrades stay deliberate, each with its purpose recorded
-# (docs/engineering-rules.md).
+# setting), except our own Core module below; other upgrades stay deliberate, each
+# with its purpose recorded (docs/engineering-rules.md).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -15,3 +15,14 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  # ForgetMeNote Core (docs/architecture.md, "ForgetMeNote Core") gets a pull request
+  # for each release the day it is tagged, with no cooldown: a Core change lands
+  # there first and reaches the server only through this bump. The full-gate label
+  # makes the merge queue run the complete regression on it.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: github.com/Wrightworks-Studios/forgetmenote-core
+    labels: [dependencies, full-gate]

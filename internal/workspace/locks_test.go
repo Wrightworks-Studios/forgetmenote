@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func TestLockChangeFailurePreservesPolicy(t *testing.T) {

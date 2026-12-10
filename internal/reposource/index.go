@@ -19,8 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
 func maxIndexBytes() int { return capacity.IndexBytes.Limit() }

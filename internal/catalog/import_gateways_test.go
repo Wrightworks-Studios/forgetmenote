@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"forgetmenote/internal/blob"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // failingUpload runs beforeRead once, then fails with err, as an upload whose

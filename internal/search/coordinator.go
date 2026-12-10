@@ -8,8 +8,8 @@ import (
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/notebooks"
 	"forgetmenote/internal/reposource"
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 	"slices"
 	"sort"
 )

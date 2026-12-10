@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 )
 
 // Dir keeps each object as a private file at its key under a directory, so

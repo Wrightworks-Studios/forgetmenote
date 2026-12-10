@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The tree twins answer what their Git originals answer, from the notes

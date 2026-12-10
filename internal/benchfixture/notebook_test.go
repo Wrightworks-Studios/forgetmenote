@@ -16,11 +16,11 @@ import (
 
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
 	"forgetmenote/internal/workspace/workspacetest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 var smallNotebook = NotebookOptions{Seed: 11, Notes: 140, Assets: 8, Revisions: 1800, MinAssetBytes: 4096, MaxAssetBytes: 16384}

@@ -11,8 +11,8 @@ import (
 
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/knowledge"
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/webcore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
 // Memory search ranks single items, never heading-sized passages, so an agent

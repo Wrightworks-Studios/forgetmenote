@@ -3,7 +3,7 @@ package instanceconfig
 import (
 	"encoding/json"
 	"errors"
-	"forgetmenote/internal/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 	"os"
 	"path/filepath"
 	"strings"

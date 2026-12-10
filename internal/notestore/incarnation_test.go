@@ -5,8 +5,8 @@ import (
 	"io/fs"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // DeleteIncarnation deletes a notebook only while it is the incarnation its

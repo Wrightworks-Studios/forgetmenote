@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace/workspacetest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func TestMain(m *testing.M) { pgtest.Main(m) }

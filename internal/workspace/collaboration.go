@@ -11,7 +11,7 @@ import (
 	"unicode/utf16"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/reearth/ygo/crdt"
 	"github.com/reearth/ygo/encoding"

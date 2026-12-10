@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"forgetmenote/internal/durable"
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Branch is the one branch an export repository has.

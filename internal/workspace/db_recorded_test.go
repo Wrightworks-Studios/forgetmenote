@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The Git notebook backend was the reference that notebooks kept in the

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func TestGroupBatchesCurrentPreimagesAndTrash(t *testing.T) {

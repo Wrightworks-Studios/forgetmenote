@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/benchfixture"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // BenchmarkBudgetExportF2 measures the import and export budgets

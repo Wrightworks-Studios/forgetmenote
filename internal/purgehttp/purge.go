@@ -25,11 +25,11 @@ import (
 
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 )
 
 // Purge (docs/purge.md) permanently erases content from every

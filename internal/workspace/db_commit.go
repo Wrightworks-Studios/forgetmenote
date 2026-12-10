@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // A pathChange is one path a revision writes, deletes or renames.

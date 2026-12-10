@@ -3,8 +3,8 @@ package notestore_test
 import (
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // HasUnder tells a folder, any file under it, at the head and at an older

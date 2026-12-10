@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/integrations"
 	"forgetmenote/internal/jsonfile"
 	"forgetmenote/internal/messaging"
 	"forgetmenote/internal/outgoing"
+	"forgetmenote/internal/secretfile"
 )
 
 type SlackChannel = messaging.Binding
@@ -103,8 +103,8 @@ func (s *slackService) policy() messaging.Client {
 	return messaging.Client{Members: s.config.Members, Workspace: s.config.Team, Users: s.config.Users, Channels: s.config.Channels, DirectMessages: s.config.DirectMessages, KnowledgeChannels: s.config.KnowledgeChannels, Broadcasts: s.config.Broadcasts}
 }
 func runtimeSecret(file string) (string, error) {
-	value, err := durable.ReadSecret(file, 64<<10)
-	if errors.Is(err, durable.ErrOpen) {
+	value, err := secretfile.Read(file, 64<<10)
+	if errors.Is(err, secretfile.ErrOpen) {
 		return "", errors.New("runtime credential unavailable")
 	}
 	if err != nil {

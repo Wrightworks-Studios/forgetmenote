@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"sync"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // One note open asks for the same committed file several times: the note

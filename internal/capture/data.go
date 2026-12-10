@@ -18,8 +18,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/procgroup"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The data directory's files that belong in a capture besides the exports:

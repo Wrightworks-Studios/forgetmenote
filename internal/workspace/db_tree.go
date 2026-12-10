@@ -9,8 +9,8 @@ import (
 	"sort"
 
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The tree reads of a notebook kept in the notes store, which keep the

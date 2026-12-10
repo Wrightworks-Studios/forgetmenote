@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"forgetmenote/internal/blob"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/jackc/pgx/v5"
 )

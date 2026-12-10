@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 	"io"
 	"io/fs"
 	"os"

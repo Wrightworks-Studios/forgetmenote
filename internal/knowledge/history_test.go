@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func TestHistoricalSearchFindsRemovedPassageWithoutChangingCurrentSearch(t *testing.T) {

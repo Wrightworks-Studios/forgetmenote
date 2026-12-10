@@ -16,8 +16,8 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Live editing of a notebook kept in the notes store. The notes store keeps

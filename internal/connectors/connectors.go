@@ -12,9 +12,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/integrations"
 	"forgetmenote/internal/jsonfile"
+	"forgetmenote/internal/secretfile"
 	"maps"
 	"math"
 	"net/http"
@@ -482,11 +482,11 @@ func (r *runtime) secret() (string, error) {
 }
 func readCredential(file, env string) (string, error) {
 	if file != "" {
-		value, err := durable.ReadSecret(file, 64<<10)
+		value, err := secretfile.Read(file, 64<<10)
 		switch {
-		case errors.Is(err, durable.ErrNotRegular), errors.Is(err, durable.ErrTooLarge):
+		case errors.Is(err, secretfile.ErrNotRegular), errors.Is(err, secretfile.ErrTooLarge):
 			return "", errors.New("invalid connection credential file")
-		case errors.Is(err, durable.ErrRead):
+		case errors.Is(err, secretfile.ErrRead):
 			return "", ErrUnavailable
 		case err != nil:
 			return "", errors.New("connection credential unavailable")
