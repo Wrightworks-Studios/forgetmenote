@@ -18,6 +18,7 @@ import (
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 // The in-app chat reads a browser upload that the server stored without
@@ -144,7 +145,7 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 	if workspace.ContentHash(original.Content) != record.SHA256 {
 		return sourceChatTextOutput{}, webcore.Error{Status: 409, Code: "conflict", Message: "the stored original does not match its recorded checksum"}
 	}
-	image, err := chat.InlineImage(original.Content)
+	image, err := llmwire.InlineImage(original.Content)
 	if err != nil {
 		return sourceChatTextOutput{}, chatTextImage
 	}

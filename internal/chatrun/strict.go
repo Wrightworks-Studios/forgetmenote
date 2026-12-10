@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"forgetmenote/internal/chat"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func normalizeStrictToolCall(tools []chat.Tool, connection chat.Connection, call chat.ToolCall) (chat.ToolCall, error) {
@@ -13,7 +14,7 @@ func normalizeStrictToolCall(tools []chat.Tool, connection chat.Connection, call
 	}
 	for _, tool := range tools {
 		if tool.Name == call.Name {
-			arguments, err := chat.NormalizeStrictToolArguments(tool.Schema, call.Arguments)
+			arguments, err := llmwire.NormalizeStrictToolArguments(tool.Schema, call.Arguments)
 			if err != nil {
 				return call, err
 			}
