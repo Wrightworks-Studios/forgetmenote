@@ -18,6 +18,7 @@ import (
 	"forgetmenote/internal/messaginghttp"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -532,7 +533,7 @@ func (s *Service) scriptDecisions(e *scriptExecution, in scriptRequest) (any, er
 
 func (s *Service) scriptEvaluateDecision(e *scriptExecution, in scriptRequest) (any, error) {
 	r := e.run
-	var request decision.Request
+	var request decide.Request
 	if err := json.Unmarshal(in.Arguments, &request); err != nil {
 		return nil, err
 	}
@@ -540,7 +541,7 @@ func (s *Service) scriptEvaluateDecision(e *scriptExecution, in scriptRequest) (
 	if judge == nil {
 		return nil, errors.New("decision provider unavailable")
 	}
-	return judge.Evaluate(e.ctx, decision.Evaluation{Scope: decision.Scope{Actor: r.Spec.Actor, Notebook: r.Spec.Project, Feature: "automation-script", Run: r.ID, Operation: automation.Hash(in.Step)}, Request: request, LocalOnly: local, Background: true, Check: func(context.Context) error { return s.scriptAuthority(e) }})
+	return judge.Evaluate(e.ctx, decision.Evaluation{Scope: decide.Scope{Actor: r.Spec.Actor, Notebook: r.Spec.Project, Feature: "automation-script", Run: r.ID, Operation: automation.Hash(in.Step)}, Request: request, LocalOnly: local, Background: true, Check: func(context.Context) error { return s.scriptAuthority(e) }})
 }
 
 func (s *Service) scriptFetch(e *scriptExecution, in scriptRequest) (any, error) {

@@ -10,6 +10,7 @@ import (
 
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func hybridPaths(result HybridResult) []string {
@@ -68,7 +69,7 @@ func TestHybridAutomaticKeepsExactTitlesFirstAndFilters(t *testing.T) {
 }
 
 func hybridJudgments(service *decision.Service, check func(context.Context) error) *JudgmentRanking {
-	return &JudgmentRanking{Service: service, Scope: decision.Scope{Actor: "alice", Notebook: "book", Feature: "rerank", Run: "search", Operation: "search"}, Check: check}
+	return &JudgmentRanking{Service: service, Scope: decide.Scope{Actor: "alice", Notebook: "book", Feature: "rerank", Run: "search", Operation: "search"}, Check: check}
 }
 
 func TestHybridJudgmentRanksOnlyExplicitRequests(t *testing.T) {

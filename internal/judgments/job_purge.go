@@ -10,6 +10,7 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"os"
 	"strings"
 )
@@ -211,7 +212,7 @@ func purgeStop(fence string, sources map[string]purgeSources) func(name string, 
 		switch {
 		case strings.HasPrefix(name, "jobs/"):
 			var job judgmentJob
-			if !decision.DecodeRecord(after, &job) {
+			if !decide.DecodeStrict(after, &job) {
 				return nil, decision.ErrStorage
 			}
 			if job.Fence == fence {
@@ -225,7 +226,7 @@ func purgeStop(fence string, sources map[string]purgeSources) func(name string, 
 			return json.Marshal(job)
 		case strings.HasPrefix(name, "results/") && !bytes.Equal(before, after):
 			var was, record judgmentResultRecord
-			if !decision.DecodeRecord(before, &was) || was.Hash != resultHash(was.Result) || !decision.DecodeRecord(after, &record) {
+			if !decide.DecodeStrict(before, &was) || was.Hash != resultHash(was.Result) || !decide.DecodeStrict(after, &record) {
 				return after, nil
 			}
 			record.Hash = resultHash(record.Result)
