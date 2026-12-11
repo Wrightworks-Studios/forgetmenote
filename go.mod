@@ -3,7 +3,7 @@ module forgetmenote
 go 1.27.5
 
 require (
-	github.com/Wrightworks-Studios/forgetmenote-core v0.2.0 // ForgetMeNote Core: Git objects, durable file writes, retrieval ranking, provider wire formats, typed judgments and the memory format, moved from internal/
+	github.com/Wrightworks-Studios/forgetmenote-core v0.2.0 // ForgetMeNote Core: Git objects and packs, durable file writes, retrieval ranking, provider wire formats, typed judgments and the memory format, moved from internal/
 	github.com/aws/aws-sdk-go-v2 v1.47.1 // Redshift Data connector and S3 blob store credentials and signing
 	github.com/aws/aws-sdk-go-v2/config v1.33.6 // Redshift Data connector and S3 blob store credential chain
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.6 // S3 blob store web identity role (stscreds)

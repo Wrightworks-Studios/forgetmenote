@@ -3,10 +3,7 @@ package gitexport
 import (
 	"bufio"
 	"bytes"
-	"compress/zlib"
 	"context"
-	"crypto/sha1"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
@@ -18,10 +15,8 @@ import (
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitpack"
 )
-
-// packTypes are the pack entry types of the object kinds a notebook holds.
-var packTypes = map[string]byte{"commit": 1, "tree": 2, "blob": 3}
 
 // writePack writes the objects of nb's revisions after seq after into the
 // repository at path as one pack and returns the last commit, calling commit
@@ -51,7 +46,7 @@ func writePack(ctx context.Context, nb *notestore.Notebook, path string, after i
 	if err != nil {
 		return gitobj.ID{}, err
 	}
-	if err := finishPack(f, count); err != nil {
+	if err := gitpack.Finish(f, count); err != nil {
 		return gitobj.ID{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, repackTimeout)
@@ -76,11 +71,11 @@ func packObjects(ctx context.Context, nb *notestore.Notebook, w io.Writer, after
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	out := bufio.NewWriterSize(w, 1<<20)
-	if _, err := out.WriteString("PACK\x00\x00\x00\x02\x00\x00\x00\x00"); err != nil {
+	if _, err := out.Write(gitpack.Header(0)); err != nil {
 		return 0, gitobj.ID{}, err
 	}
 	type object struct {
-		kind string
+		kind gitpack.Type
 		body []byte
 	}
 	work := make(chan object, 2*looseWriters)
@@ -88,18 +83,14 @@ func packObjects(ctx context.Context, nb *notestore.Notebook, w io.Writer, after
 	var compressors sync.WaitGroup
 	for range looseWriters {
 		compressors.Go(func() {
-			var buf bytes.Buffer
-			z := zlib.NewWriter(&buf)
+			var encoder gitpack.Encoder
 			for o := range work {
-				buf.Reset()
-				buf.Write(packEntryHeader(packTypes[o.kind], len(o.body)))
-				z.Reset(&buf)
-				z.Write(o.body)
-				if err := z.Close(); err != nil {
+				entry, err := encoder.Entry(o.kind, o.body)
+				if err != nil {
 					cancel(err)
 					continue
 				}
-				entries <- bytes.Clone(buf.Bytes())
+				entries <- bytes.Clone(entry)
 			}
 		})
 	}
@@ -124,7 +115,8 @@ func packObjects(ctx context.Context, nb *notestore.Notebook, w io.Writer, after
 				commit(id, body)
 			}
 		}
-		if packTypes[kind] == 0 {
+		t := gitpack.TypeOf(kind)
+		if t == 0 {
 			return fmt.Errorf("object %s of unknown kind %q", id, kind)
 		}
 		if seen[id] {
@@ -132,7 +124,7 @@ func packObjects(ctx context.Context, nb *notestore.Notebook, w io.Writer, after
 		}
 		seen[id] = true
 		select {
-		case work <- object{kind, body}:
+		case work <- object{t, body}:
 			return nil
 		case <-ctx.Done():
 			return context.Cause(ctx)
@@ -154,38 +146,4 @@ func packObjects(ctx context.Context, nb *notestore.Notebook, w io.Writer, after
 		err = out.Flush()
 	}
 	return uint32(len(seen)), last, err
-}
-
-// packEntryHeader is the type and size header of a pack entry: the type in
-// bits 4 to 6 of the first byte, the size in its low 4 bits and 7 bits of
-// each following byte, the high bit set on every byte but the last.
-func packEntryHeader(kind byte, size int) []byte {
-	h := []byte{kind<<4 | byte(size&0x0f)}
-	for size >>= 4; size > 0; size >>= 7 {
-		h[len(h)-1] |= 0x80
-		h = append(h, byte(size&0x7f))
-	}
-	return h
-}
-
-// finishPack writes the object count into the header of the pack in f and
-// appends its trailer, the SHA-1 of everything before it, then rewinds f.
-func finishPack(f *os.File, count uint32) error {
-	var n [4]byte
-	binary.BigEndian.PutUint32(n[:], count)
-	if _, err := f.WriteAt(n[:], 8); err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	h := sha1.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return err
-	}
-	if _, err := f.Write(h.Sum(nil)); err != nil {
-		return err
-	}
-	_, err := f.Seek(0, io.SeekStart)
-	return err
 }
