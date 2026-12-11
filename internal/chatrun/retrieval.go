@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // Query inference shares the explicit run deadline and leaves most remaining
@@ -45,7 +45,7 @@ func (s *Service) Retrieve(ctx context.Context, id string, run chat.Run, engine 
 					return result, accountErr
 				}
 				auth, hasAuth := chat.RunAuthFrom(ctx)
-				query.Judgments = &knowledge.JudgmentRanking{Service: judge, Scope: decision.Scope{Actor: account.ID, Notebook: scope.Project, Feature: "rerank", Run: run.ID, Chat: id, Operation: "retrieval"}, Check: func(checkCtx context.Context) error {
+				query.Judgments = &knowledge.JudgmentRanking{Service: judge, Scope: decide.Scope{Actor: account.ID, Notebook: scope.Project, Feature: "rerank", Run: run.ID, Chat: id, Operation: "retrieval"}, Check: func(checkCtx context.Context) error {
 					if hasAuth {
 						if err := s.hooks.CheckRun(auth); err != nil {
 							return err

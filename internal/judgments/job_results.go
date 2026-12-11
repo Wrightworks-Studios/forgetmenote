@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"forgetmenote/internal/auth"
 	"forgetmenote/internal/decision"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/http"
 	"strconv"
 )
@@ -34,12 +35,12 @@ func (s *Service) writeJudgmentResult(job judgmentJob, result judgmentJobResult)
 	defer s.judgmentState.mu.Unlock()
 	err := s.judgmentState.writeResult(job, judgmentResultRecord{Version: 1, Job: job.ID, Index: job.Cursor, Hash: resultHash(result), Result: result}, func(_ decision.Tx, current judgmentJob) error {
 		if current.Cancelled || current.Cursor != job.Cursor {
-			return decision.ErrInvalid
+			return decide.ErrInvalid
 		}
 		return nil
 	})
 	if errors.Is(err, errJudgmentJobPurged) {
-		return decision.ErrInvalid
+		return decide.ErrInvalid
 	}
 	return err
 }
@@ -47,7 +48,7 @@ func (s *Service) writeJudgmentResult(job judgmentJob, result judgmentJobResult)
 func (s *Service) readJudgmentResult(job judgmentJob, index int) (judgmentJobResult, error) {
 	var record judgmentResultRecord
 	if index < 0 || index >= job.Cursor {
-		return record.Result, decision.ErrInvalid
+		return record.Result, decide.ErrInvalid
 	}
 	if err := s.judgmentState.read(resultName(job.ID, index), &record); err != nil {
 		return record.Result, decision.ErrStorage
@@ -99,13 +100,13 @@ func judgmentPage(r *http.Request) (int, int, error) {
 	if raw := r.URL.Query().Get("offset"); raw != "" {
 		offset, err = strconv.Atoi(raw)
 		if err != nil || offset < 0 {
-			return 0, 0, decision.ErrInvalid
+			return 0, 0, decide.ErrInvalid
 		}
 	}
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		limit, err = strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 100 {
-			return 0, 0, decision.ErrInvalid
+			return 0, 0, decide.ErrInvalid
 		}
 	}
 	return offset, limit, nil

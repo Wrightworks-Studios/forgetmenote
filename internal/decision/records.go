@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"forgetmenote/internal/pg"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"os"
 	"reflect"
 	"slices"
@@ -54,7 +55,7 @@ func (j *Records) Read(name string, value any) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return os.ErrNotExist
 	}
-	if err != nil || int64(len(raw)) > j.limit() || !DecodeRecord(raw, value) {
+	if err != nil || int64(len(raw)) > j.limit() || !decide.DecodeStrict(raw, value) {
 		return ErrStorage
 	}
 	return nil
@@ -85,7 +86,7 @@ func (j *Records) Update(name string, value any, change func(found bool) error) 
 		found := err == nil
 		if found {
 			target.Elem().SetZero()
-			if int64(len(raw)) > j.limit() || !DecodeRecord(raw, value) {
+			if int64(len(raw)) > j.limit() || !decide.DecodeStrict(raw, value) {
 				return ErrStorage
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -148,7 +149,7 @@ func (t Tx) Read(name string, value any) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return os.ErrNotExist
 	}
-	if err != nil || int64(len(raw)) > t.records.limit() || !DecodeRecord(raw, value) {
+	if err != nil || int64(len(raw)) > t.records.limit() || !decide.DecodeStrict(raw, value) {
 		return ErrStorage
 	}
 	return nil
@@ -221,7 +222,7 @@ type Body struct {
 
 // Decode decodes the body as Read decodes a record.
 func (b Body) Decode(value any) error {
-	if b.raw == nil || !DecodeRecord(b.raw, value) {
+	if b.raw == nil || !decide.DecodeStrict(b.raw, value) {
 		return ErrStorage
 	}
 	return nil

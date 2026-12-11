@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"forgetmenote/internal/automation"
-	"forgetmenote/internal/decision"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func TestLearningConsolidatesRelatedVariantsAcrossBatches(t *testing.T) {
@@ -23,7 +23,7 @@ func TestLearningConsolidatesRelatedVariantsAcrossBatches(t *testing.T) {
 			setTestAutomationSpec(t, app, spec)
 			configureSyntheticJudgments(t, app, func(w http.ResponseWriter, r *http.Request) {
 				var req struct {
-					Questions map[string]decision.Question `json:"questions"`
+					Questions map[string]decide.Question `json:"questions"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					t.Error(err)

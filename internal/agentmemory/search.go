@@ -12,6 +12,7 @@ import (
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/webcore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
@@ -94,7 +95,7 @@ func memoryQuery(query string, limit int) (string, int, error) {
 func (s *Service) searchMemory(ctx context.Context, settings catalog.AssistantSettings, query string, limit int, files ...*File) Search {
 	type candidate struct {
 		file  *File
-		item  Item
+		item  memory.Item
 		score float64
 	}
 	var all []candidate
@@ -107,7 +108,7 @@ func (s *Service) searchMemory(ctx context.Context, settings catalog.AssistantSe
 			all = append(all, candidate{file: f, item: item})
 			texts = append(texts, memoryVectorText(item))
 		}
-		f.Items, f.Changed = []Item{}, nil
+		f.Items, f.Changed = []memory.Item{}, nil
 	}
 	out := Search{Query: query, Mode: "text", Total: len(all)}
 	for rank, i := range memoryTextRanking(query, texts) {
@@ -175,7 +176,7 @@ func memoryTextRanking(query string, texts []string) []int {
 	return ranked
 }
 
-func memoryVectorText(item Item) string { return item.Topic + ": " + item.Text }
+func memoryVectorText(item memory.Item) string { return item.Topic + ": " + item.Text }
 
 // memoryMeaning returns the endpoint and policy for meaning ranking, or a nil
 // endpoint while the person's Memory setting is off, the instance has adopted no
@@ -254,7 +255,7 @@ func (s *Service) memoryMeaningRanking(ctx context.Context, settings catalog.Ass
 // it nearly repeats. Only the agent knows whether the new item updates or merely
 // repeats it, so both are kept for the agent to resolve with confirm_memory.
 // Embedding the current items here also prepares them for later searches.
-func (s *Service) markSimilarMemory(ctx context.Context, settings catalog.AssistantSettings, current, added []Item, out *Remembered) {
+func (s *Service) markSimilarMemory(ctx context.Context, settings catalog.AssistantSettings, current, added []memory.Item, out *Remembered) {
 	endpoint, policy := s.memoryMeaning(settings)
 	if endpoint == nil || len(current) == 0 || len(out.Items) != len(added) {
 		return

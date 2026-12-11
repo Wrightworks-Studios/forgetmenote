@@ -225,10 +225,18 @@ The notebook format and pure logic that apps on a device share with the server
 live in a separate open-source Go module, `github.com/Wrightworks-Studios/forgetmenote-core`
 (MPL-2.0), which the server requires in `go.mod`. It holds `gitobj` (Git objects
 and IDs), `durable` (crash-safe file replacement), `retrieval` (BM25 and
-evidence budgets) and `gitpack` (Git packs, their indexes and bundles, without
-the git program). Core has no database, subprocess, network transport or secret
-reading; the server keeps those (`internal/secretfile` reads mounted secrets, and
-`internal/gitexport` still runs git to index, repack and bundle its exports).
+evidence budgets), `llmwire` (model provider wire formats: encoding requests
+and decoding responses and event streams), `decide` (typed judgments,
+TypeSafe's request encoding and answer checks, and the paid-attempt loop over a
+host's usage ledger), `memory` (the agent memory format, `memory.md`) and
+`gitpack` (Git packs, their indexes and bundles, without the git program). Core
+has no database, subprocess, network transport or secret reading; the server
+keeps those (`internal/secretfile` reads mounted secrets, `internal/chat` sends
+provider requests with their credentials, `internal/decision` keeps the
+judgment provider's configuration, credential, HTTP transport, admission and
+Postgres usage ledger, `internal/agentmemory` stores memory and refuses
+credentials in it, and `internal/gitexport` still runs git to index, repack and
+bundle its exports).
 
 A package moves to Core rather than being copied: Core adds it and tags a
 release, and the change that bumps the server to that release deletes the
