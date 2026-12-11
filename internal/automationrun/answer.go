@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"forgetmenote/internal/agentmemory"
@@ -281,6 +284,17 @@ func (t *automationTurn) request(ctx context.Context, round, rounds int) (chat.R
 // generate sends one request and counts its usage against the run.
 func (t *automationTurn) generate(ctx context.Context, req chat.Request) (chat.Message, error) {
 	r := t.run
+	// The provider runs the request's check before sending and as the answer
+	// arrives. Note whether it refused, so the failure can say so.
+	var refused atomic.Bool
+	check := req.Check
+	req.Check = func(ctx context.Context) error {
+		err := check(ctx)
+		if err != nil {
+			refused.Store(true)
+		}
+		return err
+	}
 	response, generateErr := t.model.Provider.Generate(ctx, req, func(chat.Event) error { return req.Check(ctx) })
 	if err := t.checkConsent(); err != nil {
 		return chat.Message{}, err
@@ -288,17 +302,40 @@ func (t *automationTurn) generate(ctx context.Context, req chat.Request) (chat.M
 	r.InputTokens += int(response.Usage.InputTokens)
 	r.OutputTokens += int(response.Usage.OutputTokens)
 	if generateErr != nil {
-		// Provider failures contain sanitized, server-controlled diagnostics.
-		// Other callback errors may contain private source details.
-		if errors.Is(generateErr, chat.ErrProviderRequest) || errors.Is(generateErr, chat.ErrProviderContract) || errors.Is(generateErr, context.DeadlineExceeded) || errors.Is(generateErr, context.Canceled) {
-			return chat.Message{}, fmt.Errorf("automation model request failed: %w", generateErr)
-		}
-		return chat.Message{}, errors.New("automation model request failed")
+		return chat.Message{}, t.failed(generateErr, refused.Load())
 	}
 	if err := t.s.hooks.CheckEvidence(ctx, r, true); err != nil {
 		return chat.Message{}, err
 	}
 	return response.Message, nil
+}
+
+// failed is the run's error for a failed model request. Provider failures and
+// deadlines carry sanitized, server-controlled diagnostics. Any other error
+// may contain private source details, for example a refused check's, so the
+// run is told only a reason the server chose. The gateway logs that reason
+// with the connection and the error's Go type, never the error's text.
+func (t *automationTurn) failed(err error, refused bool) error {
+	deadline := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+	// A refused check's error may wrap a cancellation in private details, so
+	// after a refusal only a bare cancellation is the request's own.
+	if refused {
+		deadline = err == context.DeadlineExceeded || err == context.Canceled
+	}
+	if errors.Is(err, chat.ErrProviderRequest) || errors.Is(err, chat.ErrProviderContract) || deadline {
+		return fmt.Errorf("automation model request failed: %w", err)
+	}
+	reason := "unclassified provider error"
+	var network net.Error
+	switch {
+	case refused:
+		reason = "request check refused"
+	case errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.As(err, &network):
+		// The response's connection failed or closed early.
+		reason = "provider stream interrupted"
+	}
+	slog.Warn("automation model request failed", "reason", reason, "connection", t.model.Connection.ID, "error_type", fmt.Sprintf("%T", err), "job", t.run.Spec.ID, "run", t.run.ID)
+	return errors.New("automation model request failed: " + reason)
 }
 
 // checkConsent stops an answer that uses the person's memory once their
