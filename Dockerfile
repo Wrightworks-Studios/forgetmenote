@@ -19,8 +19,8 @@ COPY frontend ./frontend
 COPY internal/web/ui ./internal/web/ui
 RUN npm run build
 
-# Go matches go.mod; 1.27.4 fixes GO-2026-6859 (net/http MaxBytesReader server crash).
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS build
+# Go matches go.mod; 1.27.5 fixes GO-2026-7037 and five more in net/http, mime/multipart and encoding/json.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS build
 ARG TARGETOS TARGETARCH FMN_OMIT
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -44,7 +44,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # .github/workflows/check.yml and the worker's README with it (test_watcher.py
 # checks that they agree). The key is PostgreSQL's apt signing key, fingerprint
 # B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS worker-downloads
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS worker-downloads
 ARG TARGETARCH
 ARG RCLONE_VERSION=1.74.3
 ARG RCLONE_SHA256_AMD64=dbee7ccd7a5d617e4ed4cd4555c16669b511abfe8d31164f61be35ac9e999bd2
