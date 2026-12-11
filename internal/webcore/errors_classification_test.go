@@ -20,6 +20,7 @@ import (
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func TestErrorsClassifyAlikeForBrowserAndActionAPI(t *testing.T) {
@@ -29,15 +30,15 @@ func TestErrorsClassifyAlikeForBrowserAndActionAPI(t *testing.T) {
 		code   string
 	}{
 		{Invalid("Name either person or people, not both"), 400, "invalid_request"},
-		{fmt.Errorf("sorting: %w", decision.ErrInvalid), 400, "invalid_request"},
+		{fmt.Errorf("sorting: %w", decide.ErrInvalid), 400, "invalid_request"},
 		{decision.ErrLocalOnly, 403, "local_only"},
-		{decision.ErrLimit, 429, "capacity"},
+		{decide.ErrLimit, 429, "capacity"},
 		{fmt.Errorf("query: %w", connectors.ErrInvalid), 400, "invalid_request"},
 		{fmt.Errorf("%w; at most four jobs may wait", sources.ErrJobCapacity), 429, "capacity"},
 		{&http.MaxBytesError{Limit: 1 << 20}, 413, "too_large"},
 		// Sentinels of operational owners that reach handlers.
 		{errors.Join(catalog.ErrStorageUnavailable, errors.New("connection reset")), 503, "unavailable"},
-		{fmt.Errorf("judge: %w", decision.ErrUnavailable), 503, "unavailable"},
+		{fmt.Errorf("judge: %w", decide.ErrUnavailable), 503, "unavailable"},
 		{fmt.Errorf("query: %w", connectors.ErrUnavailable), 503, "unavailable"},
 		{fmt.Errorf("save automation: %w", pg.ErrConflict), 409, "conflict"},
 		{connectors.ErrSchemaChanged, 409, "conflict"},

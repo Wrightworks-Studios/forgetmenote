@@ -113,9 +113,11 @@ path authorization and credential handling. The existing configuration formats,
 filenames and section-specific size limits remain supported.
 
 `internal/agentmemory` owns agent memory: the `recall_memory`, `remember` and
-`confirm_memory` actions, the Markdown memory format, memory search and its
-per-process vectors, the memory instructions connected agents receive, and
-the memory a direct message reads and writes. Web registers the actions
+`confirm_memory` actions, memory search and its per-process vectors, the memory
+instructions connected agents receive, and the memory a direct message reads and
+writes. It refuses credentials before they reach a notebook. Core's `memory`
+package owns the Markdown memory format: parsing `memory.md`, item IDs, and adding,
+confirming and retiring items, with no storage or permissions. Web registers the actions
 through the shared action dispatcher, and `internal/messaginghttp` decides whose
 memory a direct message uses, which is the messaging link. The required hooks bind the
 personal-credential check, client notebook access, judgments and their authorization,
@@ -263,11 +265,13 @@ binary backups, which come from the notebook's Git export
 workspace methods, and each change is one notestore transaction.
 
 Chat chooses one wire-format boundary when opening a configured provider.
-`format_responses.go`, `format_messages.go` and `format_completion.go` each own
-native request encoding, headers, response parsing and streaming. Credentials,
-admission, cancellation, capability validation and usage accounting retain one
-owner in `Provider`; application messages still expose semantic text and typed
-tool calls independently of private native continuation data.
+[ForgetMeNote Core](architecture.md#forgetmenote-core)'s `llmwire` owns native
+request encoding, headers, response parsing and streaming for Responses,
+Messages and Chat Completions, and chat keeps the two Cloudflare native formats
+beside it. Credentials, transport, admission, cancellation, capability
+validation and usage accounting retain one owner in `Provider`; application
+messages still expose semantic text and typed tool calls independently of
+private native continuation data.
 
 Existing conversation versions and opaque continuation bytes remain unchanged.
 Native block kinds identify which protocol can replay that history: signed

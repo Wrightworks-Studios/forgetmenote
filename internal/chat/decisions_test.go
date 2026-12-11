@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func TestDecisionsRejectInvalidAnswersAndRetainPaidUsage(t *testing.T) {
@@ -76,7 +78,7 @@ func TestDecisionsAcceptsWebsiteSectionsWithoutExpandingChatImages(t *testing.T)
 		t.Fatal(err)
 	}
 	data, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nGAAAAAASUVORK5CYII=")
-	img, err := InlineImage(data)
+	img, err := llmwire.InlineImage(data)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,6 +25,7 @@ import (
 	"forgetmenote/internal/search"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
@@ -295,7 +296,7 @@ func syntheticReviewAnswer(w http.ResponseWriter, r *http.Request) {
 		State struct {
 			Evidence []any `json:"evidence"`
 		} `json:"state"`
-		Questions map[string]decision.Question `json:"questions"`
+		Questions map[string]decide.Question `json:"questions"`
 	}
 	json.NewDecoder(r.Body).Decode(&request)
 	answers := map[string]any{}
@@ -320,7 +321,7 @@ func syntheticReviewAnswer(w http.ResponseWriter, r *http.Request) {
 
 func syntheticOrganizationAnswer(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Questions map[string]decision.Question `json:"questions"`
+		Questions map[string]decide.Question `json:"questions"`
 	}
 	json.NewDecoder(r.Body).Decode(&request)
 	answers := map[string]any{}

@@ -27,6 +27,7 @@ import (
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
@@ -120,14 +121,14 @@ var sentinels = []struct {
 	{503, "owner_unavailable", "", []error{workspace.ErrOwnerUnavailable}},
 	// An import that ran out of time; the same bundle may import later.
 	{503, "timeout", "", []error{workspace.ErrBundleTimeout}},
-	{503, "unavailable", "", []error{backups.ErrUnavailable, reposource.ErrUnavailable, quicknotes.ErrUnavailable, knowledge.ErrUnavailable, connectors.ErrPersonalUnavailable, connectors.ErrUnavailable, catalog.ErrStorageUnavailable, decision.ErrUnavailable}},
+	{503, "unavailable", "", []error{backups.ErrUnavailable, reposource.ErrUnavailable, quicknotes.ErrUnavailable, knowledge.ErrUnavailable, connectors.ErrPersonalUnavailable, connectors.ErrUnavailable, catalog.ErrStorageUnavailable, decide.ErrUnavailable}},
 	{422, "live_operation_rejected", "", []error{workspace.ErrLiveOperationRejected}},
 	{409, "live_pending", "", []error{workspace.ErrLivePending}},
 	{409, "dirty_workspace", "", []error{workspace.ErrDirty}},
 	{409, "conflict", "", []error{workspace.ErrConflict, backups.ErrConflict, reposource.ErrConflict, reposource.ErrBusy, catalog.ErrLastOwner, catalog.ErrLastAdmin, chat.ErrConflict, chat.ErrDeleteActive, chat.ErrRunActive, connectors.ErrPersonalChanged, connectors.ErrSchemaChanged, pg.ErrConflict}},
 	{413, "too_large", "", []error{workspace.ErrBundleTooLarge, workspace.ErrLimit, reposource.ErrLimit, pg.ErrTooLarge, blob.ErrTooLarge}},
-	{400, "invalid_request", "", []error{workspace.ErrInvalid, notefmt.ErrInvalid, workspace.ErrBundle, catalog.ErrLocalInput, quicknotes.ErrInput, sources.ErrRejected, decision.ErrInvalid, connectors.ErrInvalid, pg.ErrNUL}},
-	{429, "capacity", "", []error{workspace.ErrCapacity, workspace.ErrLiveCapacity, chat.ErrCapacity, capacity.ErrBusy, decision.ErrLimit, sources.ErrJobCapacity, connectors.ErrProviderBusy}},
+	{400, "invalid_request", "", []error{workspace.ErrInvalid, notefmt.ErrInvalid, workspace.ErrBundle, catalog.ErrLocalInput, quicknotes.ErrInput, sources.ErrRejected, decide.ErrInvalid, connectors.ErrInvalid, pg.ErrNUL}},
+	{429, "capacity", "", []error{workspace.ErrCapacity, workspace.ErrLiveCapacity, chat.ErrCapacity, capacity.ErrBusy, decide.ErrLimit, sources.ErrJobCapacity, connectors.ErrProviderBusy}},
 	{404, "not_found", "Conversation not found", []error{chat.ErrNotFound}},
 	{404, "not_found", "", []error{os.ErrNotExist}},
 }

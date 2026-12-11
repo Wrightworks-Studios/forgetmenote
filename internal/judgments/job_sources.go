@@ -7,6 +7,7 @@ import (
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/url"
 	"sort"
 	"strings"
@@ -48,10 +49,10 @@ func buildJudgmentJob(ctx context.Context, store *workspace.Store, input JobInpu
 		destinations[path] = true
 	}
 	if input.Kind == "audit" && (len(input.Sources) == 0 || len(input.Destinations) == 0) {
-		return job, decision.ErrInvalid
+		return job, decide.ErrInvalid
 	}
 	if input.Kind != "audit" && len(input.Destinations) > 0 {
-		return job, decision.ErrInvalid
+		return job, decide.ErrInvalid
 	}
 	selectedSnapshot := workspace.Snapshot{Revision: snapshot.Revision, Files: []workspace.SnapshotFile{}}
 	for _, file := range snapshot.Files {
@@ -215,7 +216,7 @@ func buildJudgmentJob(ctx context.Context, store *workspace.Store, input JobInpu
 			for _, tag := range tags {
 				tag = strings.TrimSpace(tag)
 				if tag == "" || len(tag) > 80 || strings.ContainsAny(tag, "\x00\r\n") {
-					return job, decision.ErrInvalid
+					return job, decide.ErrInvalid
 				}
 				if !unique[strings.ToLower(tag)] {
 					unique[strings.ToLower(tag)] = true

@@ -4,7 +4,7 @@
 
 ### ForgetMeNote Core
 
-For contributors: Git objects, durable file writes, retrieval ranking, note front matter and source formats, and source text extraction from Office, OpenDocument, EPUB, HTML and plain text now come from the open-source [ForgetMeNote Core](https://github.com/Wrightworks-Studios/forgetmenote-core) module (MPL-2.0), which apps that keep notebooks on a device share with the server. Nothing changes for people or agents. A change to one of those packages goes to Core first and reaches the server as a version bump; see [architecture](docs/architecture.md#forgetmenote-core).
+For contributors: Git objects, the Git pack encoder, durable file writes, retrieval ranking, note front matter and source formats, source text extraction from Office, OpenDocument, EPUB, HTML and plain text, the model provider wire formats, typed judgments (questions, answers, TypeSafe's wire format and the paid-attempt loop) and the agent memory format (`memory.md`) now come from the open-source [ForgetMeNote Core](https://github.com/Wrightworks-Studios/forgetmenote-core) module (MPL-2.0), which apps that keep notebooks on a device share with the server. Nothing changes for people or agents. A change to one of those packages goes to Core first and reaches the server as a version bump; see [architecture](docs/architecture.md#forgetmenote-core).
 
 ### HTML artifact notes
 

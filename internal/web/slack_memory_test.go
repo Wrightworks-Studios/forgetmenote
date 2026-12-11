@@ -11,6 +11,7 @@ import (
 	"forgetmenote/internal/agentmemory"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
+	"github.com/Wrightworks-Studios/forgetmenote-core/memory"
 )
 
 // slackMemoryRequests records what each model request offered and contained.
@@ -48,12 +49,12 @@ func (m *slackMemoryRequests) handle(w http.ResponseWriter, r *http.Request) {
 
 // slackMemoryFixture maps Slack user U123 to alice, with her DM bound to an
 // ordinary notebook, and seeds one item she wrote in her memory.
-func slackMemoryFixture(t *testing.T, requests *slackMemoryRequests, memory bool) (*Server, *int) {
+func slackMemoryFixture(t *testing.T, requests *slackMemoryRequests, maintain bool) (*Server, *int) {
 	t.Helper()
 	app, _ := runnerFixture(t, requests.handle)
 	configureSlackFixture(t, app)
 	app.slack.config.DirectMessages = map[string]SlackChannel{"U123": app.slack.config.Channels["C123"]}
-	settings, err := app.catalog.SaveAssistant("alice", catalog.AssistantSettings{TimeZone: "UTC", MaintainMemory: memory})
+	settings, err := app.catalog.SaveAssistant("alice", catalog.AssistantSettings{TimeZone: "UTC", MaintainMemory: maintain})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func slackMemoryFixture(t *testing.T, requests *slackMemoryRequests, memory bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Save(t.Context(), agentmemory.Path, []byte(agentmemory.Header("")+"\n## Facts\n\n- Alice owns the Denver office rollout.\n"), "", "alice"); err != nil {
+	if _, err = store.Save(t.Context(), memory.Path, []byte(memory.Header("")+"\n## Facts\n\n- Alice owns the Denver office rollout.\n"), "", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	posts := 0
@@ -96,7 +97,7 @@ func TestSlackDirectMessagesUseAndKeepThePersonsMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var kept *agentmemory.Item
+	var kept *memory.Item
 	for i, item := range file.Items {
 		if item.Text == "Alice reviews service health every Monday." {
 			kept = &file.Items[i]
@@ -105,7 +106,7 @@ func TestSlackDirectMessagesUseAndKeepThePersonsMemory(t *testing.T) {
 	if kept == nil || kept.Via != "slack" || kept.From != "agent" || kept.Pinned {
 		t.Fatalf("the remembered item lost its Slack label: %+v in %+v", kept, file.Items)
 	}
-	doc, _ := store.Read(t.Context(), agentmemory.Path, "")
+	doc, _ := store.Read(t.Context(), memory.Path, "")
 	if !strings.Contains(string(doc.Content), "· via: slack") {
 		t.Fatalf("the notebook does not show where the item came from:\n%s", doc.Content)
 	}
@@ -123,6 +124,25 @@ func TestSlackDirectMessagesUseAndKeepThePersonsMemory(t *testing.T) {
 	}
 	if !marked {
 		t.Fatal("the Slack conversation is not marked as carrying personal memory")
+	}
+}
+
+func TestSlackDirectMessagesNeverRememberCredentials(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	requests := &slackMemoryRequests{remember: `{"items":[{"text":"Alice deploys with token ` + token + `.","kind":"fact"}]}`}
+	app, posts := slackMemoryFixture(t, requests, true)
+	signedSlackMessage(t, app, "EvMemorySecret", "message", "D123", "", "123.456", "Remember how I deploy")
+	if _, err := app.automations.Queue.RunNext(t.Context(), app.automationrun.RunAutomation); err != nil || *posts != 1 {
+		t.Fatal("the DM was not answered", err, *posts)
+	}
+	settings, _ := app.catalog.Assistant("alice")
+	store, err := app.catalog.Access("alice", settings.Project, "read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store.Read(t.Context(), memory.Path, "")
+	if err != nil || strings.Contains(string(doc.Content), token) {
+		t.Fatalf("a credential reached the memory notebook: %v\n%s", err, doc.Content)
 	}
 }
 

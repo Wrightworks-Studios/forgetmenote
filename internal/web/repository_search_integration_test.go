@@ -25,8 +25,8 @@ import (
 
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decision"
 	"forgetmenote/internal/reposource"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func configureSearchSource(t *testing.T, app *Server, extraFiles ...map[string]string) func(map[string]string) string {
@@ -276,7 +276,7 @@ func TestRepositoryJudgmentRequiresBothConsentGatesAndTextStaysLocal(t *testing.
 	configureSyntheticJudgments(t, app, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var req struct {
-			Questions map[string]decision.Question `json:"questions"`
+			Questions map[string]decide.Question `json:"questions"`
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		if len(req.Questions) > 8 {

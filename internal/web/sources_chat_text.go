@@ -18,6 +18,8 @@ import (
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
@@ -146,7 +148,7 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 	if workspace.ContentHash(original.Content) != record.SHA256 {
 		return sourceChatTextOutput{}, webcore.Error{Status: 409, Code: "conflict", Message: "the stored original does not match its recorded checksum"}
 	}
-	image, err := chat.InlineImage(original.Content)
+	image, err := llmwire.InlineImage(original.Content)
 	if err != nil {
 		return sourceChatTextOutput{}, chatTextImage
 	}
@@ -174,9 +176,9 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 	}
 	// One paid step per upload: an operation is reserved once, so a retry of
 	// the same note never buys a second reading.
-	receipt, err := admitted.ledger.ReserveExternal(decision.Scope{Actor: scope.Subject, Notebook: project, Feature: "extraction", Run: record.ID, Operation: "chat-text-" + note.Version}, model, original.Content, int64(estimate+request.MaxOutputTokens))
+	receipt, err := admitted.ledger.ReserveExternal(decide.Scope{Actor: scope.Subject, Notebook: project, Feature: "extraction", Run: record.ID, Operation: "chat-text-" + note.Version}, model, original.Content, int64(estimate+request.MaxOutputTokens))
 	switch {
-	case errors.Is(err, decision.ErrAlreadyAttempted):
+	case errors.Is(err, decide.ErrAlreadyAttempted):
 		return sourceChatTextOutput{}, chatTextAttempted
 	case err != nil:
 		slog.Warn("source chat text: paid step not recorded", "err", err)
@@ -191,13 +193,13 @@ func (s *Server) sourceChatText(ctx context.Context, project string, in sourceCh
 		return nil
 	}
 	response, err := admitted.provider.Generate(callCtx, request, nil)
-	var usage *decision.Usage
+	var usage *decide.Usage
 	switch {
 	case err == nil && !response.Usage.Estimated:
-		usage = &decision.Usage{InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens}
+		usage = &decide.Usage{InputTokens: response.Usage.InputTokens, OutputTokens: response.Usage.OutputTokens}
 	case err != nil && (sent == 0 || chat.ProviderOutcomeSettled(err)):
 		// Nothing was sent, or the provider refused the request outright.
-		usage = &decision.Usage{}
+		usage = &decide.Usage{}
 	}
 	if settleErr := admitted.ledger.SettleExternal(receipt, model, usage); settleErr != nil {
 		slog.Warn("source chat text: paid step not settled", "err", settleErr)
