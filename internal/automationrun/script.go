@@ -75,8 +75,11 @@ func (s *Service) runScript(ctx context.Context, r *automation.Run, save func() 
 	if cp.Digest != info.Digest || cp.Revision != info.Revision || cp.Environment != environment || cp.Contract != contract {
 		return errors.New("script checkpoint does not match activated source, environment or connector contract")
 	}
-	if cp.Uncertain() {
+	if cp.NeedsReconciliation() {
 		return errors.New("interrupted paid call or write has an unknown outcome; reconcile retained steps before another run")
+	}
+	if cp.Uncertain() {
+		return errors.New("interrupted AI call has an unknown outcome; this run does not repeat it")
 	}
 	if cp.Complete {
 		return s.Notify(ctx, r, save)
