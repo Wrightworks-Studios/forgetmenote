@@ -1,6 +1,6 @@
 module forgetmenote
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Wrightworks-Studios/forgetmenote-core v0.2.0 // ForgetMeNote Core: Git objects, durable file writes, retrieval ranking, provider wire formats, typed judgments and the memory format, moved from internal/
@@ -18,10 +18,10 @@ require (
 	github.com/reearth/ygo v1.49.5 // Yjs live-editing documents
 	github.com/richardlehane/mscfb v1.0.9 // Outlook .msg compound-file reader
 	github.com/yuin/goldmark v1.8.6 // Markdown rendering
-	golang.org/x/net v0.62.0 // HTML text extraction for captured pages
+	golang.org/x/net v0.64.0 // HTML text extraction for captured pages
 	golang.org/x/oauth2 v0.36.0 // OIDC, GitHub and connector OAuth clients
-	golang.org/x/sys v0.49.0 // rlimits and Landlock for the local extractor sandbox
-	golang.org/x/text v0.43.0 // Outlook and RTF legacy charsets
+	golang.org/x/sys v0.50.0 // rlimits and Landlock for the local extractor sandbox
+	golang.org/x/text v0.44.0 // Outlook and RTF legacy charsets
 )
 
 require (
@@ -44,6 +44,6 @@ require (
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
