@@ -12,6 +12,7 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/personal"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 func TestPersonalInterruptedMemoryRecoveryIsOwnerAndRevisionBound(t *testing.T) {
@@ -85,7 +86,7 @@ func TestPersonalMemoryConflictKeepsEmployeeEditAndRecoverableProposal(t *testin
 			t.Fatal(err)
 		}
 		state.Hashes[seed.Path] = workspace.ContentHash(doc.Content)
-		state.Content[seed.Path] = string(workspace.MarkdownBody(doc.Content))
+		state.Content[seed.Path] = string(notefmt.MarkdownBody(doc.Content))
 	}
 	state.Content["SOUL.md"] = "# Proposed preference\nBe formal."
 	raw, _ := json.Marshal(state)

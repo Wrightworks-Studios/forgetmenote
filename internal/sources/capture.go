@@ -17,9 +17,10 @@ import (
 	"strings"
 	"time"
 
+	"forgetmenote/internal/capacity"
 	"forgetmenote/internal/workspace"
-	"golang.org/x/net/html"
-	"unicode/utf8"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
 
 // PublicAddress is applied to every DNS answer and every redirect's connection.
@@ -40,7 +41,7 @@ func PublicAddress(ip netip.Addr) bool {
 	return true
 }
 func ValidateURL(value string) error {
-	if !workspace.SourceURL(value) || value == "" {
+	if !notefmt.SourceURL(value) || value == "" {
 		return rejection("provide a public HTTP or HTTPS URL without credentials")
 	}
 	u, _ := url.Parse(value)
@@ -169,7 +170,7 @@ func PrepareWithOptions(ctx context.Context, filename, originalURL string, data 
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if !workspace.SourceURL(originalURL) {
+	if !notefmt.SourceURL(originalURL) {
 		return out, errors.New("invalid original URL")
 	}
 	contentType := ""
@@ -195,14 +196,14 @@ func PrepareWithOptions(ctx context.Context, filename, originalURL string, data 
 	}
 	out.Original = data
 	out.Title = filepath.Base(filename)
-	out.Record = workspace.SourceRecord{ID: hex.EncodeToString(b), URL: originalURL, FinalURL: finalURL, Method: method, CapturedAt: time.Now().UTC().Format(time.RFC3339Nano), SHA256: workspace.ContentHash(data)}
+	out.Record = notefmt.SourceRecord{ID: hex.EncodeToString(b), URL: originalURL, FinalURL: finalURL, Method: method, CapturedAt: time.Now().UTC().Format(time.RFC3339Nano), SHA256: workspace.ContentHash(data)}
 	if bytes.HasPrefix(data, []byte("%PDF-")) {
 		out.Record.MIME = "application/pdf"
 		out.Text, out.Record.Extractor, out.Record.Extraction, out.Record.Warning = extractPDF(ctx, data, options)
 	} else {
-		format := workspace.SourceFormatForName(filename)
+		format := notefmt.SourceFormatForName(filename)
 		// A URL may be a viewer, so its actual response type takes precedence.
-		if fetched := workspace.SourceFormatForMIME(strings.TrimSpace(strings.Split(contentType, ";")[0])); fetched.MIME != "" {
+		if fetched := notefmt.SourceFormatForMIME(strings.TrimSpace(strings.Split(contentType, ";")[0])); fetched.MIME != "" {
 			format = fetched
 		}
 		if format.MIME == "" || format.MIME == "application/pdf" {
@@ -214,49 +215,39 @@ func PrepareWithOptions(ctx context.Context, filename, originalURL string, data 
 		out.Record.MIME = format.MIME
 		out.Record.Extractor = "ForgetMeNote " + format.Name + " text v1"
 		out.Record.Extraction = "extracted"
+		limits := extractionLimits()
 		var err error
 		switch format.Extensions[0] {
 		case ".html":
 			var title string
-			title, out.Text, err = htmlTextContext(ctx, data, contentType)
+			title, out.Text, err = sourcefmt.HTMLText(ctx, data, limits)
 			if title != "" {
 				out.Title = title
 			}
 			out.Record.Warning = "Single-page HTML capture; scripts, linked assets, and interactive content are not captured. Completeness has not been verified."
 		case ".txt":
-			out.Text, err = plainText(data)
-			out.Text = workspace.EscapeSourceText(out.Text)
+			out.Text, err = sourcefmt.PlainText(data, limits)
+			out.Text = notefmt.EscapeSourceText(out.Text)
 		case ".csv", ".tsv":
 			delimiter := ','
 			if format.Extensions[0] == ".tsv" {
 				delimiter = '\t'
 			}
-			out.Text, err = delimitedText(data, delimiter)
+			out.Text, err = sourcefmt.DelimitedText(data, delimiter, limits)
 			out.Record.Warning = "Records are numbered; the first record is preserved as data. Formula-like values remain literal text."
-		case ".docx", ".xlsx", ".epub":
-			var document *documentPackage
-			document, err = openPackage(data)
-			if document != nil {
-				document.ctx = ctx
+		case ".docx":
+			out.Text, err = sourcefmt.DOCXText(ctx, data, limits)
+			out.Record.Warning = "Main document text, headings, and simple tables only. Headers, footnotes, drawings, nested tables, and exact page layout are omitted. Tracked deletions are excluded."
+		case ".xlsx":
+			out.Text, err = sourcefmt.XLSXText(ctx, data, limits)
+			out.Record.Warning = "Stored cells include hidden sheets, rows, and columns. Formulas are never run; saved results may be stale. Dates and number formats may appear as raw values. Charts and workbook layout are not extracted."
+		case ".epub":
+			var title string
+			title, out.Text, err = sourcefmt.EPUBText(ctx, data, limits)
+			if title != "" {
+				out.Title = title
 			}
-			if err != nil {
-				break
-			}
-			switch format.Extensions[0] {
-			case ".docx":
-				out.Text, err = docxText(document)
-				out.Record.Warning = "Main document text, headings, and simple tables only. Headers, footnotes, drawings, nested tables, and exact page layout are omitted. Tracked deletions are excluded."
-			case ".xlsx":
-				out.Text, err = xlsxText(document)
-				out.Record.Warning = "Stored cells include hidden sheets, rows, and columns. Formulas are never run; saved results may be stale. Dates and number formats may appear as raw values. Charts and workbook layout are not extracted."
-			case ".epub":
-				var title string
-				title, out.Text, err = epubText(document)
-				if title != "" {
-					out.Title = title
-				}
-				out.Record.Warning = "Chapter text follows the book's reading order. Media, interactive content, and exact pagination are omitted. Encrypted chapters are not supported."
-			}
+			out.Record.Warning = "Chapter text follows the book's reading order. Media, interactive content, and exact pagination are omitted. Encrypted chapters are not supported."
 		default:
 			if by, _ := ExtractedBy(format); by == "agent" {
 				// The server reads no image, recording or Apple document. The
@@ -305,123 +296,8 @@ func PrepareWithOptions(ctx context.Context, filename, originalURL string, data 
 	out.Record.TextSHA256 = workspace.ContentHash([]byte(out.Text))
 	return out, nil
 }
-func htmlTextContext(ctx context.Context, data []byte, contentType string) (string, string, error) {
-	if !utf8.Valid(data) {
-		return "", "", errors.New("HTML text must be UTF-8; original encoding is not supported")
-	}
-	// Reject excessive node work before allocating a DOM, including empty markup.
-	tokenizer := html.NewTokenizer(contextReader{ctx, bytes.NewReader(data)})
-	tokenizer.SetMaxBuf(workspace.MaxSourceText())
-	for tokens := 0; ; tokens++ {
-		if err := ctx.Err(); err != nil {
-			return "", "", err
-		}
-		if tokens > 100000 {
-			return "", "", errors.New("HTML exceeds 100000 tokens")
-		}
-		if tokenizer.Next() == html.ErrorToken {
-			err := tokenizer.Err()
-			if errors.Is(err, html.ErrBufferExceeded) {
-				return "", "", errors.New("HTML token exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
-			}
-			if err != io.EOF {
-				return "", "", err
-			}
-			break
-		}
-	}
-	tree, err := html.Parse(contextReader{ctx, bytes.NewReader(data)})
-	if err != nil {
-		return "", "", errors.New("HTML could not be parsed")
-	}
-	var text, title strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if ctx.Err() != nil || text.Len() > workspace.MaxSourceText() {
-			return
-		}
-		if n.Type == html.ElementNode {
-			switch n.Data {
-			case "script", "style", "noscript", "svg", "template", "nav", "footer", "iframe", "form":
-				return
-			}
-			for _, a := range n.Attr {
-				if a.Key == "hidden" || a.Key == "aria-hidden" && a.Val == "true" {
-					return
-				}
-			}
-			if n.Data == "title" {
-				for c := n.FirstChild; c != nil; c = c.NextSibling {
-					if c.Type == html.TextNode {
-						title.WriteString(c.Data)
-					}
-				}
-				return
-			}
-			if n.Data == "head" {
-				for c := n.FirstChild; c != nil; c = c.NextSibling {
-					if c.Data == "title" {
-						walk(c)
-					}
-				}
-				return
-			}
-			if strings.Contains("|p|div|article|section|main|li|tr|blockquote|", "|"+n.Data+"|") {
-				text.WriteString("\n\n")
-			}
-			if len(n.Data) == 2 && n.Data[0] == 'h' && n.Data[1] >= '1' && n.Data[1] <= '6' {
-				text.WriteString("\n\n" + strings.Repeat("#", min(6, int(n.Data[1]-'0')+1)) + " ")
-			}
-			if n.Data == "br" {
-				text.WriteString("\n\n")
-			}
-		}
-		if n.Type == html.TextNode {
-			v := strings.Join(strings.Fields(n.Data), " ")
-			if v != "" {
-				text.WriteString(workspace.EscapeSourceText(v) + " ")
-			}
-		}
-		if text.Len() > workspace.MaxSourceText() {
-			return
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-		if n.Type == html.ElementNode && len(n.Data) == 2 && n.Data[0] == 'h' {
-			text.WriteString("\n\n")
-		}
-	}
-	walk(tree)
-	if err := ctx.Err(); err != nil {
-		return "", "", err
-	}
-	if text.Len() > workspace.MaxSourceText() {
-		return "", "", errors.New("extracted source text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
-	}
-	return strings.Join(strings.Fields(title.String()), " "), strings.TrimSpace(text.String()) + "\n", nil
-}
 
-type boundedText struct{ bytes.Buffer }
-
-func (b *boundedText) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > workspace.MaxSourceText() {
-		return 0, rejection("extraction exceeds FMN_LIMIT_SOURCE_TEXT_BYTES")
-	}
-	return b.Buffer.Write(p)
-}
-
-// Parsers check cancellation while consuming their bounded input.
-type contextReader struct {
-	ctx    context.Context
-	reader io.Reader
-}
-
-func (r contextReader) Read(p []byte) (int, error) {
-	if r.ctx != nil {
-		if err := r.ctx.Err(); err != nil {
-			return 0, err
-		}
-	}
-	return r.reader.Read(p)
+// extractionLimits are the operator's budgets for one extraction.
+func extractionLimits() sourcefmt.Limits {
+	return sourcefmt.Limits{TextBytes: capacity.SourceTextBytes.Limit(), PackageBytes: capacity.ImportBytes.Limit(), PackageFiles: capacity.ImportObjects.Limit()}
 }

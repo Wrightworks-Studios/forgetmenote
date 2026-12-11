@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -258,7 +259,7 @@ func markdownLinks(file workspace.SnapshotFile) []Reference {
 		}
 		return refs
 	}
-	body := workspace.MarkdownBody([]byte(file.Content))
+	body := notefmt.MarkdownBody([]byte(file.Content))
 	tree := linkParser.Parse(text.NewReader(body))
 	refs := []Reference{}
 	var prose strings.Builder
@@ -341,7 +342,7 @@ func sectionHash(content []byte, anchor string) (string, bool) {
 	if anchor == "" {
 		return workspace.ContentHash(content), true
 	}
-	body := workspace.MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	all := sections(content)
 	for i, section := range all {
 		if section.anchor == anchor {

@@ -13,6 +13,7 @@ import (
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
 	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 func (s *Service) routeLearning(ctx context.Context, r *automation.Run, groups map[string][]automation.LearningEvent, profiles map[string]workspace.Document, save func() error) (map[string]string, error) {
@@ -118,7 +119,7 @@ func (s *Service) routeLearning(ctx context.Context, r *automation.Run, groups m
 		if !slices.Contains(r.Learning.Sources, p) {
 			r.Learning.Sources = append(r.Learning.Sources, p)
 		}
-		body := string(workspace.MarkdownBody(profiles[p].Content))
+		body := string(notefmt.MarkdownBody(profiles[p].Content))
 		stateProfiles[fmt.Sprintf("p%d", i)] = map[string]any{"path": p, "excerpt": chatrun.TextLimit(body, 1400)}
 	}
 	patterns := map[string]any{}

@@ -83,6 +83,7 @@ import (
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 var updateMCPContract = flag.Bool("update-mcp-contract", false, "rewrite the MCP contract golden files in testdata/mcp-contract")
@@ -1186,7 +1187,7 @@ func contractKnowledge(sc *contractScenario) {
 func contractSources(sc *contractScenario) {
 	// A build that leaves out source integrations offers fewer formats than
 	// the recorded contract lists (docs/integrations.md).
-	sc.unrecorded = len(sources.Formats()) != len(workspace.SourceFormats())
+	sc.unrecorded = len(sources.Formats()) != len(notefmt.SourceFormats())
 	sc.ok("admin", "supported source formats", "source_formats", contractArgs())
 	text := "Harbour log, morning watch.\nA large whale sighted off the quay.\n"
 	sc.run.literals[workspace.ContentHash([]byte(text))] = true

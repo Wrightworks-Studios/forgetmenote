@@ -11,6 +11,7 @@ import (
 
 	"forgetmenote/internal/automation"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // An Interaction is one direct exchange with the person that profile memory
@@ -149,7 +150,7 @@ func (s *Service) maintainPersonalMemory(ctx context.Context, r *automation.Run)
 		if e != nil {
 			return e
 		}
-		if strings.TrimSpace(string(workspace.MarkdownBody(current.Content))) == strings.TrimSpace(state.Content[seed.Path]) {
+		if strings.TrimSpace(string(notefmt.MarkdownBody(current.Content))) == strings.TrimSpace(state.Content[seed.Path]) {
 			continue
 		}
 		if workspace.ContentHash(current.Content) != state.Hashes[seed.Path] {

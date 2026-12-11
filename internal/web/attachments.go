@@ -14,11 +14,12 @@ import (
 
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 func attachmentType(path string) string {
-	if workspace.SourceOriginalPath(path) {
-		return workspace.SourceFormatForName(path).MIME
+	if notefmt.SourceOriginalPath(path) {
+		return notefmt.SourceFormatForName(path).MIME
 	}
 	if !strings.HasPrefix(path, "assets/") {
 		return ""

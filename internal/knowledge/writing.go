@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -165,7 +166,7 @@ func (p writingSceneParser) Open(parent ast.Node, reader text.Reader, ctx parser
 }
 
 func AnalyzeWriting(content []byte) WritingAnalysis {
-	body := workspace.MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	offset := len(content) - len(body)
 	md := goldmark.New(goldmark.WithParserOptions(parser.WithBlockParsers(util.Prioritized(writingSceneParser{parser.NewThematicBreakParser()}, 199))))
 	tree := md.Parser().Parse(text.NewReader(body))

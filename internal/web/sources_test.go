@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"forgetmenote/internal/catalog"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
 	"path/filepath"
@@ -432,7 +433,7 @@ func TestSourceFormatsAndDocumentDownloads(t *testing.T) {
 				t.Fatal("missing provenance")
 			}
 			original := call(app, "GET", "/p/default/assets/"+note.Metadata.Source.Original+"?revision="+note.Revision, "", testToken)
-			if original.Code != 200 || !bytes.Equal(original.Body.Bytes(), raw) || original.Header().Get("Content-Type") != workspace.SourceFormatForName("x."+ext).MIME || !strings.HasPrefix(original.Header().Get("Content-Disposition"), "attachment;") {
+			if original.Code != 200 || !bytes.Equal(original.Body.Bytes(), raw) || original.Header().Get("Content-Type") != notefmt.SourceFormatForName("x."+ext).MIME || !strings.HasPrefix(original.Header().Get("Content-Disposition"), "attachment;") {
 				t.Fatal("original download", original.Code, original.Header())
 			}
 			found := call(app, "GET", "/api/notes?q=Amber", "", testToken)

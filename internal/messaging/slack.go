@@ -22,6 +22,7 @@ import (
 
 	"forgetmenote/internal/capacity"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Slack is the Slack Web API transport for one workspace.
@@ -634,7 +635,7 @@ func (s *Slack) Context(ctx context.Context, d Address, b Binding) (Context, err
 		if total > workspace.MaxSourceBytes() {
 			return result, capacity.SourceBytes.Error()
 		}
-		if !workspace.SourceURL(f.Permalink) {
+		if !notefmt.SourceURL(f.Permalink) {
 			return result, errors.New("attachment source link is invalid")
 		}
 		text, warning, err := s.Extract(ctx, filepath.Base(f.Name), f.Permalink, data)

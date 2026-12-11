@@ -10,6 +10,7 @@ import (
 	"forgetmenote/internal/capacity"
 	"forgetmenote/internal/notestore"
 	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,7 +64,7 @@ func MaxFileBytes() int { return capacity.FileBytes.Limit() }
 // Archived originals can exceed the ordinary note/attachment budget. Reads and
 // restores must honor the same source budget that admitted their capture.
 func MaxReadBytes(path string) int {
-	if strings.HasPrefix(path, "assets/sources/") && SourceOriginalPath(path) {
+	if strings.HasPrefix(path, "assets/sources/") && notefmt.SourceOriginalPath(path) {
 		return max(MaxFileBytes(), MaxSourceBytes())
 	}
 	return MaxFileBytes()

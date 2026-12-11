@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"forgetmenote/internal/attribution"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // A restore keeps a source original the note budget would refuse, and still
@@ -22,7 +23,7 @@ func TestSourceOriginalBeyondNoteBudgetSurvivesRestore(t *testing.T) {
 	ctx := t.Context()
 	original := bytes.Repeat([]byte("x"), 4096)
 	path := "assets/sources/" + strings.Repeat("d", 32) + "/" + ContentHash(original) + ".pdf"
-	if !SourceOriginalPath(path) || MaxReadBytes(path) < len(original) {
+	if !notefmt.SourceOriginalPath(path) || MaxReadBytes(path) < len(original) {
 		t.Fatal("not a source original's path:", path)
 	}
 	// The original as an archived source stores it, past the note budget.
@@ -48,12 +49,12 @@ func TestSourceOriginalBeyondNoteBudgetSurvivesRestore(t *testing.T) {
 func TestBackupKeepsEverySourceOriginal(t *testing.T) {
 	s := backupTestStore(t)
 	ctx := attribution.With(context.Background(), attribution.Identity{ID: "alice", Name: "Alice", Email: "alice@local.invalid", Source: "browser"})
-	capture := SourceCapture{Title: "Study", Original: []byte("<p>Original evidence</p>"), Text: "## Page 1\n\nOriginal evidence\n", Record: SourceRecord{MIME: "text/html", Method: "uploaded"}}
+	capture := SourceCapture{Title: "Study", Original: []byte("<p>Original evidence</p>"), Text: "## Page 1\n\nOriginal evidence\n", Record: notefmt.SourceRecord{MIME: "text/html", Method: "uploaded"}}
 	first, err := s.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := ParseSource(first.Content)
+	record := notefmt.ParseSource(first.Content)
 	capture.Original = []byte("<p>Updated evidence</p>")
 	capture.Text = "Updated evidence\n"
 	if _, err = s.ImportSource(ctx, capture, first.Path, first.Revision, "New edition", nil); err != nil {

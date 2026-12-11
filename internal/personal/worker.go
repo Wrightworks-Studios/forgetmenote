@@ -18,6 +18,7 @@ import (
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/workspace"
 	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // An Observation is one item read from a source, with the read that fetched
@@ -329,7 +330,7 @@ func (s *Service) publishPersonalDrafts(ctx context.Context, r *automation.Run, 
 		if e != nil && !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
-		if e == nil && strings.TrimSpace(string(workspace.MarkdownBody(old.Content))) != strings.TrimSpace(content) {
+		if e == nil && strings.TrimSpace(string(notefmt.MarkdownBody(old.Content))) != strings.TrimSpace(content) {
 			draft.State = "edited"
 			state.Drafts[id] = draft
 			if err = persist(); err != nil {
