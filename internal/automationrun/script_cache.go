@@ -50,7 +50,7 @@ func (s *Service) scriptCachedOperation(e *scriptExecution, in scriptRequest, st
 		hours = 24
 	}
 	scope := AnalysisScope(spec)
-	effect, created, err := s.runtime.Queue.BeginEffect(automation.Effect{Scope: scope, Action: automation.Hash([]string{in.Operation, key, s.scriptAnalysisIdentity(spec)}), InputHash: automation.Hash(args), Actor: spec.Actor, Operation: in.Operation, RetainUntil: started.Add(time.Duration(hours) * time.Hour)})
+	effect, created, err := s.runtime.Queue.BeginEffect(automation.Effect{Scope: scope, Action: automation.Hash([]string{in.Operation, key, s.scriptAnalysisIdentity(spec)}), InputHash: automation.Hash(args), Actor: spec.Actor, Operation: in.Operation, RetainUntil: started.Add(time.Duration(hours) * time.Hour), Independent: true})
 	if err != nil {
 		return nil, err
 	}

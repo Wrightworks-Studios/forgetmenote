@@ -167,7 +167,10 @@ func (q *Queue) pruneLearning(now time.Time) ([]Run, error) {
 			full.ChatResults = nil
 			full.Publication = nil
 			if full.State == "queued" || full.State == "running" {
-				full.State = "action-required"
+				full.State = "failed"
+				if full.Script.NeedsReconciliation() {
+					full.State = "action-required"
+				}
 			}
 			if err = q.write(&full); err != nil {
 				return nil, err

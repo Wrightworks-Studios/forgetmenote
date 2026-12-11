@@ -138,11 +138,11 @@ func TestAutomationStatusKeepsRunsThatNeedReconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = app.automations.Queue.RunNext(t.Context(), func(ctx context.Context, r *automation.Run, save func() error) error {
-		r.Script = &automation.ScriptCheckpoint{Steps: map[string]*automation.ScriptStep{"model": {Operation: "ai.structured", State: "started", Effect: true}}}
+		r.Script = &automation.ScriptCheckpoint{Steps: map[string]*automation.ScriptStep{"publish": {Operation: "notebooks.publish", State: "started", Effect: true}}}
 		if err := save(); err != nil {
 			return err
 		}
-		return errors.New("gateway stopped during the model call")
+		return errors.New("gateway stopped during the publication")
 	}); err != nil {
 		t.Fatal(err)
 	}

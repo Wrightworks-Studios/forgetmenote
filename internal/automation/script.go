@@ -94,22 +94,41 @@ type ScriptCheckpoint struct {
 	Complete        bool                    `json:"complete,omitempty"`
 }
 
+// Uncertain reports a paid call or write without a known outcome. The run that
+// made it starts no other and never repeats it.
 func (c *ScriptCheckpoint) Uncertain() bool {
+	return c.unfinished(func(string) bool { return true })
+}
+
+// NeedsReconciliation reports an uncertain step that may have changed something
+// outside the run, so its job waits for an administrator. An AI call changes
+// nothing: one without an answer may have cost tokens, which its run keeps on
+// record, but leaves nothing to verify before a later run.
+func (c *ScriptCheckpoint) NeedsReconciliation() bool {
+	return c.unfinished(func(operation string) bool { return !aiCall(operation) })
+}
+
+func (c *ScriptCheckpoint) unfinished(counts func(operation string) bool) bool {
 	if c == nil {
 		return false
 	}
 	for _, s := range c.Steps {
-		if s.Effect && s.State != "completed" {
+		if s.Effect && s.State != "completed" && counts(s.Operation) {
 			return true
 		}
 	}
 	return false
 }
+
+// aiCall reports a capability that only asks a model.
+func aiCall(capability string) bool {
+	return capability == "ai.structured" || capability == "ai.decisions" || capability == "decision.evaluate"
+}
 func (s *Script) HasExternalEffects() bool {
 	return s.UsesAI() || s != nil && (slices.Contains(s.Capabilities, "web.search") || slices.Contains(s.Capabilities, "notebooks.publish") || slices.Contains(s.Capabilities, "connectors.submit") || slices.Contains(s.Capabilities, "messages.post"))
 }
 func (s *Script) UsesAI() bool {
-	return s != nil && (slices.Contains(s.Capabilities, "ai.structured") || slices.Contains(s.Capabilities, "ai.decisions") || slices.Contains(s.Capabilities, "decision.evaluate"))
+	return s != nil && slices.ContainsFunc(s.Capabilities, aiCall)
 }
 func PackagePath(p string) bool {
 	return p != "" && p != "." && !strings.Contains(p, "\\") && !strings.ContainsRune(p, 0) && !strings.HasPrefix(p, "/") && path.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../")
