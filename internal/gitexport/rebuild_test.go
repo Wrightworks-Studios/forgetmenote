@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 const secret = "sk-live-0123456789-LEAKED"

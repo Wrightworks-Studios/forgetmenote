@@ -19,10 +19,11 @@ import (
 	"time"
 
 	"forgetmenote/internal/blob"
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -395,7 +396,7 @@ func (m *Jobs) Submit(ctx context.Context, scope JobScope, input JobInput, data 
 	if len(input.Filename) > 1024 || len(data) > workspace.MaxSourceBytes() {
 		return JobStatus{}, rejection("source filename or size exceeds its budget")
 	}
-	if !workspace.SourceURL(input.URL) {
+	if !notefmt.SourceURL(input.URL) {
 		return JobStatus{}, ValidateURL(input.URL)
 	}
 	if input.Retired != (RetiredOptions{}) {
@@ -964,7 +965,7 @@ func (m *Jobs) process(ctx context.Context, job sourceJob) (capture workspace.So
 		}
 	}
 	if job.Downloaded {
-		if format := workspace.SourceFormatForMIME(strings.TrimSpace(strings.Split(job.ContentType, ";")[0])); format.MIME != "" {
+		if format := notefmt.SourceFormatForMIME(strings.TrimSpace(strings.Split(job.ContentType, ";")[0])); format.MIME != "" {
 			filename = "download" + format.Extensions[0]
 		}
 	}

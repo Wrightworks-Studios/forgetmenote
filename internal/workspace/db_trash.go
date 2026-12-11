@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The Trash for notebooks kept in the notes store: the committed index that

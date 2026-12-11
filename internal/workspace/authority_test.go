@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // A handoff's preview and preparation refuse pending live edits rather than

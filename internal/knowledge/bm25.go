@@ -3,7 +3,7 @@ package knowledge
 import (
 	"context"
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/retrieval"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 	"path"
 	"sort"
 	"strings"

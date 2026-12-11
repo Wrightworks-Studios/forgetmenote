@@ -7,8 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"image"
 	"math"
 	"net/http"
@@ -47,7 +48,7 @@ func (c CloudflareConfig) validate(connection Connection) error {
 }
 
 func cloudflareAccount(path string) (string, error) {
-	value, err := durable.ReadSecret(path, 128)
+	value, err := secretfile.Read(path, 128)
 	if err != nil || !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(value) {
 		return "", errors.New("invalid private Cloudflare account ID")
 	}
@@ -60,7 +61,7 @@ func cloudflareResult(raw []byte, result any) error {
 		Result  json.RawMessage `json:"result"`
 	}
 	if json.Unmarshal(raw, &envelope) != nil || !envelope.Success || len(envelope.Result) == 0 || json.Unmarshal(envelope.Result, result) != nil {
-		return errProviderData
+		return llmwire.ErrInvalidOutput
 	}
 	return nil
 }
@@ -82,7 +83,7 @@ func (p *Provider) CloudflareSearch(ctx context.Context, query string, limit int
 func (p *Provider) CloudflareSearchDiagnostics(ctx context.Context, query string, limit int) ([]ResearchResult, SearchDiagnostics, error) {
 	diagnostics := SearchDiagnostics{}
 	if p.connection.Cloudflare == nil || strings.TrimSpace(query) == "" || utf8.RuneCountInString(query) > 1024 || strings.ContainsRune(query, 0) || limit < 1 || limit > 10 {
-		return nil, diagnostics, providerContractError("invalid Cloudflare discovery request")
+		return nil, diagnostics, llmwire.ContractError("invalid Cloudflare discovery request")
 	}
 	c := p.connection.Cloudflare
 	body, _ := json.Marshal(map[string]any{"query": query, "provider": c.SearchProvider, "limit": limit, "options": map[string]any{"gateway": map[string]any{"id": c.GatewayID, "collectLog": false, "skipCache": true}}})
@@ -102,14 +103,14 @@ func (p *Provider) CloudflareSearchDiagnostics(ctx context.Context, query string
 		} `json:"items"`
 	}
 	if json.Unmarshal(raw, &result) != nil || result.Items == nil || len(*result.Items) > limit {
-		return nil, diagnostics, errProviderData
+		return nil, diagnostics, llmwire.ErrInvalidOutput
 	}
 	diagnostics.RawItems = len(*result.Items)
 	out := []ResearchResult{}
 	seen := map[string]bool{}
 	for _, item := range *result.Items {
 		if sources.ValidateURL(item.URL) != nil {
-			return nil, diagnostics, errProviderData
+			return nil, diagnostics, llmwire.ErrInvalidOutput
 		}
 		if !seen[item.URL] {
 			seen[item.URL] = true
@@ -141,9 +142,9 @@ func validClefDescription(value any) bool {
 
 func (p *Provider) prepareCloudflareDecisions(r DecisionsRequest) ([]byte, int, error) {
 	if strings.TrimSpace(r.Prompt) == "" || len(r.Questions) < 1 || len(r.Questions) > 64 {
-		return nil, 0, providerContractError("Clef requires evidence and 1–64 questions")
+		return nil, 0, llmwire.ContractError("Clef requires evidence and 1–64 questions")
 	}
-	if err := validateImagesLimit(Message{Role: "user", Images: r.Images}, p.connection, 4); err != nil {
+	if err := llmwire.ValidateImages(p.connection.Format, Message{Role: "user", Images: r.Images}, p.connection.Capabilities, 4); err != nil {
 		return nil, 0, err
 	}
 	total := 0
@@ -153,44 +154,44 @@ func (p *Provider) prepareCloudflareDecisions(r DecisionsRequest) ([]byte, int, 
 		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 		total += len(data)
 		if err != nil || format != "png" && format != "jpeg" && format != "webp" || len(data) > 4<<20 || int64(cfg.Width)*int64(cfg.Height) > 16000000 || total > 8<<20 {
-			return nil, 0, providerContractError("image exceeds Clef provider capacity")
+			return nil, 0, llmwire.ContractError("image exceeds Clef provider capacity")
 		}
 	}
 	questions := map[string]any{}
 	for _, q := range r.Questions {
 		if !configID.MatchString(q.Name) || questions[q.Name] != nil || strings.TrimSpace(q.Instructions) == "" {
-			return nil, 0, providerContractError("invalid Clef question")
+			return nil, 0, llmwire.ContractError("invalid Clef question")
 		}
 		question := map[string]any{"type": q.Type, "instructions": q.Instructions}
 		switch q.Type {
 		case "choice":
 			if len(q.Choices) < 2 || len(q.Choices) > 32 || len(q.Criteria) != 0 {
-				return nil, 0, providerContractError("invalid Clef choices")
+				return nil, 0, llmwire.ContractError("invalid Clef choices")
 			}
 			criteria := map[string]any{}
 			for _, choice := range q.Choices {
 				if choice.Value == "" || len(choice.Value) > 128 || criteria[choice.Value] != nil || !validClefDescription(choice.Description) {
-					return nil, 0, providerContractError("invalid Clef choice")
+					return nil, 0, llmwire.ContractError("invalid Clef choice")
 				}
 				criteria[choice.Value] = choice.Description
 			}
 			question["criteria"] = criteria
 		case "noul":
 			if len(q.Choices) != 0 || len(q.Criteria) != 0 {
-				return nil, 0, providerContractError("noul has no criteria")
+				return nil, 0, llmwire.ContractError("noul has no criteria")
 			}
 		case "score":
 			if len(q.Choices) != 0 || len(q.Criteria) < 2 || len(q.Criteria) > 32 {
-				return nil, 0, providerContractError("invalid Clef score criteria")
+				return nil, 0, llmwire.ContractError("invalid Clef score criteria")
 			}
 			for _, value := range q.Criteria {
 				if !validClefDescription(value) {
-					return nil, 0, providerContractError("invalid Clef score level")
+					return nil, 0, llmwire.ContractError("invalid Clef score level")
 				}
 			}
 			question["criteria"] = q.Criteria
 		default:
-			return nil, 0, providerContractError("unsupported Clef question type")
+			return nil, 0, llmwire.ContractError("unsupported Clef question type")
 		}
 		questions[q.Name] = question
 	}
@@ -201,7 +202,7 @@ func (p *Provider) prepareCloudflareDecisions(r DecisionsRequest) ([]byte, int, 
 	// silently truncate the authoritative state to make room for questions.
 	upper := len([]byte(r.Prompt)) + len(text) + len(r.Images)*1027 + 512
 	if err != nil || len(body) > 13<<20 || upper > contextLimit {
-		return nil, 0, providerContractError("Clef request exceeds provider capacity; state was not truncated")
+		return nil, 0, llmwire.ContractError("Clef request exceeds provider capacity; state was not truncated")
 	}
 	return body, upper, nil
 }
@@ -216,7 +217,7 @@ type cloudflareDecisionBatch struct {
 // authoritative state and original images are never truncated or substituted.
 func (p *Provider) cloudflareDecisionBatches(r DecisionsRequest) ([]cloudflareDecisionBatch, int, error) {
 	if len(r.Questions) == 0 || len(r.Questions) > 64 {
-		return nil, 0, providerContractError("Clef requires 1–64 decision questions")
+		return nil, 0, llmwire.ContractError("Clef requires 1–64 decision questions")
 	}
 	batches := []cloudflareDecisionBatch{}
 	names := map[string]bool{}
@@ -224,7 +225,7 @@ func (p *Provider) cloudflareDecisionBatches(r DecisionsRequest) ([]cloudflareDe
 	total := 0
 	for _, q := range r.Questions {
 		if names[q.Name] {
-			return nil, 0, providerContractError("duplicate Clef question")
+			return nil, 0, llmwire.ContractError("duplicate Clef question")
 		}
 		names[q.Name] = true
 		candidate := current.request
@@ -304,50 +305,50 @@ func (p *Provider) cloudflareDecideBatch(ctx context.Context, batch cloudflareDe
 			Score         *float64           `json:"score"`
 			Legend        map[string]any     `json:"legend"`
 		} `json:"answers"`
-		Usage nativeUsage `json:"usage"`
+		Usage llmwire.NativeUsage `json:"usage"`
 	}
 	model, _ := p.connection.Cloudflare.decisionModel()
-	if cloudflareResult(raw, &native) != nil || native.Model != model || len(native.Answers) != len(r.Questions) || !native.Usage.hasTotals("responses") || !validProviderUsage(native.Usage.normalized("responses")) {
-		return out, errProviderData
+	if cloudflareResult(raw, &native) != nil || native.Model != model || len(native.Answers) != len(r.Questions) || !native.Usage.HasTotals(llmwire.Responses) || !validProviderUsage(native.Usage.Normalized(llmwire.Responses)) {
+		return out, llmwire.ErrInvalidOutput
 	}
-	out.Usage = native.Usage.normalized("responses")
+	out.Usage = native.Usage.Normalized(llmwire.Responses)
 	for _, q := range r.Questions {
 		a, ok := native.Answers[q.Name]
 		if !ok {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		if a.Type == "refusal" {
 			if a.Choice != "" || a.Confidence != nil || len(a.Probabilities) != 0 || a.Noul != nil || a.Score != nil || len(a.Legend) != 0 {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			out.Answers = append(out.Answers, DecisionAnswer{Type: "refusal", Name: q.Name})
 			continue
 		}
 		if a.Type != q.Type {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		answer := DecisionAnswer{Type: a.Type, Name: q.Name, Choice: a.Choice, Confidence: a.Confidence, Noul: a.Noul, Score: a.Score, Legend: a.Legend}
 		if q.Type == "noul" {
 			if a.Noul == nil || !unitProbability(*a.Noul) || a.Choice != "" || len(a.Probabilities) != 0 || a.Score != nil || a.Confidence != nil || len(a.Legend) != 0 {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			out.Answers = append(out.Answers, answer)
 			continue
 		}
 		if a.Confidence == nil || !unitProbability(*a.Confidence) || a.Noul != nil {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		values := []string{}
 		if q.Type == "choice" {
 			if a.Score != nil || len(a.Legend) != 0 {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			for _, c := range q.Choices {
 				values = append(values, c.Value)
 			}
 		} else {
 			if a.Score == nil || math.IsNaN(*a.Score) || math.IsInf(*a.Score, 0) || *a.Score < 0 || *a.Score > float64(len(q.Criteria)-1) || a.Choice != "" || len(a.Legend) != len(q.Criteria) {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			for i, level := range q.Criteria {
 				key := fmt.Sprint(i)
@@ -355,19 +356,19 @@ func (p *Provider) cloudflareDecideBatch(ctx context.Context, batch cloudflareDe
 				expected, _ := json.Marshal(level)
 				actual, _ := json.Marshal(a.Legend[key])
 				if !bytes.Equal(expected, actual) {
-					return out, errProviderData
+					return out, llmwire.ErrInvalidOutput
 				}
 			}
 		}
 		if len(a.Probabilities) != len(values) {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		found, sum := q.Type == "score", 0.0
 		weighted := 0.0
 		for i, value := range values {
 			v, ok := a.Probabilities[value]
 			if !ok || !unitProbability(v) {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			found = found || value == a.Choice
 			sum += v
@@ -375,10 +376,10 @@ func (p *Provider) cloudflareDecideBatch(ctx context.Context, batch cloudflareDe
 			answer.Probabilities = append(answer.Probabilities, DecisionProbability{Value: value, Probability: v})
 		}
 		if !found || math.Abs(sum-1) > .001 {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		if q.Type == "score" && math.Abs(*a.Score-weighted) > .001 {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		out.Answers = append(out.Answers, answer)
 	}

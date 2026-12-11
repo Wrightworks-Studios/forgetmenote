@@ -1,22 +1,20 @@
-// Package decision owns typed judgments and their shared paid-work ledger.
-// It never loads notes, decides permissions, or applies workspace mutations.
+// Package decision runs typed judgments (Core's decide) for the server: the
+// operator's provider configuration and credential, HTTP transport, admission
+// and the shared paid-work ledger. It never loads notes, decides permissions,
+// or applies workspace mutations.
 package decision
 
 import (
 	"errors"
 	"forgetmenote/internal/jsonfile"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"path/filepath"
-	"strings"
 )
 
 var (
-	ErrDisabled         = errors.New("decision service is not enabled")
-	ErrLocalOnly        = errors.New("local-only policy prohibits remote decisions")
-	ErrLimit            = errors.New("decision execution or storage limit reached")
-	ErrInvalid          = errors.New("invalid decision request or provider answer")
-	ErrUnavailable      = errors.New("decision service is unavailable")
-	ErrStorage          = errors.New("decision usage could not be durably recorded")
-	ErrAlreadyAttempted = errors.New("decision operation already attempted; inspect its durable checkpoint")
+	ErrDisabled  = errors.New("decision service is not enabled")
+	ErrLocalOnly = errors.New("local-only policy prohibits remote decisions")
+	ErrStorage   = errors.New("decision usage could not be durably recorded")
 )
 
 type Config struct {
@@ -74,7 +72,7 @@ func (c *Config) Validate(localOnly bool) error {
 	if err := validateTypeSafe(c); err != nil {
 		return err
 	}
-	if !identity(c.Model, 128) {
+	if !decide.ValidID(c.Model, 128) {
 		return errors.New("decision service requires an explicit operator model")
 	}
 	if !filepath.IsAbs(c.SecretFile) {
@@ -98,16 +96,4 @@ func (c *Config) Validate(localOnly bool) error {
 	l.DailyTokens, l.UserDailyTokens, l.RunTokens, l.RunRequests = 0, 0, 0, 0
 
 	return nil
-}
-
-func identity(s string, limit int) bool {
-	if s == "" || len(s) > limit || strings.TrimSpace(s) != s {
-		return false
-	}
-	for _, r := range s {
-		if r < 33 || r > 126 {
-			return false
-		}
-	}
-	return true
 }

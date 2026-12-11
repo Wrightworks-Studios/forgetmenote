@@ -12,6 +12,7 @@ import (
 
 	"forgetmenote/internal/gitexport"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // ErrBundleTimeout is an import that ran out of time, which does not show
@@ -205,7 +206,7 @@ func importNoteID(path string, content []byte) (string, error) {
 		return documentID(path, content)
 	}
 	id, err := NoteID(content)
-	if err != nil && !hasFrontMatterField(content, "fmn-id") {
+	if err != nil && !notefmt.HasField(content, "fmn-id") {
 		return "", nil
 	}
 	return id, err

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // A text purge's plan lists the commits whose author or committer holds

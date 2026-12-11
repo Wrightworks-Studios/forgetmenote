@@ -26,10 +26,10 @@ import (
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/capture"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 func TestMain(m *testing.M) { pgtest.Main(m) }

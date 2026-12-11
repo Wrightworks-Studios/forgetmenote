@@ -3,6 +3,7 @@ package workspace
 import (
 	"encoding/json"
 	"errors"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"path"
 	"strings"
 )
@@ -67,7 +68,7 @@ func containsPath(paths []string, p string) bool {
 var ErrOrganizationOutcomeUnknown = errors.New("organization commit outcome needs receipt recovery")
 
 func unsupportedReference(content []byte, target string) bool {
-	body := string(MarkdownBody(content))
+	body := string(notefmt.MarkdownBody(content))
 	// Unsupported link syntax cannot be repaired by the Markdown link owner.
 	return (strings.Contains(body, "[[") || strings.Contains(body, "<a ") || strings.Contains(body, "<img ")) && (strings.Contains(body, path.Base(target)) || strings.Contains(body, strings.TrimSuffix(path.Base(target), ".md")))
 }

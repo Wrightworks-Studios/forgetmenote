@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // emptyTrash empties the Trash with the confirmation ListTrash gives.

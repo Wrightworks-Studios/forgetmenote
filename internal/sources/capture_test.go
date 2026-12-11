@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
 
 func TestDelimitedImportBeyondLegacyRowLimit(t *testing.T) {
@@ -94,18 +96,7 @@ func TestOversizedHTMLTokenIsRejectedInEveryContainer(t *testing.T) {
 			return []byte("From: a@example.org\r\nContent-Type: text/html\r\n\r\n" + token)
 		}},
 		"EPUB chapter": {"book.epub", 4096, func(token string) []byte {
-			book, err := openPackage(reference("reference.epub"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			parts := map[string]string{}
-			for name := range book.files {
-				data, err := book.read(name)
-				if err != nil {
-					t.Fatal(err)
-				}
-				parts[name] = string(data)
-			}
+			parts := packageParts(t, reference("reference.epub"))
 			parts["Book/first.xhtml"] = token
 			return packageBytes(t, parts)
 		}},
@@ -187,8 +178,8 @@ func TestTextOverTheLimitIsARejection(t *testing.T) {
 	if _, err := Prepare(t.Context(), "notes.txt", "", []byte(strings.Repeat("<", 64))); !errors.Is(err, ErrRejected) {
 		t.Fatalf("escaped text: %v", err)
 	}
-	_, _, _, err := renderDocumentResult(documentResult{Extractor: "test", Unit: "page", Sections: []documentSection{{Number: 1, Blocks: []documentBlock{{Kind: "text", Text: strings.Repeat("x", 128)}}}}})
-	if !errors.Is(err, ErrRejected) {
+	_, err := PrepareSupplied("notes.txt", "", []byte("original"), "Test agent", sourcefmt.SuppliedText{Unit: "page", Sections: []sourcefmt.SuppliedSection{{Number: 1, Text: strings.Repeat("<", 40)}}})
+	if !errors.Is(err, ErrRejected) || err.Error() != "extraction exceeds FMN_LIMIT_SOURCE_TEXT_BYTES" {
 		t.Fatalf("converted text: %v", err)
 	}
 }

@@ -18,9 +18,9 @@ import (
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // historyCommit commits one revision to s, kept in the notes store, as its

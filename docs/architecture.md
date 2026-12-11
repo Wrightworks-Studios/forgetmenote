@@ -31,7 +31,8 @@ A notebook is a revision log in Postgres that keeps Git's object model
 - **Revisions are Git commits.** Each revision stores its exact Git commit
   object and its trees byte for byte. A notebook's revision is its head commit
   SHA, and a note's `Version` is the SHA of the last commit that changed it.
-  `internal/gitobj` computes commit, tree and blob IDs in the Go process when a
+  Core's `gitobj` ([ForgetMeNote Core](#forgetmenote-core)) computes commit,
+  tree and blob IDs in the Go process when a
   write happens, so reads and writes run no Git subprocess; Git itself runs only
   for export maintenance, bundles and imports.
 - **Content blocks are in the blob store.** File contents are kept once per
@@ -128,7 +129,7 @@ permissions, pending live edits or separately captured repository evidence. See
 
 ## Retrieval and AI
 
-`internal/retrieval` owns shared tokenization/ranking math and evidence budgets.
+Core's `retrieval` package owns shared tokenization/ranking math and evidence budgets.
 It has no filesystem, permissions, network client or background worker. Notes and
 source retain their own snapshot, chunk, cache and persistence lifecycles.
 
@@ -217,6 +218,38 @@ See [authentication](authentication.md), [MCP contracts](mcp-actions.md) and
 Modules use the app's request helpers and explicit navigation/editor callbacks.
 Search result callbacks remain bound to the account, notebook and request that
 produced them; changing notebooks invalidates old results.
+
+## ForgetMeNote Core
+
+The notebook format and pure logic that apps on a device share with the server
+live in a separate open-source Go module, `github.com/Wrightworks-Studios/forgetmenote-core`
+(MPL-2.0), which the server requires in `go.mod`. It holds `gitobj` (Git objects
+and IDs), `durable` (crash-safe file replacement), `retrieval` (BM25 and
+evidence budgets), `notefmt` (front matter, note properties, source note records
+and the source format catalog), `sourcefmt` (source text from Office,
+OpenDocument, EPUB, HTML and plain text, within the budgets the host passes),
+`llmwire` (model provider wire formats: encoding requests and decoding responses
+and event streams), `decide` (typed judgments, TypeSafe's request encoding and
+answer checks, and the paid-attempt loop over a host's usage ledger), `memory`
+(the agent memory format, `memory.md`) and `gitpack` (Git packs, their indexes
+and bundles, without the git program). Core has no database, subprocess,
+network transport or secret reading; the server keeps those
+(`internal/secretfile` reads mounted secrets, `internal/sources` runs PDF text
+extraction, fetches URLs and reads email and Outlook messages, `internal/chat`
+sends provider requests with their credentials, `internal/decision` keeps the
+judgment provider's configuration, credential, HTTP transport, admission and
+Postgres usage ledger, `internal/agentmemory` stores memory and refuses
+credentials in it, and `internal/gitexport` still runs git to index, repack and
+bundle its exports).
+
+A package moves to Core rather than being copied: Core adds it and tags a
+release, and the change that bumps the server to that release deletes the
+server's own copy. Each package therefore has one implementation.
+`make check-core-moves` (part of `check-fast`) refuses a server package that
+reuses a moved package's name, so a fix goes to Core and reaches the server
+through a version bump. Dependabot opens that bump for each Core release, labelled
+`full-gate`. For work across both repositories, an uncommitted `go.work` can use a
+local Core checkout.
 
 ## Verification
 

@@ -6,8 +6,8 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"forgetmenote/internal/durable"
 	"forgetmenote/internal/jsonfile"
+	"forgetmenote/internal/secretfile"
 	"io"
 	"net/http"
 	"net/url"
@@ -90,8 +90,8 @@ func (s *Server) ConfigureBackupsConfig(cfg backups.AppConfig) error {
 			return errors.New("worker needs an ID and storage owner")
 		}
 		// The byte limit admits a 4096-byte secret followed by its newline.
-		secret, e := durable.ReadSecret(w.TokenFile, 4097)
-		if errors.Is(e, durable.ErrOpen) {
+		secret, e := secretfile.Read(w.TokenFile, 4097)
+		if errors.Is(e, secretfile.ErrOpen) {
 			return errors.New("cannot read backup worker secret")
 		}
 		if e != nil || len(secret) < 32 || len(secret) > 4096 {

@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -116,7 +117,7 @@ func outlookRTF(ctx context.Context, compressed []byte) (string, error) {
 	}
 	state := group{uc: 1}
 	var stack []group
-	var out boundedText
+	out := sourcefmt.NewText(workspace.MaxSourceText())
 	fallback := 0
 	var high uint16
 	put := func(r rune) error {

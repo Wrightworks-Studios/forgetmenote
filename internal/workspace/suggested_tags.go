@@ -41,8 +41,8 @@ func WithAdditionalTags(content []byte, additional []string) ([]byte, error) {
 	var out strings.Builder
 	out.WriteString("---" + newline)
 	for i, line := range lines {
-		if exists && i >= field.start && i < field.end {
-			if i == field.start {
+		if exists && i >= field.Start && i < field.End {
+			if i == field.Start {
 				out.WriteString(replacement)
 			}
 			continue

@@ -2,6 +2,7 @@ package judgments
 
 import (
 	"forgetmenote/internal/decision"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"maps"
 	"strings"
 	"time"
@@ -70,7 +71,7 @@ func (j *judgmentState) jobs(fields map[string]any) ([]judgmentJob, error) {
 	case invalid > 0:
 		return nil, decision.ErrStorage
 	case more:
-		return nil, decision.ErrLimit
+		return nil, decide.ErrLimit
 	}
 	return jobs, nil
 }

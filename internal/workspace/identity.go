@@ -3,17 +3,18 @@ package workspace
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"regexp"
 	"strings"
 )
 
 func isIdentityKey(key string) bool {
-	v, err := scalar(key)
+	v, err := notefmt.Scalar(key)
 	return err == nil && v == "fmn-id"
 }
 
 func NoteID(content []byte) (string, error) {
-	lines, _, _, err := frontMatter(content)
+	lines, _, _, err := notefmt.FrontMatter(content)
 	if err != nil {
 		return "", err
 	}
@@ -28,7 +29,7 @@ func NoteID(content []byte) (string, error) {
 			return "", invalidInput("use one unquoted top-level fmn-id field")
 		}
 		seen = true
-		id, err = scalar(value)
+		id, err = notefmt.Scalar(value)
 		if err != nil || !ValidNoteID(id) {
 			return "", invalidInput("fmn-id must be 32 lowercase hexadecimal characters")
 		}
@@ -86,7 +87,7 @@ func WithNoteID(content []byte, id string) ([]byte, error) {
 	if !ValidNoteID(id) {
 		return nil, invalidInput("invalid fmn-id")
 	}
-	lines, body, newline, err := frontMatter(content)
+	lines, body, newline, err := notefmt.FrontMatter(content)
 	if err != nil {
 		return nil, err
 	}

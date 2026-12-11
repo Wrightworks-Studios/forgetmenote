@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"sort"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Lock rules for notebooks kept in the notes store: the committed

@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"forgetmenote/internal/capacity"
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -89,7 +90,7 @@ func splitPassages(snapshot workspace.Snapshot, config Config, selected func(Pas
 			body = raw
 			parts = []section{{end: len(body), heading: file.Metadata.Title}}
 		} else {
-			body = workspace.MarkdownBody(raw)
+			body = notefmt.MarkdownBody(raw)
 			views = workspace.ViewBlockRanges(raw)
 			parts = sections(raw)
 		}
@@ -193,7 +194,7 @@ type section struct {
 }
 
 func sections(content []byte) []section {
-	body := workspace.MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	tree := goldmark.New(goldmark.WithParserOptions(parser.WithAutoHeadingID())).Parser().Parse(text.NewReader(body))
 	result := []section{{start: 0, end: len(body)}}
 	ast.Walk(tree, func(n ast.Node, enter bool) (ast.WalkStatus, error) {

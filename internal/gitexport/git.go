@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/procgroup"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // gitConfig is the configuration of every Git command this package runs: no

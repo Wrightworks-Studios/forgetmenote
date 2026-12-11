@@ -105,7 +105,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(verification_plan(self.root, None, 'HEAD')['browser_grep'], '')
 
     def test_storage_v2_packages_always_take_the_full_gate(self):
-        for path in ('internal/gitobj/object.go', 'internal/notestore/apply.go', 'internal/gitexport/export.go',
+        for path in ('internal/blob/dir.go', 'internal/notestore/apply.go', 'internal/gitexport/export.go',
                      'internal/workspace/db_notebook.go', 'internal/workspace/workspacetest/workspacetest.go'):
             with self.subTest(path=path):
                 self.git('reset', '--hard', self.baseline)

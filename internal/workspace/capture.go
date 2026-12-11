@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -74,7 +75,7 @@ func capturePortable(content []byte) error {
 	if err != nil || metadata.Container != "" || metadata.ContainerError != "" || metadata.Source != nil || metadata.Cover != nil {
 		return fmt.Errorf("%w: filing needs an active note without source or media dependencies", ErrCaptureInput)
 	}
-	tree := goldmark.DefaultParser().Parse(text.NewReader(MarkdownBody(content)))
+	tree := goldmark.DefaultParser().Parse(text.NewReader(notefmt.MarkdownBody(content)))
 	return ast.Walk(tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil

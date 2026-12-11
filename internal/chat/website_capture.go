@@ -21,9 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"forgetmenote/internal/durable"
+	"forgetmenote/internal/secretfile"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 	"golang.org/x/net/html"
 )
 
@@ -138,7 +139,7 @@ func websiteSectionsCount(ctx context.Context, raw []byte, width, height, reques
 		if encoded.Len() > 4<<20 {
 			return nil, nil
 		}
-		inline, err := InlineImage(encoded.Bytes())
+		inline, err := llmwire.InlineImage(encoded.Bytes())
 		if err != nil {
 			return nil, err
 		}
@@ -259,18 +260,18 @@ func NewWebsiteCapture(c WebsiteCaptureConfig) (*WebsiteCapture, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	account, err := durable.ReadSecret(c.AccountIDFile, 128)
-	if errors.Is(err, durable.ErrOpen) {
+	account, err := secretfile.Read(c.AccountIDFile, 128)
+	if errors.Is(err, secretfile.ErrOpen) {
 		return nil, errors.New("cannot read website capture account ID")
 	}
 	if err != nil || !regexp.MustCompile(`^[a-fA-F0-9]{32}$`).MatchString(account) {
 		return nil, errors.New("invalid website capture account ID file")
 	}
-	token, err := durable.ReadSecret(c.SecretFile, 4096)
+	token, err := secretfile.Read(c.SecretFile, 4096)
 	switch {
-	case errors.Is(err, durable.ErrOpen):
+	case errors.Is(err, secretfile.ErrOpen):
 		return nil, errors.New("cannot read website capture credential")
-	case errors.Is(err, durable.ErrNotRegular):
+	case errors.Is(err, secretfile.ErrNotRegular):
 		return nil, errors.New("invalid website capture credential file")
 	case err != nil:
 		return nil, errors.New("invalid website capture credential")
@@ -516,7 +517,7 @@ func (c *WebsiteCapture) capture(ctx context.Context, advertised string, dismiss
 		return out, errors.New("invalid website screenshot")
 	}
 	// Preserve Cloudflare's complete PNG; downstream provider limits still apply.
-	inline, err := InlineImage(screenshot)
+	inline, err := llmwire.InlineImage(screenshot)
 	if err != nil {
 		return out, err
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -26,7 +27,7 @@ func viewBlocks(content []byte) []viewBlock {
 	if !viewFence.Match(content) {
 		return nil
 	}
-	body := MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	offset := len(content) - len(body)
 	blocks := []viewBlock{}
 	ast.Walk(goldmark.New().Parser().Parse(text.NewReader(body)), func(n ast.Node, enter bool) (ast.WalkStatus, error) {

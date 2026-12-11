@@ -3,6 +3,7 @@ package knowledge
 import (
 	"context"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"strings"
 	"testing"
 )
@@ -46,7 +47,7 @@ func TestHeadingCitationIncludesNestedContent(t *testing.T) {
 func TestArchivedExternalEvidence(t *testing.T) {
 	e, _ := indexFixture(t)
 	ctx := context.Background()
-	capture := workspace.SourceCapture{Title: "Reference", Original: []byte("<p>amber evidence</p>"), Text: "amber evidence\n", Record: workspace.SourceRecord{URL: "https://example.org/evidence", MIME: "text/html", Method: "uploaded"}}
+	capture := workspace.SourceCapture{Title: "Reference", Original: []byte("<p>amber evidence</p>"), Text: "amber evidence\n", Record: notefmt.SourceRecord{URL: "https://example.org/evidence", MIME: "text/html", Method: "uploaded"}}
 	doc, err := e.Store.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestArchivedExternalEvidence(t *testing.T) {
 func TestArchivedTextParticipatesInSemanticIndex(t *testing.T) {
 	e, _ := indexFixture(t)
 	ctx := context.Background()
-	capture := workspace.SourceCapture{Title: "Source", Original: []byte("<p>amber paradigm</p>"), Text: "## Page 1\n\namber paradigm\n", Record: workspace.SourceRecord{MIME: "text/html"}}
+	capture := workspace.SourceCapture{Title: "Source", Original: []byte("<p>amber paradigm</p>"), Text: "## Page 1\n\namber paradigm\n", Record: notefmt.SourceRecord{MIME: "text/html"}}
 	doc, err := e.Store.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)

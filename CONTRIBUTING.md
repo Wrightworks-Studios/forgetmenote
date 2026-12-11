@@ -5,7 +5,7 @@ from [AGENTS.md](AGENTS.md) instead; it covers the same ground in more detail.
 
 ## Prerequisites
 
-- Go 1.27.4 (`go.mod`), Git, and Node.js 24 with npm, as CI and the Docker build use.
+- Go 1.27.5 (`go.mod`), Git, and Node.js 24 with npm, as CI and the Docker build use.
 - PostgreSQL 14 or later, with `initdb`, `pg_ctl` and `postgres` on your `PATH`.
   Go and browser tests start throwaway clusters with them. Debian and Ubuntu keep
   them in `/usr/lib/postgresql/VERSION/bin`; add that directory to `PATH`.

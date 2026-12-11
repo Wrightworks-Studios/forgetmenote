@@ -1,12 +1,13 @@
 package workspace
 
 import (
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"testing"
 )
 
 func TestSourceImportOperationReplaysWithoutOverwritingEdits(t *testing.T) {
 	store := newTestStore(t)
-	capture := SourceCapture{OperationID: "drive-file-version", Title: "Reference", Original: []byte("hello"), Text: "hello", Record: SourceRecord{ID: "1234567890abcdef1234567890abcdef", MIME: "text/plain"}}
+	capture := SourceCapture{OperationID: "drive-file-version", Title: "Reference", Original: []byte("hello"), Text: "hello", Record: notefmt.SourceRecord{ID: "1234567890abcdef1234567890abcdef", MIME: "text/plain"}}
 	first, err := store.ImportSource(t.Context(), capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)

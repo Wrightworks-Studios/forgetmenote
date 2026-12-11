@@ -12,6 +12,8 @@ import (
 	"unicode/utf16"
 
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 	"github.com/richardlehane/mscfb"
 	"golang.org/x/text/encoding/charmap"
 )
@@ -77,7 +79,7 @@ func outlookText(ctx context.Context, raw []byte) (string, error) {
 		if file.Size < 0 || file.Size > int64(workspace.MaxSourceText()*2) {
 			return "", errors.New("Outlook property exceeds text budget")
 		}
-		data, err := io.ReadAll(io.LimitReader(contextReader{ctx, reader}, file.Size+1))
+		data, err := io.ReadAll(io.LimitReader(sourcefmt.ContextReader(ctx, reader), file.Size+1))
 		if err != nil || int64(len(data)) != file.Size {
 			return "", errors.New("corrupt Outlook property stream")
 		}
@@ -101,14 +103,14 @@ func outlookText(ctx context.Context, raw []byte) (string, error) {
 		}
 		return outlookString(properties[id+"001E"], false)
 	}
-	var out boundedText
+	out := sourcefmt.NewText(workspace.MaxSourceText())
 	for _, header := range []struct{ id, name string }{{"0037", "Subject"}, {"0C1A", "From"}, {"5D01", "Sender"}, {"0E04", "To"}, {"0E03", "Cc"}} {
 		value, err := get(header.id)
 		if err != nil {
 			return "", err
 		}
 		if value != "" {
-			if _, err = out.Write([]byte("**" + header.name + ":** " + workspace.EscapeSourceText(value) + "\n\n")); err != nil {
+			if _, err = out.Write([]byte("**" + header.name + ":** " + notefmt.EscapeSourceText(value) + "\n\n")); err != nil {
 				return "", err
 			}
 		}
@@ -117,7 +119,7 @@ func outlookText(ctx context.Context, raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	body = workspace.EscapeSourceText(body)
+	body = notefmt.EscapeSourceText(body)
 	if strings.TrimSpace(body) == "" && len(properties["10130102"]) > 0 {
 		html := properties["10130102"]
 		decoded, err := charmap.Windows1252.NewDecoder().Bytes(html)
@@ -125,10 +127,10 @@ func outlookText(ctx context.Context, raw []byte) (string, error) {
 			return "", err
 		}
 		// UTF-8 HTML remains UTF-8; ANSI message bodies use Windows-1252.
-		if text, err := plainText(html); err == nil {
+		if text, err := sourcefmt.PlainText(html, extractionLimits()); err == nil {
 			decoded = []byte(text)
 		}
-		_, body, err = htmlTextContext(ctx, decoded, "text/html")
+		_, body, err = sourcefmt.HTMLText(ctx, decoded, extractionLimits())
 		if err != nil {
 			return "", err
 		}
@@ -138,13 +140,13 @@ func outlookText(ctx context.Context, raw []byte) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		body = workspace.EscapeSourceText(body)
+		body = notefmt.EscapeSourceText(body)
 	}
 	if _, err = out.Write([]byte(body)); err != nil {
 		return "", err
 	}
 	if len(attachments) > 0 {
-		_, err = out.Write([]byte("\n\nAttachments (not opened): " + workspace.EscapeSourceText(strings.Join(attachments, ", "))))
+		_, err = out.Write([]byte("\n\nAttachments (not opened): " + notefmt.EscapeSourceText(strings.Join(attachments, ", "))))
 		if err != nil {
 			return "", err
 		}

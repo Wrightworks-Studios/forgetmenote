@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 const leakID = "1eaf1eaf1eaf1eaf1eaf1eaf1eaf1eaf"

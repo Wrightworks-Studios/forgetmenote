@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"forgetmenote/internal/chat"
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 func TestScriptImageDetailsPreserveOriginalPixels(t *testing.T) {
@@ -33,7 +34,7 @@ func TestScriptImageDetailsPreserveOriginalPixels(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := value.(map[string]any)
-	inline, _ := chat.InlineImage(encoded.Bytes())
+	inline, _ := llmwire.InlineImage(encoded.Bytes())
 	if result["image"] != inline {
 		t.Fatal("original bytes changed")
 	}

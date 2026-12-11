@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"forgetmenote/internal/integrations"
-	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // skipOmitted skips a case whose source format this build does not extract.
 func skipOmitted(t *testing.T, filename string) {
 	t.Helper()
-	if err := formatIncluded(workspace.SourceFormatForName(filename)); err != nil {
+	if err := formatIncluded(notefmt.SourceFormatForName(filename)); err != nil {
 		t.Skip(err)
 	}
 }
@@ -34,7 +34,7 @@ func TestFormatsOfferWhatTheBuildExtracts(t *testing.T) {
 	for _, tc := range []struct{ file, integration string }{
 		{"reference.msg", "outlook"},
 	} {
-		format := workspace.SourceFormatForName(tc.file)
+		format := notefmt.SourceFormatForName(tc.file)
 		if offered[format.Extensions[0]] != integrations.Included(tc.integration) {
 			t.Fatal(tc.file, "offered", offered[format.Extensions[0]])
 		}

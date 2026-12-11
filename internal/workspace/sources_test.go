@@ -9,8 +9,9 @@ import (
 	"testing"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // sourceLocks commits the lock policy as SetLock writes it, with these
@@ -29,12 +30,12 @@ func TestSourceOriginalBeyondNoteBudgetReadsButBoundsNotes(t *testing.T) {
 	t.Setenv("FMN_LIMIT_SOURCE_BYTES", "8192")
 	s := newTestStore(t)
 	ctx := t.Context()
-	capture := SourceCapture{Title: "Larger original", Original: bytes.Repeat([]byte("x"), 4096), Text: "Amber evidence.\n", Record: SourceRecord{MIME: "application/pdf", Method: "uploaded"}}
+	capture := SourceCapture{Title: "Larger original", Original: bytes.Repeat([]byte("x"), 4096), Text: "Amber evidence.\n", Record: notefmt.SourceRecord{MIME: "application/pdf", Method: "uploaded"}}
 	doc, err := s.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := ParseSource(doc.Content)
+	record := notefmt.ParseSource(doc.Content)
 	if record == nil {
 		t.Fatal("missing source record")
 	}
@@ -50,12 +51,12 @@ func TestSourceOriginalBeyondNoteBudgetReadsButBoundsNotes(t *testing.T) {
 func TestSourceAtomicRefreshAndHistory(t *testing.T) {
 	s := newTestStore(t)
 	ctx := attribution.With(context.Background(), attribution.Identity{ID: "alice", Name: "Alice", Email: "alice@local.invalid", Source: "browser"})
-	capture := SourceCapture{Title: "Study", Original: []byte("<p>Original evidence</p>"), Text: "## Page 1\n\nOriginal evidence\n", Record: SourceRecord{MIME: "text/html", Method: "uploaded", ImportedBy: "impersonator"}}
+	capture := SourceCapture{Title: "Study", Original: []byte("<p>Original evidence</p>"), Text: "## Page 1\n\nOriginal evidence\n", Record: notefmt.SourceRecord{MIME: "text/html", Method: "uploaded", ImportedBy: "impersonator"}}
 	first, err := s.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := ParseSource(first.Content)
+	record := notefmt.ParseSource(first.Content)
 	if record == nil || record.ImportedBy != "alice" {
 		t.Fatal("untrusted attribution", record)
 	}
@@ -88,7 +89,7 @@ func TestSourceAtomicRefreshAndHistory(t *testing.T) {
 	if string(old.Content) != string(first.Content) {
 		t.Fatal("history overwritten")
 	}
-	now := ParseSource(second.Content)
+	now := notefmt.ParseSource(second.Content)
 	if now.ID != record.ID || now.Original == record.Original {
 		t.Fatal("capture identity/version lost")
 	}
@@ -117,7 +118,7 @@ func TestSourceAtomicRefreshAndHistory(t *testing.T) {
 func TestSourceRejectsSymlinkAndDetectsAlteredText(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	capture := SourceCapture{Title: "Evidence", Original: []byte("html"), Text: "Text\n", Record: SourceRecord{MIME: "text/html"}}
+	capture := SourceCapture{Title: "Evidence", Original: []byte("html"), Text: "Text\n", Record: notefmt.SourceRecord{MIME: "text/html"}}
 	doc, err := s.ImportSource(ctx, capture, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -141,11 +142,11 @@ func TestSourceRejectsSymlinkAndDetectsAlteredText(t *testing.T) {
 func TestSourceOriginalMoveRepairsProvenance(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	doc, err := s.ImportSource(ctx, SourceCapture{Title: "Source", Original: []byte("html"), Text: "Evidence\n", Record: SourceRecord{MIME: "text/html"}}, "", "", "", nil)
+	doc, err := s.ImportSource(ctx, SourceCapture{Title: "Source", Original: []byte("html"), Text: "Evidence\n", Record: notefmt.SourceRecord{MIME: "text/html"}}, "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := ParseSource(doc.Content)
+	record := notefmt.ParseSource(doc.Content)
 	if _, err = s.Move(ctx, "assets/sources/"+record.ID, "assets/library", doc.Revision, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestSourceOriginalMoveRepairsProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record = ParseSource(moved.Content)
+	record = notefmt.ParseSource(moved.Content)
 	if record == nil || record.Original != "assets/library/"+record.SHA256+".html" {
 		t.Fatal("provenance link lost", string(moved.Content))
 	}
@@ -166,7 +167,7 @@ func TestSourceOriginalMoveRepairsProvenance(t *testing.T) {
 func TestSourceFolderLocksConflictsAndRename(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	capture := SourceCapture{Title: "Evidence", Original: []byte("Original"), Text: "Original\n", Record: SourceRecord{MIME: "text/plain", ID: strings.Repeat("a", 32)}}
+	capture := SourceCapture{Title: "Evidence", Original: []byte("Original"), Text: "Original\n", Record: notefmt.SourceRecord{MIME: "text/plain", ID: strings.Repeat("a", 32)}}
 	folder := "references"
 	ordinary, err := s.Save(ctx, folder+"/"+capture.Record.ID+".md", []byte("Human note"), "", "")
 	if err != nil {

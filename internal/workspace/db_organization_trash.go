@@ -11,9 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 	"github.com/yuin/goldmark/util"
 )
 
@@ -217,7 +218,7 @@ var trashHTMLReference = regexp.MustCompile(`(?i)<(?:a|img)\s[^>]*>`)
 // exact for notes in the Trash, which a move names rather than refuses: a
 // note it names for nothing would be named in every move.
 func trashUnsupportedReference(content []byte, from string) bool {
-	body := MarkdownBody(content)
+	body := notefmt.MarkdownBody(content)
 	if wikiReference(body, from) {
 		return true
 	}

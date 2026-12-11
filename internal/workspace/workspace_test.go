@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // lockManuscript locks the manuscript folder, for tests of locked paths.

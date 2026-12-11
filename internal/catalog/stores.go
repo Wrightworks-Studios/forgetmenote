@@ -13,10 +13,10 @@ import (
 
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // The notes store holds every notebook's content and history; the catalog

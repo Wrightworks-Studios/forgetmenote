@@ -10,8 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // Note, folder, notebook and task history of a notebook kept in the notes

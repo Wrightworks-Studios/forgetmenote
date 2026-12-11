@@ -11,12 +11,12 @@ import (
 
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
 	"forgetmenote/internal/workspace/workspacetest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // database returns the org a notebook's engine directory keeps, so an engine

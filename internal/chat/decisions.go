@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Wrightworks-Studios/forgetmenote-core/llmwire"
 )
 
 type DecisionChoice struct {
@@ -59,25 +61,25 @@ func (p *Provider) prepareDecisions(r DecisionsRequest) ([]byte, int, error) {
 		r.Model = p.connection.DefaultModel
 	}
 	if p.connection.Format != "responses" || r.Model != "gpt-6-luna" || !slices.Contains(p.connection.Models, r.Model) {
-		return nil, 0, providerContractError("Decisions requires configured gpt-6-luna Responses connection")
+		return nil, 0, llmwire.ContractError("Decisions requires configured gpt-6-luna Responses connection")
 	}
 	if strings.TrimSpace(r.Prompt) == "" || len(r.Questions) < 1 || len(r.Questions) > 64 {
-		return nil, 0, providerContractError("Decisions requires evidence and 1–64 choice questions")
+		return nil, 0, llmwire.ContractError("Decisions requires evidence and 1–64 choice questions")
 	}
-	if err := validateImagesLimit(Message{Role: "user", Images: r.Images}, p.connection, 128); err != nil {
+	if err := llmwire.ValidateImages(p.connection.Format, Message{Role: "user", Images: r.Images}, p.connection.Capabilities, 128); err != nil {
 		return nil, 0, err
 	}
 	names := map[string]bool{}
 	for _, q := range r.Questions {
 		if q.Type != "choice" || !configID.MatchString(q.Name) || names[q.Name] || strings.TrimSpace(q.Instructions) == "" || len(q.Choices) < 2 || len(q.Choices) > 32 {
-			return nil, 0, providerContractError("invalid or duplicate decision question")
+			return nil, 0, llmwire.ContractError("invalid or duplicate decision question")
 		}
 		names[q.Name] = true
 		values := map[string]bool{}
 		for _, v := range q.Choices {
 			description, valid := v.Description.(string)
 			if v.Value == "" || len(v.Value) > 128 || values[v.Value] || !valid || strings.TrimSpace(description) == "" {
-				return nil, 0, providerContractError("invalid or duplicate decision choice")
+				return nil, 0, llmwire.ContractError("invalid or duplicate decision choice")
 			}
 			values[v.Value] = true
 		}
@@ -87,8 +89,8 @@ func (p *Provider) prepareDecisions(r DecisionsRequest) ([]byte, int, error) {
 		content = append(content, map[string]string{"type": "input_image", "image_url": img})
 	}
 	body, err := json.Marshal(map[string]any{"model": r.Model, "input": []any{map[string]any{"role": "user", "content": content}}, "questions": r.Questions})
-	if err != nil || len(body) > openAIImagePayloadLimit {
-		return nil, 0, errProviderLimit
+	if err != nil || len(body) > llmwire.ImagePayloadLimit {
+		return nil, 0, llmwire.ErrLimit
 	}
 	size := len(body)
 	for _, img := range r.Images {
@@ -97,7 +99,7 @@ func (p *Provider) prepareDecisions(r DecisionsRequest) ([]byte, int, error) {
 	}
 	estimate := (size + 2) / 3
 	if estimate > p.connection.Limits.ContextTokens {
-		return nil, 0, providerContractError("Decisions context capacity reached")
+		return nil, 0, llmwire.ContractError("Decisions context capacity reached")
 	}
 	return body, estimate, nil
 }
@@ -134,7 +136,7 @@ func (p *Provider) nativeJSONObserved(ctx context.Context, path string, body []b
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", base+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, providerContractError("invalid provider request")
+		return nil, llmwire.ContractError("invalid provider request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if p.connection.Cloudflare != nil {
@@ -167,7 +169,7 @@ func (p *Provider) nativeJSONObserved(ctx context.Context, path string, body []b
 		return nil, &providerFailure{ErrProviderRequest, "provider response was interrupted"}
 	}
 	if len(raw) > p.outputBytes() {
-		return nil, errProviderLimit
+		return nil, llmwire.ErrLimit
 	}
 	return raw, nil
 }
@@ -185,56 +187,56 @@ func (p *Provider) Decide(ctx context.Context, r DecisionsRequest) (DecisionsRes
 		return out, err
 	}
 	var wire struct {
-		Model   string           `json:"model"`
-		Answers []DecisionAnswer `json:"answers"`
-		Usage   nativeUsage      `json:"usage"`
+		Model   string              `json:"model"`
+		Answers []DecisionAnswer    `json:"answers"`
+		Usage   llmwire.NativeUsage `json:"usage"`
 	}
-	if providerJSON(raw, &wire) != nil {
-		return out, errProviderData
+	if llmwire.ParseJSON(raw, &wire) != nil {
+		return out, llmwire.ErrInvalidOutput
 	}
-	if !wire.Usage.hasTotals("responses") || !validProviderUsage(wire.Usage.normalized("responses")) {
-		return out, errProviderData
+	if !wire.Usage.HasTotals(llmwire.Responses) || !validProviderUsage(wire.Usage.Normalized(llmwire.Responses)) {
+		return out, llmwire.ErrInvalidOutput
 	}
-	out.Usage = wire.Usage.normalized("responses")
+	out.Usage = wire.Usage.Normalized(llmwire.Responses)
 	model := r.Model
 	if model == "" {
 		model = p.connection.DefaultModel
 	}
 	if wire.Model != model || len(wire.Answers) != len(r.Questions) {
-		return out, errProviderData
+		return out, llmwire.ErrInvalidOutput
 	}
 	for i, a := range wire.Answers {
 		q := r.Questions[i]
 		if a.Name != q.Name {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		if a.Type == "refusal" {
 			if a.Choice != "" || a.Confidence != nil || len(a.Probabilities) != 0 {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			continue
 		}
 		if a.Type != "choice" || a.Confidence == nil || !unitProbability(*a.Confidence) || len(a.Probabilities) != len(q.Choices) {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		allowed := map[string]bool{}
 		for _, v := range q.Choices {
 			allowed[v.Value] = true
 		}
 		if !allowed[a.Choice] {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 		seen := map[string]bool{}
 		total := 0.0
 		for _, v := range a.Probabilities {
 			if !allowed[v.Value] || seen[v.Value] || !unitProbability(v.Probability) {
-				return out, errProviderData
+				return out, llmwire.ErrInvalidOutput
 			}
 			seen[v.Value] = true
 			total += v.Probability
 		}
 		if math.Abs(total-1) > 0.00001 {
-			return out, errProviderData
+			return out, llmwire.ErrInvalidOutput
 		}
 	}
 	out.Model = wire.Model

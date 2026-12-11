@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"forgetmenote/internal/chat"
-	"forgetmenote/internal/decision"
 	"forgetmenote/internal/pg/pgtest"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 // appliedMove runs an applying organization run that moves a.md into dest
@@ -272,7 +272,7 @@ func TestJudgmentPurgeStopsAJobWithoutReadingTheNotebook(t *testing.T) {
 		}
 		out, err := stop(jobName(id), raw, raw)
 		var got judgmentJob
-		if err != nil || !decision.DecodeRecord(out, &got) || got.State != want || got.Fence != "fence" {
+		if err != nil || !decide.DecodeStrict(out, &got) || got.State != want || got.Fence != "fence" {
 			t.Fatalf("job %s: %s %v", id[:1], out, err)
 		}
 	}

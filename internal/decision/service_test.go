@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"forgetmenote/internal/pg"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -39,7 +40,7 @@ func fixtureOn(t *testing.T, handler http.HandlerFunc, db *pg.DB) (*Service, *Le
 	return s, l
 }
 func evaluation() Evaluation {
-	return Evaluation{Scope: Scope{Actor: "alice", Notebook: "notebook", Feature: "citations", Run: "run", Chat: "chat", Operation: "claim-1"}, Request: Request{State: "Synthetic claim and evidence", Questions: map[string]Question{"support": {Type: Boolean, Instructions: "Does evidence support the claim?"}}}, Check: func(context.Context) error { return nil }}
+	return Evaluation{Scope: decide.Scope{Actor: "alice", Notebook: "notebook", Feature: "citations", Run: "run", Chat: "chat", Operation: "claim-1"}, Request: decide.Request{State: "Synthetic claim and evidence", Questions: map[string]decide.Question{"support": {Type: decide.Boolean, Instructions: "Does evidence support the claim?"}}}, Check: func(context.Context) error { return nil }}
 }
 func goodResponse(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
@@ -82,7 +83,7 @@ func TestEvaluationUsesNativeContractAndDurableReservation(t *testing.T) {
 		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 3 || string(body["model"]) != `"jev-1.13.0"` {
 			t.Errorf("unexpected body fields: %v", body)
 		}
-		var questions map[string]Question
+		var questions map[string]decide.Question
 		if json.Unmarshal(body["questions"], &questions) != nil || questions["support"].Type != "noul" {
 			t.Errorf("boolean question was not translated to TypeSafe: %s", body["questions"])
 		}
@@ -97,23 +98,11 @@ func TestEvaluationUsesNativeContractAndDurableReservation(t *testing.T) {
 	e := evaluation()
 	e.Check = func(context.Context) error { checks.Add(1); return nil }
 	result, err := s.Evaluate(context.Background(), e)
-	if err != nil || result.Answers["support"].Type != Boolean || result.Answers["support"].Probability == nil || *result.Answers["support"].Probability != .92 {
+	if err != nil || result.Answers["support"].Type != decide.Boolean || result.Answers["support"].Probability == nil || *result.Answers["support"].Probability != .92 {
 		t.Fatalf("native judgment missing: %+v %v", result, err)
 	}
 	records, err := l.Records()
 	if err != nil || len(records) != 1 || records[0].Status != "settled" || records[0].Tokens() != 338 || checks.Load() < 2 || calls.Load() != 1 {
 		t.Fatalf("incorrect accounting or scope checks: %+v %v", records, err)
-	}
-}
-
-func TestExistingAnswerCheckpointKeepsItsEncoding(t *testing.T) {
-	raw := []byte(`{"support":{"type":"noul","noul":0.92}}`)
-	var answers map[string]Answer
-	if !DecodeRecord(raw, &answers) || answers["support"].Type != Boolean || answers["support"].Probability == nil || *answers["support"].Probability != .92 {
-		t.Fatal("existing boolean checkpoint was not restored", answers)
-	}
-	saved, err := json.Marshal(answers)
-	if err != nil || string(saved) != string(raw) {
-		t.Fatalf("existing checkpoint encoding changed: %s, %v", saved, err)
 	}
 }

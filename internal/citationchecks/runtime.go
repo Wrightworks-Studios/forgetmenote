@@ -14,6 +14,7 @@ import (
 
 	"forgetmenote/internal/decision"
 	"forgetmenote/internal/knowledge"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type Item struct {
@@ -139,7 +140,7 @@ func (r *Runtime) Save(user, project, chat, run string, check Check) error {
 // callback retains session authority; restart requires a fresh explicit request.
 func (r *Runtime) Start(user, project, chat, run string, explicit bool, execute func(context.Context, string)) error {
 	if user == "" || project == "" || chat == "" || run == "" || execute == nil {
-		return decision.ErrInvalid
+		return decide.ErrInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -151,7 +152,7 @@ func (r *Runtime) Start(user, project, chat, run string, explicit bool, execute 
 		return nil
 	}
 	if len(r.queue) >= 1000 {
-		return decision.ErrLimit
+		return decide.ErrLimit
 	}
 	var check Check
 	err := r.update(user, project, chat, func(record *Record) error {
@@ -160,7 +161,7 @@ func (r *Runtime) Start(user, project, chat, run string, explicit bool, execute 
 		}
 		if len(record.Checks) >= 1000 {
 			if _, ok := record.Checks[run]; !ok {
-				return decision.ErrLimit
+				return decide.ErrLimit
 			}
 		}
 		var id [16]byte

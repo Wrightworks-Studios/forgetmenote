@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"forgetmenote/internal/catalog"
-	"forgetmenote/internal/decision"
 	"forgetmenote/internal/reposource"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func TestRepositoryMapHTTPAndMCPShareScope(t *testing.T) {
@@ -56,7 +56,7 @@ func TestRepositoryMapJudgmentRequiresOwnerConsentAndCachesAbstentions(t *testin
 	configureSyntheticJudgments(t, app, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var request struct {
-			Questions map[string]decision.Question `json:"questions"`
+			Questions map[string]decide.Question `json:"questions"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)

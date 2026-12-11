@@ -20,6 +20,7 @@ import (
 	"forgetmenote/internal/reposource"
 	"forgetmenote/internal/sources"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 func TestErrorsClassifyAlikeForBrowserAndActionAPI(t *testing.T) {
@@ -29,15 +30,15 @@ func TestErrorsClassifyAlikeForBrowserAndActionAPI(t *testing.T) {
 		code   string
 	}{
 		{Invalid("Name either person or people, not both"), 400, "invalid_request"},
-		{fmt.Errorf("sorting: %w", decision.ErrInvalid), 400, "invalid_request"},
+		{fmt.Errorf("sorting: %w", decide.ErrInvalid), 400, "invalid_request"},
 		{decision.ErrLocalOnly, 403, "local_only"},
-		{decision.ErrLimit, 429, "capacity"},
+		{decide.ErrLimit, 429, "capacity"},
 		{fmt.Errorf("query: %w", connectors.ErrInvalid), 400, "invalid_request"},
 		{fmt.Errorf("%w; at most four jobs may wait", sources.ErrJobCapacity), 429, "capacity"},
 		{&http.MaxBytesError{Limit: 1 << 20}, 413, "too_large"},
 		// Sentinels of operational owners that reach handlers.
 		{errors.Join(catalog.ErrStorageUnavailable, errors.New("connection reset")), 503, "unavailable"},
-		{fmt.Errorf("judge: %w", decision.ErrUnavailable), 503, "unavailable"},
+		{fmt.Errorf("judge: %w", decide.ErrUnavailable), 503, "unavailable"},
 		{fmt.Errorf("query: %w", connectors.ErrUnavailable), 503, "unavailable"},
 		{fmt.Errorf("save automation: %w", pg.ErrConflict), 409, "conflict"},
 		{connectors.ErrSchemaChanged, 409, "conflict"},
@@ -72,6 +73,8 @@ func TestErrorsClassifyAlikeForBrowserAndActionAPI(t *testing.T) {
 // own message.
 func TestNotebookRefusalsClassifyAsInputCapacityOrLimit(t *testing.T) {
 	_, invalid := workspace.ParseContainer([]byte("---\nfmn-container: box\n---\n# Note\n"))
+	_, unclosed := workspace.ParseContainer([]byte("---\ntitle: Note\n# Note\n"))
+	_, tags := workspace.ParseMetadata([]byte("---\ntags: [unfinished\n---\n# Note\n"))
 	for _, test := range []struct {
 		err     error
 		status  int
@@ -79,6 +82,8 @@ func TestNotebookRefusalsClassifyAsInputCapacityOrLimit(t *testing.T) {
 		message string
 	}{
 		{invalid, 400, "invalid_request", "fmn-container must be draft or archive; remove the field for Notes"},
+		{unclosed, 400, "invalid_request", "front matter needs a closing --- line within 64 KiB"},
+		{tags, 400, "invalid_request", "tags: unclosed tag list"},
 		{fmt.Errorf("move: %w", workspace.ErrInvalid), 400, "invalid_request", "move: invalid notebook request"},
 		{fmt.Errorf("Trash index full: %w", workspace.ErrCapacity), 429, "capacity", "Trash index full: notebook capacity reached"},
 		{fmt.Errorf("note history: %w", workspace.ErrLimit), 413, "too_large", "note history: notebook limit exceeded"},

@@ -16,8 +16,8 @@ import (
 
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/benchfixture"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/reearth/ygo/crdt"
 )

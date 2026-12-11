@@ -10,9 +10,9 @@ import (
 	"forgetmenote/internal/chat"
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/reposource"
-	"forgetmenote/internal/retrieval"
 	"forgetmenote/internal/search"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/retrieval"
 )
 
 type chatRetrieval struct {

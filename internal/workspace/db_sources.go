@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/attribution"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Group E: archived sources, project instructions and review findings for
@@ -59,10 +59,10 @@ func (n *dbNotebook) ImportSource(ctx context.Context, capture SourceCapture, ta
 		}
 		ctx = context.WithValue(ctx, operationKey{}, op)
 	}
-	if !SourceURL(capture.Record.URL) || !SourceURL(capture.Record.FinalURL) {
+	if !notefmt.SourceURL(capture.Record.URL) || !notefmt.SourceURL(capture.Record.FinalURL) {
 		return Document{}, invalidInput("invalid source URL")
 	}
-	format := SourceFormatForMIME(capture.Record.MIME)
+	format := notefmt.SourceFormatForMIME(capture.Record.MIME)
 	if format.MIME == "" {
 		return Document{}, invalidInput("unsupported source format")
 	}
@@ -101,7 +101,7 @@ func (n *dbNotebook) ImportSource(ctx context.Context, capture SourceCapture, ta
 		if e != nil {
 			return Document{}, e
 		}
-		record := ParseSource(old.Content)
+		record := notefmt.ParseSource(old.Content)
 		if record == nil {
 			return Document{}, invalidInput("target is not an archived source")
 		}
@@ -199,20 +199,7 @@ func (n *dbNotebook) ImportSource(ctx context.Context, capture SourceCapture, ta
 	if err = n.resolveAtHead(ctx, r.Original); err != nil {
 		return Document{}, err
 	}
-	var content strings.Builder
-	fmt.Fprintf(&content, "---\ntitle: %s\nkind: archived-source\nstatus: unreviewed\n", quoteSource(title))
-	if container != "" {
-		fmt.Fprintf(&content, "fmn-container: %s\n", container)
-	}
-	fields := sourceFields(&r)
-	for _, key := range []string{"id", "url", "final_url", "captured_at", "imported_by", "method", "original", "sha256", "mime", "extractor", "extraction", "warning", "text_sha256"} {
-		fmt.Fprintf(&content, "source_%s: %s\n", key, quoteSource(*fields[key]))
-	}
-	// External text has already been converted to inert Markdown by the capture layer.
-	fmt.Fprintf(&content, "---\n\n# %s\n\n[Original file](/%s)\n\n", EscapeSourceText(title), r.Original)
-	content.WriteString("## Extracted content\n\n")
-	content.WriteString(capture.Text)
-	changes := map[string][]byte{target: []byte(content.String())}
+	changes := map[string][]byte{target: notefmt.SourceNote(title, container, r, capture.Text)}
 	existing, e := n.read(ctx, r.Original, head)
 	if errors.Is(e, os.ErrNotExist) {
 		changes[r.Original] = capture.Original
@@ -240,7 +227,7 @@ func (n *dbNotebook) VerifySource(ctx context.Context, target, revision string) 
 	if err != nil {
 		return SourceVerification{}, err
 	}
-	record := ParseSource(doc.Content)
+	record := notefmt.ParseSource(doc.Content)
 	if record == nil {
 		return SourceVerification{}, invalidInput("note is not an archived source")
 	}
@@ -258,7 +245,7 @@ func (n *dbNotebook) VerifySource(ctx context.Context, target, revision string) 
 			result.OriginalState = "Original checksum matches"
 		}
 	}
-	_, text, ok := strings.Cut(string(MarkdownBody(doc.Content)), "\n## Extracted content\n\n")
+	_, text, ok := strings.Cut(string(notefmt.MarkdownBody(doc.Content)), "\n## Extracted content\n\n")
 	if ok && ContentHash([]byte(text)) == record.TextSHA256 {
 		result.TextStatus = "match"
 		result.TextState = "Extracted text checksum matches"

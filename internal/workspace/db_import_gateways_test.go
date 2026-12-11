@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // uploadThen runs beforeRead once, then reads from upload, or fails with err

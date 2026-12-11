@@ -20,6 +20,7 @@ import (
 
 	"forgetmenote/internal/attribution"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
 )
 
 // Edit groups and organization actions for notebooks kept in the notes
@@ -354,7 +355,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 			return OrganizationResult{}, ErrForbidden
 		}
 		if a.Kind == "move" {
-			body := string(MarkdownBody(doc.Content))
+			body := string(notefmt.MarkdownBody(doc.Content))
 			if !IsArtifact(a.Path) && (strings.Contains(body, "[[") || strings.Contains(body, "<a ") || strings.Contains(body, "<img ")) {
 				return OrganizationResult{}, errors.New("unsupported outgoing references require manual relocation")
 			}
@@ -467,7 +468,7 @@ func (n *dbNotebook) Organize(ctx context.Context, a OrganizationAction, apply b
 			// Incoming fragment links are safe only when the complete
 			// heading-bearing body is identical; a semantic duplicate
 			// judgment alone cannot prove anchors.
-			if a.Kind == "duplicate" && organizationFragmentBacklink(content, p, a.Path, a.Target) && !bytes.Equal(MarkdownBody(doc.Content), MarkdownBody(docs[a.Target].Content)) {
+			if a.Kind == "duplicate" && organizationFragmentBacklink(content, p, a.Path, a.Target) && !bytes.Equal(notefmt.MarkdownBody(doc.Content), notefmt.MarkdownBody(docs[a.Target].Content)) {
 				return errors.New("fragment references require identical retained headings and body")
 			}
 			changes[p] = after
@@ -566,15 +567,15 @@ func (n *dbNotebook) verifyDuplicateDependencies(ctx context.Context, duplicate,
 	if duplicate.Path <= retained.Path {
 		return errors.New("retain the deterministically first note; duplicate ordering changed")
 	}
-	if ParseSource(duplicate.Content) != nil || ParseSource(retained.Content) != nil {
+	if notefmt.ParseSource(duplicate.Content) != nil || notefmt.ParseSource(retained.Content) != nil {
 		return errors.New("source provenance needs manual review")
 	}
-	left, right := MarkdownBody(duplicate.Content), MarkdownBody(retained.Content)
+	left, right := notefmt.MarkdownBody(duplicate.Content), notefmt.MarkdownBody(retained.Content)
 	if !bytes.Equal(duplicate.Content[:len(duplicate.Content)-len(left)], retained.Content[:len(retained.Content)-len(right)]) {
 		return errors.New("meaningful metadata differs")
 	}
 	for _, doc := range []Document{duplicate, retained} {
-		if strings.Contains(string(MarkdownBody(doc.Content)), "[[") || strings.Contains(string(MarkdownBody(doc.Content)), "<") {
+		if strings.Contains(string(notefmt.MarkdownBody(doc.Content)), "[[") || strings.Contains(string(notefmt.MarkdownBody(doc.Content)), "<") {
 			return errors.New("unresolved HTML, wiki links or explicit markup needs manual review")
 		}
 	}

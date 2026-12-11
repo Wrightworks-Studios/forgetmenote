@@ -14,6 +14,7 @@ import (
 	"forgetmenote/internal/knowledge"
 	"forgetmenote/internal/webcore"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/decide"
 )
 
 type judgmentCitationItem = citationchecks.Item
@@ -432,7 +433,7 @@ func (s *Service) runCitationCheck(ctx context.Context, auth chat.RunAuth, c cha
 			}
 			return nil
 		}
-		result, callErr := judge.Evaluate(ctx, decision.Evaluation{Scope: decision.Scope{Actor: account.ID, Notebook: c.Project, Feature: "citations", Run: run.ID, Chat: c.ID, Operation: check.ID + "-" + fmt.Sprint(i)}, Request: request, Check: validate})
+		result, callErr := judge.Evaluate(ctx, decision.Evaluation{Scope: decide.Scope{Actor: account.ID, Notebook: c.Project, Feature: "citations", Run: run.ID, Chat: c.ID, Operation: check.ID + "-" + fmt.Sprint(i)}, Request: request, Check: validate})
 		if callErr != nil {
 			item.Status = "unchecked"
 			continue

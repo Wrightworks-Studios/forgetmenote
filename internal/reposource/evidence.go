@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"forgetmenote/internal/durable"
+	"github.com/Wrightworks-Studios/forgetmenote-core/durable"
 	"net/http"
 	"net/url"
 	"os"

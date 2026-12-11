@@ -12,6 +12,8 @@ import (
 
 	"forgetmenote/internal/procgroup"
 	"forgetmenote/internal/workspace"
+	"github.com/Wrightworks-Studios/forgetmenote-core/notefmt"
+	"github.com/Wrightworks-Studios/forgetmenote-core/sourcefmt"
 )
 
 // PDFPage is the restart checkpoint of one physical page. Text is already
@@ -110,7 +112,7 @@ func extractPDF(ctx context.Context, data []byte, options Options) (text, extrac
 	if err = xml.Unmarshal(raw, &doc); err != nil || len(doc.Pages) == 0 || len(doc.Pages) > 10000 {
 		return "", extractor, "failed", "Invalid or excessive PDF page geometry. Original retained."
 	}
-	var out boundedText
+	out := sourcefmt.NewText(workspace.MaxSourceText())
 	partial, readable := false, false
 	var blank []int
 	for i, geometry := range doc.Pages {
@@ -127,7 +129,7 @@ func extractPDF(ctx context.Context, data []byte, options Options) (text, extrac
 		if i < len(options.completedPages) && options.completedPages[i].Number == n {
 			page = options.completedPages[i]
 		} else {
-			page.Text = workspace.EscapeSourceText(geometry.text())
+			page.Text = notefmt.EscapeSourceText(geometry.text())
 			if options.pageDone != nil {
 				if err := options.pageDone(page); err != nil {
 					return "", extractor, "failed", err.Error()
@@ -143,9 +145,9 @@ func extractPDF(ctx context.Context, data []byte, options Options) (text, extrac
 			readable = true
 		}
 		if page.Warning != "" {
-			page.Text += "\n\n" + workspace.EscapeSourceText(page.Warning)
+			page.Text += "\n\n" + notefmt.EscapeSourceText(page.Warning)
 		}
-		if _, err := fmt.Fprintf(&out, "## Page %d\n\n%s\n\n", n, page.Text); err != nil {
+		if _, err := fmt.Fprintf(out, "## Page %d\n\n%s\n\n", n, page.Text); err != nil {
 			return "", extractor, "failed", "PDF text exceeds FMN_LIMIT_SOURCE_TEXT_BYTES. Original retained."
 		}
 	}

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // organizationFixture is a notebook with what organization actions change:

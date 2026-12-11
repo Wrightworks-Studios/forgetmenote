@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"forgetmenote/internal/gitobj"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 
 	"github.com/jackc/pgx/v5"
 )

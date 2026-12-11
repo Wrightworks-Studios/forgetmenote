@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 
 	"forgetmenote/internal/attribution"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // dbNotebook keeps a notebook in the notes store, Postgres and the blob

@@ -17,9 +17,9 @@ import (
 	"forgetmenote/internal/blob"
 	"forgetmenote/internal/capacity"
 	"forgetmenote/internal/gitexport"
-	"forgetmenote/internal/gitobj"
 	"forgetmenote/internal/notestore"
 	"forgetmenote/internal/pg/pgtest"
+	"github.com/Wrightworks-Studios/forgetmenote-core/gitobj"
 )
 
 // importedTestStore opens, as a test store of its own, a notebook
