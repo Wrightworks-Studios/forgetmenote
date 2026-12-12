@@ -883,7 +883,7 @@ func (q *Queue) cancel(id string) error {
 		if terminal(r.State) {
 			return false
 		}
-		if r.State != "action-required" && r.Script.Uncertain() {
+		if r.State != "action-required" && r.Script.NeedsReconciliation() {
 			r.State = "action-required"
 			r.Error = "Cancelled during a paid call or write; reconcile retained script steps before cancelling this run"
 		} else {
@@ -961,7 +961,7 @@ func (q *Queue) cancelSuperseded(job, hash string) error {
 			}
 			r.State = "cancelled"
 			r.Error = "Automation definition changed"
-			if r.Script.Uncertain() {
+			if r.Script.NeedsReconciliation() {
 				r.State = "action-required"
 				r.Error = "Automation definition changed; reconcile retained script steps before cancelling this run"
 			}
@@ -1215,7 +1215,7 @@ func (q *Queue) execute(c *claim, fn func(context.Context, *Run, func() error) e
 		}
 		if ctx.Err() != nil {
 			r.State = "queued"
-		} else if r.Script.Uncertain() {
+		} else if r.Script.NeedsReconciliation() {
 			r.State = "action-required"
 			r.Error = "Reconcile retained script steps before cancelling this run: " + r.Error
 		} else if r.Spec.Retry != nil && !r.Spec.UsesAI() && r.Attempts < r.Spec.Retry.MaxAttempts && errors.Is(err, connectors.ErrUnavailable) && r.DeliveryState == "" && r.Answer == "" && (r.Publication == nil || r.Publication.Content == "") {

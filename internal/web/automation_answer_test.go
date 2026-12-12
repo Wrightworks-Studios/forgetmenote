@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -190,7 +193,7 @@ func TestAutomationTaskPinsExistingOutputBeforeAskingModel(t *testing.T) {
 func automationAnswerFixture(t *testing.T, rounds, tools int, respond func(n int32, messages []chat.Message) string) (*Server, *automation.Run, context.Context, *atomic.Int32) {
 	t.Helper()
 	var requests atomic.Int32
-	app, _ := runnerFixture(t, func(w http.ResponseWriter, r *http.Request) {
+	app, run, ctx := automationProviderFixture(t, rounds, tools, func(w http.ResponseWriter, r *http.Request) {
 		var input struct{ Messages []chat.Message }
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			t.Error(err)
@@ -198,6 +201,14 @@ func automationAnswerFixture(t *testing.T, rounds, tools int, respond func(n int
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, respond(requests.Add(1), input.Messages))
 	})
+	return app, run, ctx, &requests
+}
+
+// automationProviderFixture is automationAnswerFixture with the provider's
+// own handler.
+func automationProviderFixture(t *testing.T, rounds, tools int, provider http.HandlerFunc) (*Server, *automation.Run, context.Context) {
+	t.Helper()
+	app, _ := runnerFixture(t, provider)
 	if err := app.catalog.Member(catalog.Bootstrap, "default", "alice", "edit"); err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +232,7 @@ func automationAnswerFixture(t *testing.T, rounds, tools int, respond func(n int
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app, run, ctx, &requests
+	return app, run, ctx
 }
 
 func automationToolCalls(calls ...string) string {
@@ -283,22 +294,96 @@ func TestAutomationAnswerStopsAtItsLimits(t *testing.T) {
 	}
 }
 
-// A failed check while the model streams may hold private source details;
-// the answer fails without them.
-func TestAutomationAnswerHidesCheckFailureDetails(t *testing.T) {
-	app, run, ctx, requests := automationAnswerFixture(t, 2, 2, func(int32, []chat.Message) string {
-		return `{"choices":[{"message":{"role":"assistant","content":"Streamed text."},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`
+// A failed model request says why, in words the server chose: a failed check
+// or the provider's response may hold private details, which reach neither
+// the run nor the gateway log. The log names the reason, the connection and
+// the error's Go type.
+func TestAutomationModelFailureSaysWhyWithoutPrivateDetails(t *testing.T) {
+	const secret = "sk-SYNTHETIC-PRIVATE-7f3a9c2e"
+	answer := `{"choices":[{"message":{"role":"assistant","content":"` + secret + `"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5}}`
+	for _, tc := range []struct {
+		name      string
+		provider  func(t *testing.T, w http.ResponseWriter)
+		refuse    bool
+		reason    string
+		errorType string
+	}{
+		// The connection closes partway through the answer.
+		{"stream interrupted", func(t *testing.T, w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", strconv.Itoa(len(answer)))
+			w.Write([]byte(answer[:len(answer)/2]))
+			w.(http.Flusher).Flush()
+			dropConnection(t, w)
+		}, false, "provider stream interrupted", "*errors.errorString"},
+		// The check run while the answer arrives refuses it.
+		{"request check refused", func(_ *testing.T, w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(answer))
+		}, true, "request check refused", "*errors.errorString"},
+		// The response cannot be read: its chunk framing is broken.
+		{"unclassified", func(t *testing.T, w http.ResponseWriter) {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.Close()
+			fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n%s\r\n", secret)
+		}, false, "unclassified provider error", "*errors.errorString"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs lockedLogBuffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			defer slog.SetDefault(previous)
+			var requests atomic.Int32
+			app, run, ctx := automationProviderFixture(t, 2, 2, func(w http.ResponseWriter, r *http.Request) {
+				io.Copy(io.Discard, r.Body)
+				requests.Add(1)
+				tc.provider(t, w)
+			})
+			checks := 0
+			_, err := app.automationrun.AnswerChecked(ctx, run, "Answer.", false, nil, func(context.Context) error {
+				if checks++; tc.refuse && checks > 1 {
+					return errors.New("evidence changed: " + secret)
+				}
+				return nil
+			})
+			if err == nil || err.Error() != "automation model request failed: "+tc.reason || requests.Load() != 1 || run.InputTokens == 0 {
+				t.Fatalf("failure reported as %v after %d requests, %d input tokens", err, requests.Load(), run.InputTokens)
+			}
+			record, _ := json.Marshal(run)
+			if strings.Contains(string(record), secret) || strings.Contains(logs.String(), secret) {
+				t.Fatalf("private detail reached the run or the log:\n%s\n%s", record, logs.String())
+			}
+			warnings := []map[string]any{}
+			for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+				var event map[string]any
+				if json.Unmarshal([]byte(line), &event) == nil && event["msg"] == "automation model request failed" {
+					warnings = append(warnings, event)
+				}
+			}
+			if len(warnings) != 1 || warnings[0]["level"] != "WARN" || warnings[0]["reason"] != tc.reason || warnings[0]["connection"] != "local" || warnings[0]["error_type"] != tc.errorType || warnings[0]["run"] != run.ID {
+				t.Fatalf("gateway log does not say why: %+v", warnings)
+			}
+		})
+	}
+}
+
+// A script's AI step whose answer is cut off keeps the reason in its step,
+// where an operator inspecting the failed run reads it.
+func TestScriptAIStepRecordsWhyItsModelRequestFailed(t *testing.T) {
+	app, spec, _ := hourlyAIScript(t, askOnce, func(w http.ResponseWriter, _ int32) {
+		answer := `{"choices":[{"message":{"role":"assistant","content":"{\"value\":7}"},"finish_reason":"stop"}]}`
+		w.Header().Set("Content-Length", strconv.Itoa(2*len(answer)))
+		w.Write([]byte(answer))
+		w.(http.Flusher).Flush()
+		dropConnection(t, w)
 	})
-	checked := false
-	_, err := app.automationrun.AnswerChecked(ctx, run, "Answer.", false, nil, func(context.Context) error {
-		if checked {
-			return errors.New("PRIVATE_SOURCE_DETAIL")
-		}
-		checked = true
-		return nil
-	})
-	if err == nil || err.Error() != "automation model request failed" || requests.Load() != 1 || run.OutputTokens == 0 {
-		t.Fatalf("check failure reported as %v after %d requests, %d output tokens", err, requests.Load(), run.OutputTokens)
+	failed, _ := scheduledRun(t, app, spec, time.Now())
+	if step := failed.Script.Steps["ask"]; failed.State != "failed" || step == nil || step.Error != "automation model request failed: provider stream interrupted" {
+		t.Fatalf("the run does not say why its AI step failed: %s, step %+v", failed.State, step)
 	}
 }
 

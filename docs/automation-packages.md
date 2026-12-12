@@ -221,7 +221,7 @@ uses the provider's `low` setting, which is not an exact token cap; reservations
 include image/search estimates and bounded output, actual usage is charged, and an
 over-budget result is refused. Rejected results retain their paid research metadata
 in the private failed-step receipt without releasing the result to the script.
-Unknown charges require reconciliation.
+An unknown charge ends the run; see [recovery](#recovery-and-uncertain-outcomes).
 
 ### Cloudflare moderation connection
 
@@ -325,7 +325,8 @@ owner through Python, API and MCP. Preview suppresses provider writes.
 across runs. Key it by source evidence and policy/schema, not a run ID. The host
 also binds actual arguments, job/actor/project and provider/model configuration,
 and rechecks live permissions and consent before reuse. A failed or interrupted
-call keeps an unknown-outcome barrier; it is not silently purchased again.
+call is not silently purchased again under the same key, also by later runs; other
+keys are unaffected.
 Preview does not populate or reuse the live cross-run cache.
 
 ### Slack posts
@@ -388,17 +389,46 @@ completed step stores its result. The same step and inputs reuse that result
 after reauthorization. Reusing an ID with different input is rejected. Code or
 connector changes cannot silently reuse a checkpoint.
 
-Read-only interrupted steps can be read again. An interrupted/failed model,
-decision, notebook publication or external write is conservatively retained as
-an unresolved effect; another attempt is not purchased/sent automatically. The
-job enters `action-required` and new manual/scheduled runs are blocked. This also
-covers missing acknowledgments and failed persistence after a call. A rejected
-write guard may conservatively need reconciliation even when no request was sent.
+Read-only interrupted steps can be read again. An interrupted or failed model call,
+decision, search, rendered capture, notebook publication or external write is kept
+as an uncertain step: its run never repeats it and starts no other paid call or
+write. This also covers missing acknowledgments and failed persistence after a call.
+What happens to the job depends on what the uncertain step could have changed:
+
+- **Only AI calls** (`ai.structured`, `ai.decisions`, `decision.evaluate`): the run
+  ends `failed` and the next manual, scheduled or event run starts normally. An
+  unanswered call changes nothing outside the run, so there is nothing to verify.
+  The run keeps the step and the token estimate of a call that failed; a call cut
+  off by a crash keeps its step and exact input, without an estimate. A job whose
+  calls keep failing can buy one unanswered call per run.
+- **Anything else**, such as a message, publication, connector write or web search:
+  the run becomes `action-required` and new manual/scheduled runs are blocked. A
+  rejected write guard may conservatively need reconciliation even when no request
+  was sent.
+
+An `automation-health` job reports both states. It alerts once per incident unless its
+`alert.repeatSeconds` is set, which repeats the alert while a job stays failed or blocked.
+
+A failed model call's step error says why the request failed. A provider failure
+keeps the provider's sanitized diagnostic, and a timeout or cancellation says so.
+Any other error may contain private source details, so the step gets a reason the
+server chooses instead:
+
+- `provider stream interrupted`: the connection failed or closed while the answer
+  was being read. A connection that streams its answers reports a cut-off answer
+  as `provider returned invalid or incomplete output` instead.
+- `request check refused`: the run's own authority, consent or evidence check
+  stopped the request.
+- `unclassified provider error`: anything else.
+
+For these three, the gateway logs one `automation model request failed` warning
+with the reason, connection, job, run and the error's Go type. It never logs the
+error's text.
 
 Inspect `automation_run` (exact inputs, results, receipts and any error), confirm
 the upstream outcome, then use **Reconciled · cancel run**. This permits a new run;
 it does not erase evidence, reverse side effects or replay the old submission.
-Cancellation during an uncertain call leaves that reconciliation requirement.
+Cancelling a run during an uncertain write leaves that reconciliation requirement.
 Catching a host error and choosing a different step ID cannot start another paid
 call or write while an earlier outcome remains unresolved.
 Changing definitions, pausing or rolling back source cannot dismiss it.
@@ -623,7 +653,8 @@ and consent checks; publication uses the revision/hash captured before synthesis
 Read-only deterministic scripts may retain configured transient connector retries.
 They replay completed receipts and repeat only failed non-effect calls; providers,
 notebook publication and external submissions cannot opt into automatic job retries.
-Interrupted paid calls and writes retain the existing unknown-outcome barrier.
+Interrupted paid calls and writes are never repeated by their run; see
+[recovery](#recovery-and-uncertain-outcomes).
 A completed monitor run means the workflow finished, not that its finding was healthy.
 
 When replacing a deployed specialized workflow, stop its scheduler, cancel old
@@ -649,7 +680,8 @@ interpreter or installation-path change, each process prepares the installed
 packages again on first use. A run interrupted before the change still refuses
 to resume on a different environment. Restore credentials from
 the secret system; discard `run-*` scratch directories from a stopped restore.
-Unknown paid/write outcomes still require reconciliation after restoration.
+Unknown outcomes of anything but an AI call still require reconciliation after
+restoration.
 
 ### Cloudflare website evidence for moderation
 

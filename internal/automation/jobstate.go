@@ -93,6 +93,10 @@ type Effect struct {
 	Updated     time.Time       `json:"updated"`
 	RetainUntil time.Time       `json:"retainUntil,omitempty"`
 	Resolution  string          `json:"resolution,omitempty"`
+	// Independent lets an effect begin while another in its scope has no known
+	// outcome. It is for effects that change nothing outside, as an analysis;
+	// the same action is still never begun twice.
+	Independent bool `json:"-"`
 }
 
 // The derived index keeps the per-action path constant-time after restart.
@@ -194,7 +198,7 @@ func (q *Queue) BeginEffect(e Effect) (Effect, bool, error) {
 		return old, false, errors.New("action already attempted; inspect its retained outcome")
 	}
 	for id, state := range q.effectIndex[e.Scope] {
-		if state == "started" || state == "unknown" {
+		if !e.Independent && (state == "started" || state == "unknown") {
 			return e, false, errors.New("unresolved external outcome " + id + " blocks this scope, including new action IDs")
 		}
 	}
