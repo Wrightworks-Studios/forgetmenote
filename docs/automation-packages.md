@@ -409,6 +409,22 @@ What happens to the job depends on what the uncertain step could have changed:
 An `automation-health` job reports both states. It alerts once per incident unless its
 `alert.repeatSeconds` is set, which repeats the alert while a job stays failed or blocked.
 
+A failed model call's step error says why the request failed. A provider failure
+keeps the provider's sanitized diagnostic, and a timeout or cancellation says so.
+Any other error may contain private source details, so the step gets a reason the
+server chooses instead:
+
+- `provider stream interrupted`: the connection failed or closed while the answer
+  was being read. A connection that streams its answers reports a cut-off answer
+  as `provider returned invalid or incomplete output` instead.
+- `request check refused`: the run's own authority, consent or evidence check
+  stopped the request.
+- `unclassified provider error`: anything else.
+
+For these three, the gateway logs one `automation model request failed` warning
+with the reason, connection, job, run and the error's Go type. It never logs the
+error's text.
+
 Inspect `automation_run` (exact inputs, results, receipts and any error), confirm
 the upstream outcome, then use **Reconciled · cancel run**. This permits a new run;
 it does not erase evidence, reverse side effects or replay the old submission.
