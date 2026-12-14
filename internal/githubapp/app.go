@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -93,7 +94,21 @@ type Client struct {
 	HTTP                        *http.Client
 	contents                    string
 	API, TokenURL               string
+
+	mu     sync.Mutex
+	tokens map[[2]int64]installationToken
 }
+
+// installationToken is a minted token and when its mint was requested.
+type installationToken struct {
+	value  string
+	minted time.Time
+}
+
+// tokenReuse is how long a minted installation token is reused. A mint
+// confirms the installation's current access to the repository, and cached
+// authorization state is at most 250 ms stale.
+const tokenReuse = 250 * time.Millisecond
 
 func New(c Config, contents string) (*Client, error) {
 	if err := c.Validate(); err != nil {
@@ -270,6 +285,14 @@ func (g *Client) Token(ctx context.Context, installation, repo int64) (string, e
 	if installation <= 0 || repo <= 0 {
 		return "", ErrDenied
 	}
+	key := [2]int64{installation, repo}
+	g.mu.Lock()
+	cached, ok := g.tokens[key]
+	g.mu.Unlock()
+	if ok && time.Since(cached.minted) < tokenReuse {
+		return cached.value, nil
+	}
+	started := time.Now()
 	jwt, err := g.jwt()
 	if err != nil {
 		return "", ErrUnavailable
@@ -285,6 +308,17 @@ func (g *Client) Token(ctx context.Context, installation, repo int64) (string, e
 	if out.Token == "" || !out.Expires.After(time.Now()) || strings.ContainsAny(out.Token, "\r\n\x00") {
 		return "", ErrUnavailable
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tokens == nil {
+		g.tokens = map[[2]int64]installationToken{}
+	}
+	for k, t := range g.tokens {
+		if time.Since(t.minted) >= tokenReuse {
+			delete(g.tokens, k)
+		}
+	}
+	g.tokens[key] = installationToken{value: out.Token, minted: started}
 	return out.Token, nil
 }
 

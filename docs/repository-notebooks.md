@@ -61,7 +61,7 @@ Mount the App configuration and secrets read-only, outside notebooks. Set `REPOS
 
 Use the App's PEM RSA key, client secret, and a random webhook secret of at least 32 characters. These limits are the defaults. Mounts must be readable by the container user; protect host copies. `compose.yaml` includes commented examples. Never put keys in notes, source URLs, Git config, or this source repository.
 
-An Owner/Admin chooses from repositories the authorizing GitHub user can access and explicitly accepts sharing source with that notebook's members. Possession of an installation ID is insufficient. Installation tokens are ephemeral and restricted to the selected repository. Revocation stops future reads and processing; it cannot retract published prose or earlier exports.
+An Owner/Admin chooses from repositories the authorizing GitHub user can access and explicitly accepts sharing source with that notebook's members. Possession of an installation ID is insufficient. Installation tokens are ephemeral and restricted to the selected repository. Every source read mints one, which confirms the installation still grants access; a token is reused for at most 250 ms, the freshness limit for cached authorization state, so a burst of reads asks GitHub once. Revocation stops future reads and processing; it cannot retract published prose or earlier exports.
 
 ## Browse and cite
 
