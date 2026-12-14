@@ -20,6 +20,13 @@ import (
 // answered by respond, which is told how many calls the provider has received.
 func hourlyAIScript(t *testing.T, code string, respond func(w http.ResponseWriter, call int32)) (*Server, automation.Spec, *atomic.Int32) {
 	t.Helper()
+	return aiScript(t, code, nil, respond)
+}
+
+// aiScript is hourlyAIScript with the connection's capabilities, for example a
+// streamed answer.
+func aiScript(t *testing.T, code string, capabilities map[string]any, respond func(w http.ResponseWriter, call int32)) (*Server, automation.Spec, *atomic.Int32) {
+	t.Helper()
 	app, e := scriptFixture(t, code, []string{"ai.structured"}, nil, nil)
 	calls := &atomic.Int32{}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +34,11 @@ func hourlyAIScript(t *testing.T, code string, respond func(w http.ResponseWrite
 		respond(w, calls.Add(1))
 	}))
 	t.Cleanup(provider.Close)
-	raw, _ := json.Marshal(map[string]any{"defaultConnection": "local", "connections": []any{map[string]any{"id": "local", "label": "Fixture", "format": "chat-completions", "baseURL": provider.URL, "models": []string{"synthetic"}, "defaultModel": "synthetic", "local": true}}})
+	connection := map[string]any{"id": "local", "label": "Fixture", "format": "chat-completions", "baseURL": provider.URL, "models": []string{"synthetic"}, "defaultModel": "synthetic", "local": true}
+	if capabilities != nil {
+		connection["capabilities"] = capabilities
+	}
+	raw, _ := json.Marshal(map[string]any{"defaultConnection": "local", "connections": []any{connection}})
 	file := filepath.Join(t.TempDir(), "chat.json")
 	if err := os.WriteFile(file, raw, 0600); err != nil {
 		t.Fatal(err)

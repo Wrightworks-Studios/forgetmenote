@@ -290,7 +290,9 @@ question that cannot fit safely stops without buying inference.
 
 Every call rechecks current account/project authority, source installation and
 exclusions, job and manifest grants, connector configuration and applicable AI
-policies. Publication checks authority again at the actual write boundary.
+policies. A model call runs that check before it sends the request, every second
+while the answer arrives, and once more before the answer is used; a refusal
+cancels the request. Publication checks authority again at the actual write boundary.
 Source/notebook policy is not bypassed by copying content into a checkpoint.
 Local-only providers and processing consent remain authoritative. Host calls
 cannot select an arbitrary filesystem root, external credential or connector URL.
@@ -418,7 +420,8 @@ server chooses instead:
   was being read. A connection that streams its answers reports a cut-off answer
   as `provider returned invalid or incomplete output` instead.
 - `request check refused`: the run's own authority, consent or evidence check
-  stopped the request.
+  stopped the request. That includes a source repository whose GitHub
+  installation could not be confirmed, for example while GitHub is unavailable.
 - `unclassified provider error`: anything else.
 
 For these three, the gateway logs one `automation model request failed` warning

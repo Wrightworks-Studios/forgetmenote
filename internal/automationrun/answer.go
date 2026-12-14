@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -281,21 +282,69 @@ func (t *automationTurn) request(ctx context.Context, round, rounds int) (chat.R
 	return req, nil
 }
 
+// recheckInterval is how often a model request's check runs again while its
+// answer arrives: a bounded monitor rechecks in-flight work every second.
+const recheckInterval = time.Second
+
 // generate sends one request and counts its usage against the run.
 func (t *automationTurn) generate(ctx context.Context, req chat.Request) (chat.Message, error) {
 	r := t.run
-	// The provider runs the request's check before sending and as the answer
-	// arrives. Note whether it refused, so the failure can say so.
+	// The provider runs the request's check before sending. While the answer
+	// arrives a monitor runs it again every second, whether or not chunks
+	// arrive, and cancels the request if it refuses. The check can reread the
+	// run's repository sources, each read confirming the installation's access
+	// with GitHub, so it does not run for every streamed chunk. It runs once
+	// more before the answer is used. Note whether it refused, so the failure
+	// can say so.
 	var refused atomic.Bool
+	var serial sync.Mutex
 	check := req.Check
+	once := func(ctx context.Context) error {
+		serial.Lock()
+		defer serial.Unlock()
+		return check(ctx)
+	}
 	req.Check = func(ctx context.Context) error {
-		err := check(ctx)
+		err := once(ctx)
 		if err != nil {
 			refused.Store(true)
 		}
 		return err
 	}
-	response, generateErr := t.model.Provider.Generate(ctx, req, func(chat.Event) error { return req.Check(ctx) })
+	inFlight, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var finished atomic.Bool
+	var monitorErr error
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(recheckInterval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-inFlight.Done():
+				return
+			case <-tick.C:
+				// A check cut short because the answer is complete is not a
+				// refusal: the check before use decides.
+				if err := once(inFlight); err != nil && !finished.Load() {
+					refused.Store(true)
+					monitorErr = err
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	response, generateErr := t.model.Provider.Generate(inFlight, req, nil)
+	finished.Store(true)
+	cancel()
+	<-stopped
+	if monitorErr != nil {
+		generateErr = monitorErr
+	} else if generateErr == nil {
+		generateErr = req.Check(ctx)
+	}
 	if err := t.checkConsent(); err != nil {
 		return chat.Message{}, err
 	}
