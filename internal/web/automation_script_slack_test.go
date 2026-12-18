@@ -184,8 +184,8 @@ func TestScriptPostsCarouselWithPrivatelyUploadedCardImages(t *testing.T) {
 	}
 	padded := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(picture.Bytes())
 	cards := []map[string]any{
-		{"title": "Source", "subtitle": "1400×400", "image": map[string]string{"data": padded, "alt": "Coffee ad, source"}},
-		{"title": "1200×300 <!channel>", "subtitle": "passed 1st try", "body": "$0.06 · 3 boards", "image": map[string]string{"url": "https://cdn.example.com/r.png", "alt": "Coffee ad, 1200×300"}},
+		{"title": "Source", "subtitle": "1400×400", "image": map[string]string{"data": padded, "alt": "Coffee ad, source"}, "link": map[string]string{"url": "https://cdn.example.com/source.png", "label": "Full size"}},
+		{"title": "1200×300 <!channel>", "subtitle": "passed 1st try", "body": "$0.06 · 3 boards", "image": map[string]string{"url": "https://cdn.example.com/r.png", "alt": "Coffee ad, 1200×300"}, "link": map[string]string{"url": "https://cdn.example.com/r-full.png"}},
 		{"title": "300×900", "subtitle": "needs review"},
 	}
 	if _, err := hostStep(t, app, e, "carousel", "messages.post", map[string]any{"text": "*AI resize* · Coffee", "cards": cards}); err != nil {
@@ -209,6 +209,12 @@ func TestScriptPostsCarouselWithPrivatelyUploadedCardImages(t *testing.T) {
 				SlackFile map[string]string `json:"slack_file"`
 				AltText   string            `json:"alt_text"`
 			} `json:"hero_image"`
+			Actions []struct {
+				Type     string            `json:"type"`
+				ActionID string            `json:"action_id"`
+				Text     map[string]string `json:"text"`
+				URL      string            `json:"url"`
+			} `json:"actions"`
 		} `json:"elements"`
 	}
 	raw, _ := json.Marshal(posts.bodies[0]["blocks"])
@@ -219,10 +225,16 @@ func TestScriptPostsCarouselWithPrivatelyUploadedCardImages(t *testing.T) {
 	if source.Type != "card" || source.Title["text"] != "Source" || source.HeroImage == nil || source.HeroImage.SlackFile["id"] != "Fcard0" || source.HeroImage.ImageURL != "" || source.HeroImage.AltText != "Coffee ad, source" {
 		t.Fatalf("uploaded card image not shown by its Slack file: %s", raw)
 	}
+	if len(source.Actions) != 1 || source.Actions[0].Type != "button" || source.Actions[0].ActionID != "open_card_link-1" || source.Actions[0].Text["type"] != "plain_text" || source.Actions[0].Text["text"] != "Full size" || source.Actions[0].URL != "https://cdn.example.com/source.png" {
+		t.Fatalf("source card link action wrong: %s", raw)
+	}
 	if resized.HeroImage == nil || resized.HeroImage.ImageURL != "https://cdn.example.com/r.png" || resized.Body["text"] != "$0.06 · 3 boards" || resized.Title["type"] != "plain_text" {
 		t.Fatalf("URL card wrong: %s", raw)
 	}
-	if review.HeroImage != nil || review.Subtitle["text"] != "needs review" {
+	if len(resized.Actions) != 1 || resized.Actions[0].ActionID != "open_card_link-2" || resized.Actions[0].Text["text"] != "Open" || resized.Actions[0].URL != "https://cdn.example.com/r-full.png" {
+		t.Fatalf("defaulted card link action wrong: %s", raw)
+	}
+	if review.HeroImage != nil || review.Subtitle["text"] != "needs review" || len(review.Actions) != 0 {
 		t.Fatalf("card without an image wrong: %s", raw)
 	}
 
@@ -232,17 +244,21 @@ func TestScriptPostsCarouselWithPrivatelyUploadedCardImages(t *testing.T) {
 		eleven = append(eleven, map[string]any{"title": "Size"})
 	}
 	for name, post := range map[string]map[string]any{
-		"too-many":     {"text": "Ad", "cards": eleven},
-		"with-images":  {"text": "Ad", "cards": cards[:1], "images": []map[string]string{{"url": "https://cdn.example.com/a.png", "alt": "Ad"}}},
-		"long-title":   {"text": "Ad", "cards": []map[string]any{{"title": long}}},
-		"long-body":    {"text": "Ad", "cards": []map[string]any{{"title": "Size", "body": long + long}}},
-		"empty-card":   {"text": "Ad", "cards": []map[string]any{{"subtitle": "Only a subtitle"}}},
-		"url-and-data": {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"url": "https://cdn.example.com/a.png", "data": padded, "alt": "Ad"}}}},
-		"not-image":    {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString([]byte("hello")), "alt": "Ad"}}}},
-		"wrong-type":   {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": "data:image/png;base64," + base64.StdEncoding.EncodeToString(picture.Bytes()), "alt": "Ad"}}}},
-		"too-large":    {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(append(picture.Bytes(), make([]byte, 2<<20)...)), "alt": "Ad"}}}},
-		"no-alt":       {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": padded}}}},
-		"insecure-url": {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"url": "http://cdn.example.com/a.png", "alt": "Ad"}}}},
+		"too-many":      {"text": "Ad", "cards": eleven},
+		"with-images":   {"text": "Ad", "cards": cards[:1], "images": []map[string]string{{"url": "https://cdn.example.com/a.png", "alt": "Ad"}}},
+		"long-title":    {"text": "Ad", "cards": []map[string]any{{"title": long}}},
+		"long-body":     {"text": "Ad", "cards": []map[string]any{{"title": "Size", "body": long + long}}},
+		"empty-card":    {"text": "Ad", "cards": []map[string]any{{"subtitle": "Only a subtitle"}}},
+		"url-and-data":  {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"url": "https://cdn.example.com/a.png", "data": padded, "alt": "Ad"}}}},
+		"not-image":     {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString([]byte("hello")), "alt": "Ad"}}}},
+		"wrong-type":    {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": "data:image/png;base64," + base64.StdEncoding.EncodeToString(picture.Bytes()), "alt": "Ad"}}}},
+		"too-large":     {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(append(picture.Bytes(), make([]byte, 2<<20)...)), "alt": "Ad"}}}},
+		"no-alt":        {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"data": padded}}}},
+		"insecure-url":  {"text": "Ad", "cards": []map[string]any{{"image": map[string]string{"url": "http://cdn.example.com/a.png", "alt": "Ad"}}}},
+		"insecure-link": {"text": "Ad", "cards": []map[string]any{{"title": "Size", "link": map[string]string{"url": "http://cdn.example.com/a.png", "label": "Full size"}}}},
+		"userinfo-link": {"text": "Ad", "cards": []map[string]any{{"title": "Size", "link": map[string]string{"url": "https://user@cdn.example.com/a.png"}}}},
+		"empty-link":    {"text": "Ad", "cards": []map[string]any{{"title": "Size", "link": map[string]string{"label": "Full size"}}}},
+		"long-link-lbl": {"text": "Ad", "cards": []map[string]any{{"title": "Size", "link": map[string]string{"url": "https://cdn.example.com/a.png", "label": strings.Repeat("x", 76)}}}},
 	} {
 		if _, err := hostStep(t, app, e, name, "messages.post", post); err == nil {
 			t.Errorf("%s: accepted an invalid carousel", name)
