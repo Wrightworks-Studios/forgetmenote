@@ -290,7 +290,9 @@ question that cannot fit safely stops without buying inference.
 
 Every call rechecks current account/project authority, source installation and
 exclusions, job and manifest grants, connector configuration and applicable AI
-policies. Publication checks authority again at the actual write boundary.
+policies. A model call runs that check before it sends the request, every second
+while the answer arrives, and once more before the answer is used; a refusal
+cancels the request. Publication checks authority again at the actual write boundary.
 Source/notebook policy is not bypassed by copying content into a checkpoint.
 Local-only providers and processing consent remain authoritative. Host calls
 cannot select an arbitrary filesystem root, external credential or connector URL.
@@ -357,11 +359,13 @@ reply in the same thread from a later run.
 
 To show many pictures compactly, pass `cards` instead: one carousel of at most
 10 cards that scrolls sideways under the text. Each card has a plain-text
-`title` and `subtitle` (at most 150 characters each), a `body` (at most 200)
-and an optional `image`, and needs a title or an image. Slack shows a card's
-image in a fixed 4:3 frame and crops other shapes, so pad pictures to 4:3
-first. A card image is either `{'url': ..., 'alt': ...}`, fetched from a public
-HTTPS URL like an image block, or `{'data': 'data:image/jpeg;base64,...',
+`title` and `subtitle` (at most 150 characters each), a `body` (at most 200),
+an optional `image` and an optional `link` (`{'url': ..., 'label': ...}`, an
+HTTPS URL of at most 3000 characters with a plain-text button label of at most
+75 characters, defaulting to `Open`), and needs a title or an image. Slack shows
+a card's image in a fixed 4:3 frame and crops other shapes, so pad pictures to
+4:3 first. A card image is either `{'url': ..., 'alt': ...}`, fetched from a
+public HTTPS URL like an image block, or `{'data': 'data:image/jpeg;base64,...',
 'alt': ...}`: a PNG or JPEG of at most 2 MB that the host uploads to Slack
 privately (shared with no channel) and shows by its Slack file ID, so the
 picture needs no public address. A failed upload posts nothing.
@@ -369,7 +373,8 @@ picture needs no public address. A failed upload posts nothing.
 ```python
 host.call('resizes-' + ad_id, 'messages.post', text='*Resizes* · ' + name,
           cards=[{'title': '1200×300', 'subtitle': 'passed',
-                  'image': {'data': padded_jpeg_uri, 'alt': name + ', 1200×300'}}])
+                  'image': {'data': padded_jpeg_uri, 'alt': name + ', 1200×300'},
+                  'link': {'url': full_image_url, 'label': 'Full size'}}])
 ```
 
 Each post is an external write. A Slack refusal (`ok:false`, including an image
@@ -418,7 +423,8 @@ server chooses instead:
   was being read. A connection that streams its answers reports a cut-off answer
   as `provider returned invalid or incomplete output` instead.
 - `request check refused`: the run's own authority, consent or evidence check
-  stopped the request.
+  stopped the request. That includes a source repository whose GitHub
+  installation could not be confirmed, for example while GitHub is unavailable.
 - `unclassified provider error`: anything else.
 
 For these three, the gateway logs one `automation model request failed` warning

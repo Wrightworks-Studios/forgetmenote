@@ -297,6 +297,8 @@ func TestSourceConnectionAuthorityRefreshRestartAndRevocation(t *testing.T) {
 		t.Fatalf("delivery deduplication was not retained across restart: %v", err)
 	}
 	revoked.Store(true)
+	// A minted token stands for the installation's access for at most 250 ms.
+	time.Sleep(300 * time.Millisecond)
 	if _, err = m.File(ctx, "alpha", s.ID, sha, "README.md"); err == nil {
 		t.Fatal("revoked installation read retained source")
 	}

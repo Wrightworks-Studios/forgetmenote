@@ -905,6 +905,18 @@ func (s *Slack) carousel(ctx context.Context, cards []Card) (map[string]any, err
 			}
 			card["hero_image"] = hero
 		}
+		if c.Link != nil {
+			label := strings.TrimSpace(c.Link.Label)
+			if label == "" {
+				label = "Open"
+			}
+			card["actions"] = []map[string]any{{
+				"type":      "button",
+				"action_id": fmt.Sprintf("%s-%d", CardLinkAction, i+1),
+				"text":      map[string]string{"type": "plain_text", "text": label},
+				"url":       c.Link.URL,
+			}}
+		}
 		elements = append(elements, card)
 	}
 	if len(uploaded) > 0 {

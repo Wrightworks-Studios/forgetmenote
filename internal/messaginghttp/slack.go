@@ -285,6 +285,12 @@ func (s *Service) SlackInteractions(w http.ResponseWriter, r *http.Request, body
 			}
 			return
 		}
+		if messaging.IsCardLinkAction(action) {
+			// Slack still delivers a block_actions notification when a member
+			// opens a URL button; acknowledging it prevents an error icon.
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 	}
 	var value messaging.ButtonValue
 	if len(click.Actions) != 1 || json.Unmarshal([]byte(click.Actions[0].Value), &value) != nil || !writeCode.MatchString(value.Code) || len(value.Thread) > 128 || !messaging.ValidID(click.Channel.ID) || !messaging.ValidID(click.User.ID) || len(click.Container.MessageTS) > 128 {

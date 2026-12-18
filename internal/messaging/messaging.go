@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
 )
 
 type Binding struct {
@@ -198,9 +199,16 @@ type ButtonValue struct {
 
 // Button actions and the reply each one stands for.
 const (
-	ConfirmAction = "confirm_write"
-	CancelAction  = "cancel_write"
+	ConfirmAction  = "confirm_write"
+	CancelAction   = "cancel_write"
+	CardLinkAction = "open_card_link"
 )
+
+// IsCardLinkAction reports whether action is a carousel card URL button's
+// action ID, which Slack sends as a block_actions notification when opened.
+func IsCardLinkAction(action string) bool {
+	return action == CardLinkAction || strings.HasPrefix(action, CardLinkAction+"-")
+}
 
 type Transport interface {
 	Context(context.Context, Address, Binding) (Context, error)
