@@ -111,6 +111,7 @@ const maxPostImages = 4
 const (
 	maxPostCards      = 10
 	maxCardImageBytes = 2 << 20
+	maxCardLinkLabel  = 75
 )
 
 // Card is one carousel card. Slack frames a card's picture at 4:3 and crops
@@ -120,6 +121,14 @@ type Card struct {
 	Subtitle string     `json:"subtitle,omitempty"`
 	Body     string     `json:"body,omitempty"`
 	Image    *CardImage `json:"image,omitempty"`
+	Link     *CardLink  `json:"link,omitempty"`
+}
+
+// CardLink adds a URL button to a carousel card, e.g. to open the card's
+// full-size image or backing record in a browser.
+type CardLink struct {
+	URL   string `json:"url"`
+	Label string `json:"label,omitempty"`
 }
 
 // CardImage is a public HTTPS URL Slack fetches, or Data: a PNG or JPEG data
@@ -179,6 +188,14 @@ func (c Card) validate() error {
 	}
 	if strings.TrimSpace(c.Title) == "" && c.Image == nil {
 		return errors.New("a card needs a title or an image")
+	}
+	if c.Link != nil {
+		if !validImageURL(c.Link.URL) {
+			return errors.New("a card link url must be HTTPS and at most 3000 characters")
+		}
+		if utf8.RuneCountInString(strings.TrimSpace(c.Link.Label)) > maxCardLinkLabel {
+			return fmt.Errorf("a card link label is at most %d characters", maxCardLinkLabel)
+		}
 	}
 	if c.Image == nil {
 		return nil

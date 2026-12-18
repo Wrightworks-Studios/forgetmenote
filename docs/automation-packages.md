@@ -359,11 +359,13 @@ reply in the same thread from a later run.
 
 To show many pictures compactly, pass `cards` instead: one carousel of at most
 10 cards that scrolls sideways under the text. Each card has a plain-text
-`title` and `subtitle` (at most 150 characters each), a `body` (at most 200)
-and an optional `image`, and needs a title or an image. Slack shows a card's
-image in a fixed 4:3 frame and crops other shapes, so pad pictures to 4:3
-first. A card image is either `{'url': ..., 'alt': ...}`, fetched from a public
-HTTPS URL like an image block, or `{'data': 'data:image/jpeg;base64,...',
+`title` and `subtitle` (at most 150 characters each), a `body` (at most 200),
+an optional `image` and an optional `link` (`{'url': ..., 'label': ...}`, an
+HTTPS URL of at most 3000 characters with a plain-text button label of at most
+75 characters, defaulting to `Open`), and needs a title or an image. Slack shows
+a card's image in a fixed 4:3 frame and crops other shapes, so pad pictures to
+4:3 first. A card image is either `{'url': ..., 'alt': ...}`, fetched from a
+public HTTPS URL like an image block, or `{'data': 'data:image/jpeg;base64,...',
 'alt': ...}`: a PNG or JPEG of at most 2 MB that the host uploads to Slack
 privately (shared with no channel) and shows by its Slack file ID, so the
 picture needs no public address. A failed upload posts nothing.
@@ -371,7 +373,8 @@ picture needs no public address. A failed upload posts nothing.
 ```python
 host.call('resizes-' + ad_id, 'messages.post', text='*Resizes* · ' + name,
           cards=[{'title': '1200×300', 'subtitle': 'passed',
-                  'image': {'data': padded_jpeg_uri, 'alt': name + ', 1200×300'}}])
+                  'image': {'data': padded_jpeg_uri, 'alt': name + ', 1200×300'},
+                  'link': {'url': full_image_url, 'label': 'Full size'}}])
 ```
 
 Each post is an external write. A Slack refusal (`ok:false`, including an image

@@ -30,6 +30,7 @@ func taskInteractions(f *slackLinkFixture, user string, done map[string]any) map
 		"dismiss":        press(taskqueue.ReplyDismissAction, `{"channel":"D1","ts":"1.2"}`),
 		"confirm copies": press(taskqueue.ConfirmAction, `{"run":"r1","count":30}`),
 		"confirm write":  press(messaging.ConfirmAction, `{"code":"ABC123","thread":"1.1"}`),
+		"card link":      press(messaging.CardLinkAction+"-1", ""),
 		"reason":         view(taskqueue.NotApplicableView, value.(string), map[string]any{"reason": map[string]any{"reason": map[string]any{"type": "plain_text_input", "value": "Cancelled"}}}),
 		"form": view(taskqueue.AddView, "", map[string]any{"text": map[string]any{"text": map[string]any{"type": "plain_text_input", "value": "Book the venue"}},
 			"people": map[string]any{"people": map[string]any{"type": "multi_users_select", "selected_users": []string{"UBOB"}}}}),
@@ -121,5 +122,20 @@ func TestDoneAndNotApplicableAnswerAStaleTaskAlike(t *testing.T) {
 	}
 	if mine := decodeTask[taskqueue.List](t, actionCall(t, alice, "list_tasks", map[string]any{}, false)); len(mine.Mine) != 1 || mine.Mine[0].Text != "Book the bigger venue" {
 		t.Fatalf("a stale press changed alice's queue: %+v", mine.Mine)
+	}
+}
+
+func TestSlackCardLinkButtonIsAcknowledgedSilently(t *testing.T) {
+	f := newTaskFixture(t)
+	posts, responses, views := len(f.posts), len(f.responses), len(f.views)
+	hook := f.upstream + "/actions/T123/1/hook"
+	for _, actionID := range []string{messaging.CardLinkAction, messaging.CardLinkAction + "-1", messaging.CardLinkAction + "-10"} {
+		payload := buttonPress("UALICE", "5.1", map[string]any{"action_id": actionID, "url": "https://cdn.example.com/full.png"}, hook)
+		if w := f.interact(t, payload); w.Code != http.StatusOK {
+			t.Fatalf("%s: HTTP %d %s", actionID, w.Code, w.Body)
+		}
+	}
+	if len(f.posts) != posts || len(f.responses) != responses || len(f.views) != views {
+		t.Fatalf("card link acknowledgement sent unexpected Slack traffic: posts=%d responses=%d views=%d", len(f.posts)-posts, len(f.responses)-responses, len(f.views)-views)
 	}
 }
