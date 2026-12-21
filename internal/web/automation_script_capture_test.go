@@ -43,18 +43,36 @@ func TestScriptRenderedFetchPreservesExternalConsentAndFetchBudget(t *testing.T)
 
 func TestScriptRenderedFetchInterruptedPurchaseIsNotRepeated(t *testing.T) {
 	app, e := scriptFixture(t, "def main(host): return {}", []string{"web.fetch", "ai.images"}, nil, nil)
+	calls := 0
+	app.automationrun.SetScriptWebsiteCapture(func(context.Context, string) (chat.WebsiteEvidence, error) {
+		calls++
+		return chat.WebsiteEvidence{}, errors.New("synthetic interruption after recording intent")
+	})
 	saved := e.save
-	e.save = func() error { return errors.New("synthetic interruption after recording intent") }
+	e.save = func() error { return errors.New("synthetic pre-call save failure") }
 	args := map[string]any{"url": "https://example.org", "render": true}
+	if _, err := hostStep(t, app, e, "capture", "web.fetch", args); err == nil {
+		t.Fatal("pre-call save failure lost")
+	}
+	if calls != 0 || e.run.Script.Steps["capture"] != nil || e.run.Script.Uncertain() {
+		t.Fatalf("failed pre-call save called capture (%d) or left an uncertain step: %+v", calls, e.run.Script.Steps["capture"])
+	}
+	e.save = saved
 	if _, err := hostStep(t, app, e, "capture", "web.fetch", args); err == nil {
 		t.Fatal("interruption lost")
 	}
-	if !e.run.Script.Steps["capture"].Effect || !e.run.Script.Uncertain() {
+	if calls != 1 || !e.run.Script.Steps["capture"].Effect || !e.run.Script.Uncertain() {
 		t.Fatal("paid capture missing recovery fence")
 	}
-	e.save = saved
-	if _, err := hostStep(t, app, e, "capture", "web.fetch", args); err == nil || !strings.Contains(err.Error(), "outcome unknown") {
-		t.Fatalf("interrupted capture repurchased: %v", err)
+	if _, err := hostStep(t, app, e, "capture", "web.fetch", args); err == nil || calls != 1 {
+		t.Fatalf("interrupted capture repurchased: %v (%d calls)", err, calls)
+	}
+	// A crash before the capture returns leaves the step started; replay still
+	// refuses to repurchase.
+	e.run.Script.Steps["capture"].State = "started"
+	e.run.Script.Steps["capture"].Error = ""
+	if _, err := hostStep(t, app, e, "capture", "web.fetch", args); err == nil || calls != 1 || !strings.Contains(err.Error(), "outcome unknown") {
+		t.Fatalf("started capture repurchased: %v (%d calls)", err, calls)
 	}
 }
 

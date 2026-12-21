@@ -17,10 +17,11 @@ import (
 )
 
 type scriptExecution struct {
-	ctx  context.Context
-	run  *automation.Run
-	save func() error
-	info PackageInfo
+	ctx     context.Context
+	run     *automation.Run
+	save    func() error
+	info    PackageInfo
+	stopped error
 }
 
 type scriptRequest struct {
@@ -107,7 +108,7 @@ func (s *Service) runScript(ctx context.Context, r *automation.Run, save func() 
 	})
 	if err != nil {
 		if hostError != nil {
-			return fmt.Errorf("%v: %w", err, hostError)
+			return fmt.Errorf("%w: %v", hostError, err)
 		}
 		return err
 	}
@@ -164,6 +165,9 @@ func (s *Service) scriptAuthority(e *scriptExecution) error {
 }
 
 func (s *Service) scriptStep(e *scriptExecution, in scriptRequest) (any, error) {
+	if e.stopped != nil {
+		return nil, e.stopped
+	}
 	r := e.run
 	if err := s.scriptAuthority(e); err != nil {
 		return nil, err
@@ -215,7 +219,8 @@ func (s *Service) scriptStep(e *scriptExecution, in scriptRequest) (any, error) 
 		return nil, errors.New("invalid step arguments")
 	}
 	hash := automation.Hash([]any{in.Operation, args})
-	if previous := r.Script.Steps[in.Step]; previous != nil {
+	previous := r.Script.Steps[in.Step]
+	if previous != nil {
 		if previous.Hash != hash || previous.Operation != in.Operation {
 			return nil, errors.New("step ID reused with different inputs")
 		}
@@ -251,6 +256,14 @@ func (s *Service) scriptStep(e *scriptExecution, in scriptRequest) (any, error) 
 	step := &automation.ScriptStep{Operation: in.Operation, Input: in.Arguments, Hash: hash, State: "started", Effect: effect, Started: time.Now().UTC()}
 	r.Script.Steps[in.Step] = step
 	if err := e.save(); err != nil {
+		// The operation was never called. Restore the step map so a failed
+		// pre-call checkpoint write does not leave a ghost started effect in
+		// memory and block the job in action-required.
+		if previous == nil {
+			delete(r.Script.Steps, in.Step)
+		} else {
+			r.Script.Steps[in.Step] = previous
+		}
 		return nil, err
 	}
 	result, err := s.scriptCachedOperation(e, in, step.Started)
@@ -277,20 +290,57 @@ func (s *Service) scriptStep(e *scriptExecution, in scriptRequest) (any, error) 
 		return nil, err
 	}
 	if err = s.scriptAuthority(e); err != nil {
+		// Stop this run immediately so revoked authority or a post-effect check
+		// failure cannot release the result or let a script's error handler
+		// issue a duplicate fallback call. For an effect that already succeeded,
+		// record the step as completed with the check error (and no result):
+		// replay cannot repeat the effect, and later runs are not blocked in
+		// action-required as if the call's outcome were unknown.
+		e.stopped = err
+		if effect {
+			step.State = "completed"
+		} else {
+			step.State = "failed"
+		}
+		step.Error = err.Error()
+		if se := e.save(); se != nil {
+			return nil, errors.Join(err, se)
+		}
 		return nil, err
 	}
 	step.Result, err = json.Marshal(result)
 	if err != nil {
+		if effect {
+			step.State = "completed"
+			e.stopped = err
+		} else {
+			step.State = "failed"
+		}
+		step.Error = err.Error()
+		if se := e.save(); se != nil {
+			return nil, errors.Join(err, se)
+		}
 		return nil, err
 	}
-	step.State = "completed"
 	if in.Operation == "run.complete" {
 		if r.Script.Uncertain() {
-			return nil, errors.New("cannot complete with unresolved external outcomes")
+			step.State = "failed"
+			step.Error = "cannot complete with unresolved external outcomes"
+			if se := e.save(); se != nil {
+				return nil, se
+			}
+			return nil, errors.New(step.Error)
 		}
 		r.Script.Complete = true
 	}
+	step.State = "completed"
 	if err = e.save(); err != nil {
+		if effect {
+			// The external call already succeeded; stop this run so a script's
+			// error handler cannot treat the save error as an unsent effect and
+			// send a duplicate fallback.
+			e.stopped = err
+		}
 		return nil, err
 	}
 	return result, nil
