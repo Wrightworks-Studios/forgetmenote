@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -12,9 +13,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"forgetmenote/internal/automation"
+	"forgetmenote/internal/catalog"
 )
 
 type slackPosts struct {
@@ -386,5 +390,171 @@ func TestScriptPackageThreadsRepliesUnderItsOwnPost(t *testing.T) {
 	}
 	if e.run.Result != `{"parent":"1700000000.000101","reply":"1700000000.000102"}` || e.run.DeliveryState != "" {
 		t.Fatalf("package result %s, end-of-run delivery %q", e.run.Result, e.run.DeliveryState)
+	}
+}
+
+// When a post-call authority check fails after Slack has already accepted a
+// message, the host withholds the result, stops the run so fallback handlers
+// cannot double-post, records the settled step as completed with the check
+// error, and lets later scheduled runs proceed instead of freezing the job in
+// action-required.
+func TestScriptPostCallAuthorityFailureAfterSlackPostDoesNotBlockNextRun(t *testing.T) {
+	code := `def main(host):
+    try:
+        parent = host.call('parent', 'messages.post', text='*New ad* Morning coffee')
+    except Exception:
+        parent = host.call('parent-links', 'messages.post', text='Fallback links')
+    return {'parent': parent['ts']}
+`
+	var app *Server
+	var revoked atomic.Bool
+	app, e, posts := slackPostFixture(t, code, nil, nil, func(w http.ResponseWriter, n int) {
+		if n == 1 {
+			state, err := app.repositories.Status("default")
+			if err != nil {
+				t.Error(err)
+			} else {
+				cfg := state.IndexConfig
+				cfg.Exclude = []string{"package/main.py"}
+				if _, err := app.repositories.ConfigureIndex("default", catalog.Bootstrap, state.Generation, cfg); err != nil {
+					t.Error(err)
+				} else {
+					revoked.Store(true)
+				}
+			}
+		}
+		w.Write([]byte(`{"ok":true,"channel":"Cposts","ts":"1700000000.00010` + string(rune('0'+n)) + `"}`))
+	})
+	e.run.Spec.IntervalSeconds = 3600
+	if err := refreshScriptContract(t, app, e); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	failed, runs := scheduledRun(t, app, e.run.Spec, now)
+	if !revoked.Load() {
+		t.Fatal("fixture did not trigger post-call authority failure")
+	}
+	if runs != 1 || failed.State != "failed" {
+		t.Fatalf("post-call authority failure left run %s (%d runs): %s", failed.State, runs, failed.Error)
+	}
+	if posts.count() != 1 {
+		t.Fatalf("fallback handler posted after post-call authority failure: %d posts", posts.count())
+	}
+	if failed.Script.Complete || failed.Script.Uncertain() || failed.Script.NeedsReconciliation() {
+		t.Fatalf("settled post left run complete=%t uncertain=%t needsReconciliation=%t", failed.Script.Complete, failed.Script.Uncertain(), failed.Script.NeedsReconciliation())
+	}
+	step := failed.Script.Steps["parent"]
+	if step == nil || step.State != "completed" || step.Error == "" || len(step.Result) != 0 {
+		t.Fatalf("parent step = %+v, want completed with error and no retained result", step)
+	}
+	if failed.Script.Steps["parent-links"] != nil {
+		t.Fatalf("fallback step was recorded after run stopped: %+v", failed.Script.Steps["parent-links"])
+	}
+	if !strings.HasPrefix(failed.Error, step.Error) {
+		t.Fatalf("run error does not lead with host error %q: %q", step.Error, failed.Error)
+	}
+
+	// Restore source access (modeling a transient authority/source check blip).
+	state, err := app.repositories.Status("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := state.IndexConfig
+	cfg.Exclude = nil
+	if _, err := app.repositories.ConfigureIndex("default", catalog.Bootstrap, state.Generation, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// Replaying the failed run's settled step returns the recorded error without
+	// repeating the Slack post or releasing any result.
+	replayCtx, err := app.automationContext(t.Context(), failed.Spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := &scriptExecution{ctx: replayCtx, run: &failed, save: func() error { return nil }, info: e.info}
+	if _, err := hostStep(t, app, replay, "parent", "messages.post", map[string]any{"text": "*New ad* Morning coffee"}); err == nil || !strings.Contains(err.Error(), step.Error) || posts.count() != 1 {
+		t.Fatalf("replayed settled post = %v after %d posts, want %q after 1 post", err, posts.count(), step.Error)
+	}
+
+	// The next scheduled run proceeds normally instead of staying blocked.
+	next, runs := scheduledRun(t, app, e.run.Spec, now.Add(time.Hour))
+	if runs != 2 || next.State != "completed" || posts.count() != 2 {
+		t.Fatalf("next scheduled run did not recover: %d runs, %d posts, %s: %s", runs, posts.count(), next.State, next.Error)
+	}
+}
+
+// A pre-call checkpoint save failure never contacts Slack and must not leave a
+// ghost started step in memory that blocks later runs.
+func TestScriptPreCallSaveFailureDoesNotBlockSlackJob(t *testing.T) {
+	app, e, posts := slackPostFixture(t, "def main(host): return {}", nil, nil, func(w http.ResponseWriter, _ int) {
+		w.Write([]byte(`{"ok":true,"channel":"Cposts","ts":"1700000000.000101"}`))
+	})
+	e.save = func() error { return errors.New("automation queue unavailable: context deadline exceeded") }
+	if _, err := hostStep(t, app, e, "parent", "messages.post", map[string]any{"text": "New ad"}); err == nil || !strings.Contains(err.Error(), "automation queue unavailable") {
+		t.Fatalf("pre-call save error = %v", err)
+	}
+	if posts.count() != 0 || e.run.Script.Steps["parent"] != nil || e.run.Script.Uncertain() || e.run.Script.NeedsReconciliation() {
+		t.Fatalf("pre-call save failure sent %d posts or left ghost step %+v", posts.count(), e.run.Script.Steps["parent"])
+	}
+}
+
+// A post-call checkpoint save failure after Slack accepted a message still
+// suppresses fallback posts in the same run without blocking later runs.
+func TestScriptPostCallSaveFailureAfterSlackPostSuppressesFallback(t *testing.T) {
+	code := `def main(host):
+    try:
+        parent = host.call('parent', 'messages.post', text='*New ad* Morning coffee')
+    except Exception:
+        parent = host.call('parent-links', 'messages.post', text='Fallback links')
+    return {'parent': parent['ts']}
+`
+	app, e, posts := slackPostFixture(t, code, nil, nil, func(w http.ResponseWriter, n int) {
+		w.Write([]byte(`{"ok":true,"channel":"Cposts","ts":"1700000000.00010` + string(rune('0'+n)) + `"}`))
+	})
+	e.run.Script = nil
+	var saves atomic.Int32
+	origSave := e.save
+	e.save = func() error {
+		// Save 1: initial checkpoint; Save 2: pre-call "started"; Save 3: post-call "completed".
+		if saves.Add(1) == 3 {
+			return errors.New("automation queue unavailable: context deadline exceeded")
+		}
+		return origSave()
+	}
+	err := app.automationrun.RunScript(e.ctx, e.run, e.save)
+	if err == nil || !strings.HasPrefix(err.Error(), "automation queue unavailable") {
+		t.Fatalf("post-call save error = %v", err)
+	}
+	if posts.count() != 1 || e.run.Script.Steps["parent-links"] != nil {
+		t.Fatalf("fallback posted after post-call save failure: %d posts, fallback=%+v", posts.count(), e.run.Script.Steps["parent-links"])
+	}
+	if step := e.run.Script.Steps["parent"]; step == nil || step.State != "completed" || e.run.Script.Uncertain() || e.run.Script.NeedsReconciliation() {
+		t.Fatalf("post-call save failure left step uncertain: %+v", step)
+	}
+}
+
+// A post-call authority failure on a read-only step records the step as failed
+// without retaining or returning the fetched data.
+func TestScriptPostCallAuthorityFailureOnReadDoesNotRetainResult(t *testing.T) {
+	app, e := scriptFixture(t, "def main(host): return {}", []string{"connectors.read"}, map[string][]string{"api": {"read"}}, nil)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := app.catalog.Member(catalog.Bootstrap, "default", e.run.Spec.Actor, ""); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"secret":"synthetic-should-not-be-retained"}`))
+	}))
+	defer upstream.Close()
+	bindScriptConnector(t, app, e, upstream.URL)
+	if err := refreshScriptContract(t, app, e); err != nil {
+		t.Fatal(err)
+	}
+	got, err := hostStep(t, app, e, "read-1", "connectors.read", map[string]any{"connection": "api", "operation": "read", "arguments": map[string]any{}})
+	if err == nil || got != nil {
+		t.Fatalf("revoked read returned (%v, %v)", got, err)
+	}
+	step := e.run.Script.Steps["read-1"]
+	if step == nil || step.State != "failed" || step.Error == "" || len(step.Result) != 0 {
+		t.Fatalf("revoked read step = %+v, want failed with error and no retained result", step)
 	}
 }
