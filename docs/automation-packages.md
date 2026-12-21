@@ -411,6 +411,13 @@ What happens to the job depends on what the uncertain step could have changed:
   rejected write guard may conservatively need reconciliation even when no request
   was sent.
 
+A checkpoint write that fails before an external call is attempted sends nothing
+and does not block the job in `action-required`. If the post-call authority
+check fails after an external call has already succeeded, the host withholds the
+result, stops the run so error handlers cannot issue duplicate fallback calls,
+and records the step as `completed` with the check error: the run ends `failed`
+without repeating the call on replay or freezing later runs in `action-required`.
+
 An `automation-health` job reports both states. It alerts once per incident unless its
 `alert.repeatSeconds` is set, which repeats the alert while a job stays failed or blocked.
 
